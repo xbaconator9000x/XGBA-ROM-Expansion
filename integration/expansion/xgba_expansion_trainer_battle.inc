@@ -12,9 +12,11 @@
 #include "battle.h"
 #include "palette.h"
 #include "pokemon.h"
+#include "script.h"
 #include "script_pokemon_util.h"
 #include "sprite.h"
 #include "constants/items.h"
+#include "constants/moves.h"
 #include "constants/opponents.h"
 #include "constants/species.h"
 
@@ -26,18 +28,82 @@
 #define XGBA_TRAINER_BATTLE_OPPONENT TRAINER_SAWYER_1
 #endif
 #define XGBA_TRAINER_BATTLE_FIELD_FRAMES 40u
+/* A level-100 lead with a single super-effective move lets the host's real
+ * A-button input finish the Rock-type opponents deterministically. */
+#define XGBA_TRAINER_BATTLE_LEAD_LEVEL 100u
+#define XGBA_TRAINER_BATTLE_MOVE MOVE_VINE_WHIP
 
-void XgbaExpansionTrainerBattleTick(void)
+static void XgbaExpansionTrainerBattleStart(void)
 {
-    if (gXgbaExpansionProof.battle_flow_state != 0u
-        || gXgbaExpansionProof.live_frames < XGBA_TRAINER_BATTLE_FIELD_FRAMES)
-        return;
-    if (gPartiesCount[B_TRAINER_PLAYER] == 0)
-        ScriptGiveMon(SPECIES_BULBASAUR, 5, ITEM_NONE);
     TRAINER_BATTLE_PARAM.opponentA = XGBA_TRAINER_BATTLE_OPPONENT;
     gXgbaExpansionProof.battle_opponent_id = XGBA_TRAINER_BATTLE_OPPONENT;
+    gXgbaExpansionProof.battle_outcome = 0u;
+    ++gXgbaExpansionProof.battle_started_count;
     gXgbaExpansionProof.battle_flow_state = 1u;
     BattleSetup_StartTrainerBattle();
+}
+
+/* Runs only from the real CB2_Overworld. Battle 1 starts after the field has
+ * run; battle 2 starts only after the engine returned to the field, released
+ * player controls and the host's real D-pad input moved the player. */
+void XgbaExpansionTrainerBattleTick(void)
+{
+    u32 state = gXgbaExpansionProof.battle_flow_state;
+
+    if (state == 2u
+        && gXgbaExpansionProof.battle_started_count > gXgbaExpansionProof.battle_exit_count)
+    {
+        ++gXgbaExpansionProof.battle_exit_count;
+        gXgbaExpansionProof.battle_exit_layout = gXgbaExpansionProof.live_layout;
+        gXgbaExpansionProof.battle_exit_x = gXgbaExpansionProof.live_x;
+        gXgbaExpansionProof.battle_exit_y = gXgbaExpansionProof.live_y;
+        gXgbaExpansionProof.battle_exit_movements = gXgbaExpansionProof.live_movements;
+        gXgbaExpansionProof.battle_controls_unlocked = 0u;
+        gXgbaExpansionProof.battle_flow_state = 3u;
+        return;
+    }
+    if (state == 3u)
+    {
+        if (!gXgbaExpansionProof.battle_controls_unlocked
+            && !ScriptContext_IsEnabled()
+            && !ArePlayerFieldControlsLocked()
+            && !gPaletteFade.active)
+            gXgbaExpansionProof.battle_controls_unlocked = 1u;
+        if (gXgbaExpansionProof.battle_controls_unlocked
+            && gXgbaExpansionProof.battle_started_count == 1u
+            && gXgbaExpansionProof.live_movements > gXgbaExpansionProof.battle_exit_movements)
+        {
+            gXgbaExpansionProof.battle_reentry_movements = gXgbaExpansionProof.live_movements;
+            gXgbaExpansionProof.battle_sprite_arrived = 0u;
+            gXgbaExpansionProof.battle_sprite_visible = 0u;
+            gXgbaExpansionProof.mon_front_sprite_ok = 0u;
+            gXgbaExpansionProof.mon_back_sprite_ok = 0u;
+            XgbaExpansionTrainerBattleStart();
+        }
+        return;
+    }
+    if (state != 0u || gXgbaExpansionProof.live_frames < XGBA_TRAINER_BATTLE_FIELD_FRAMES)
+        return;
+    ZeroPlayerPartyMons();
+    ScriptGiveMon(SPECIES_BULBASAUR, XGBA_TRAINER_BATTLE_LEAD_LEVEL, ITEM_NONE);
+    ScriptSetMonMoveSlot(0, XGBA_TRAINER_BATTLE_MOVE, 0);
+    XgbaExpansionTrainerBattleStart();
+}
+
+/* Observes the player's real menu choice and its effect on the opponent. */
+static void XgbaExpansionBattleActionWitness(void)
+{
+    enum BattlerId player = GetBattlerAtPosition(B_POSITION_PLAYER_LEFT);
+    enum BattlerId opponent = GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT);
+
+    if (gBattleOutcome != 0u)
+        gXgbaExpansionProof.battle_outcome = gBattleOutcome;
+    if (gBattleMons[player].species != SPECIES_NONE
+        && gChosenMoveByBattler[player] == XGBA_TRAINER_BATTLE_MOVE)
+        ++gXgbaExpansionProof.battle_action_count;
+    if (gBattleMons[opponent].species != SPECIES_NONE && gBattleMons[opponent].maxHP != 0
+        && gBattleMons[opponent].hp < gBattleMons[opponent].maxHP)
+        gXgbaExpansionProof.battle_opponent_damaged = 1u;
 }
 
 static void XgbaExpansionTrainerBattleWitness(void)
@@ -53,6 +119,7 @@ static void XgbaExpansionTrainerBattleWitness(void)
         return;
     gXgbaExpansionProof.battle_flow_state = 2u;
     ++gXgbaExpansionProof.battle_main_frames;
+    XgbaExpansionBattleActionWitness();
     gXgbaExpansionProof.battle_sprite_visible = 0u;
     /* Sprite state is meaningful only after the original trainer-pic loader ran. */
     if (gXgbaExpansionProof.battle_attempt_count == 0u)

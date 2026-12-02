@@ -299,7 +299,8 @@ def launch(rom, manifest_path, resource_id, *, emulator, frames=600,
                     "--r19-battle1-length",str(r19_battle1_length)])
     if disabled:
         cmd.append("--disabled")
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    result = subprocess.run(cmd, capture_output=True, text=True,
+                            timeout=900 if expansion_trainer_battle else 300)
     if result.returncode:
         raise RuntimeError(
             f"XGBA native emulator failed (exit {result.returncode}):\\n"

@@ -19,8 +19,26 @@ enum {
     RHH_TRAINER_RESIDENT = 160,
     RHH_TRAINER_ATTEMPTS = 164,
     RHH_TRAINER_ATTEMPT_ID = 168,
-    RHH_TRAINER_PROOF_END = 356,
+    RHH_TRAINER_PROOF_END = 416,
+    RHH_PAGE_ADDRESS = 20,
     RHH_PAGE_RESIDENT = 40,
+    RHH_MON_FRONT = 212,
+    RHH_MON_BACK = 284,
+    RHH_BATTLE_STARTED = 356,
+    RHH_BATTLE_EXITS = 360,
+    RHH_BATTLE_OUTCOME = 364,
+    RHH_BATTLE_ACTIONS = 368,
+    RHH_BATTLE_DAMAGED = 372,
+    RHH_BATTLE_EXIT_LAYOUT = 376,
+    RHH_BATTLE_EXIT_X = 380,
+    RHH_BATTLE_EXIT_Y = 384,
+    RHH_BATTLE_EXIT_MOVEMENTS = 388,
+    RHH_BATTLE_CONTROLS = 392,
+    RHH_BATTLE_REENTRY_MOVEMENTS = 396,
+    RHH_LEASE_OWNER = 400,
+    RHH_LEASE_FIELD = 404,
+    RHH_LEASE_BATTLE = 408,
+    RHH_LEASE_CROSS = 412,
     RHH_BATTLE_FLOW = 172,
     RHH_BATTLE_OPPONENT = 176,
     RHH_BATTLE_MAIN_FRAMES = 180,
@@ -381,6 +399,267 @@ static void xgba_expansion_native_pokemon_battle(struct mCore *core,
            v[0][PAL],v[1][PAL],device->successful_reads,path);
 }
 
+/* A DMA footprint (EWRAM is mirrored every 256 KiB) against [start,start+bytes). */
+static int rhh_dma_footprint_hits(uint32_t source, uint32_t count,
+                                  uint16_t reg, uint32_t start, uint32_t bytes)
+{
+    const uint64_t width=(reg&0x0400u)?4u:2u;
+    const uint32_t mode=((uint32_t)reg>>7u)&3u;
+    uint64_t low=source, high=(uint64_t)source+width;
+    if (!count)
+        return 1;
+    if (mode==0u || mode==3u) {
+        high=(uint64_t)source+(uint64_t)count*width;
+    } else if (mode==1u) {
+        const uint64_t back=((uint64_t)count-1u)*width;
+        low=back>source?0u:(uint64_t)source-back;
+    }
+    if (low<0x02000000u) low=0x02000000u;
+    if (high>0x03000000u) high=0x03000000u;
+    if (low>=high)
+        return 0;
+    if (high-low>=0x40000u)
+        return 1;
+    const uint32_t first=(uint32_t)((low-0x02000000u)%0x40000u);
+    const uint32_t last=first+(uint32_t)(high-low);
+    const uint32_t dest=(start-0x02000000u)%0x40000u;
+    if (last<=0x40000u)
+        return first<dest+bytes && dest<last;
+    return first<dest+bytes || dest<last-0x40000u;
+}
+
+/* True when any armed or running DMA channel still sources the range. */
+static int rhh_dma_hits_range(struct mCore *core, uint32_t start, uint32_t bytes)
+{
+    const struct GBA *gba=(const struct GBA *)core->board;
+    if (!gba)
+        fail("RHH battle lifecycle cannot inspect native DMA channels");
+    for (unsigned channel=0;channel<4u;++channel) {
+        const struct GBADMA *dma=&gba->memory.dma[channel];
+        if (!(dma->reg&0x8000u) &&
+            !(gba->memory.activeDMA==(int)channel && dma->nextCount>0))
+            continue;
+        const uint32_t count=dma->nextCount>0?(uint32_t)dma->nextCount:
+            dma->count>0?(uint32_t)dma->count:channel==3u?65536u:16384u;
+        if (rhh_dma_footprint_hits(dma->source,count,dma->reg,start,bytes) ||
+            rhh_dma_footprint_hits(dma->nextSource,count,dma->reg,start,bytes))
+            return 1;
+    }
+    return 0;
+}
+
+/* Runs one real frame with the given physical keys, then proves no DMA
+ * channel dangles on the leased 16 KiB page. */
+static void rhh_lifecycle_frame(struct mCore *core, uint32_t probe,
+                                uint32_t keys, unsigned *dma_checks)
+{
+    const uint32_t page=core->busRead32(core,probe+RHH_PAGE_ADDRESS);
+    if ((page&3u) || page<0x02000000u || page>0x02040000u-16384u)
+        fail("RHH lifecycle external page is not inside actual game EWRAM");
+    core->setKeys(core,keys);
+    core->runFrame(core);
+    if (rhh_dma_hits_range(core,page,16384u))
+        fail("RHH battle lifecycle left a DMA source on the external page lease");
+    ++*dma_checks;
+}
+
+/* Lease and DMA must be idle between phases: nothing resident, no owner and
+ * no acquire ever took over a lease still held by the other subsystem. */
+static void rhh_lifecycle_idle(struct mCore *core, uint32_t probe,
+                               unsigned *dma_checks, const char *what)
+{
+    for (unsigned i=0;i<30u &&
+         (core->busRead32(core,probe+RHH_PAGE_RESIDENT) ||
+          core->busRead32(core,probe+RHH_LEASE_OWNER));++i)
+        rhh_lifecycle_frame(core,probe,0u,dma_checks);
+    if (core->busRead32(core,probe+RHH_PAGE_RESIDENT) ||
+        core->busRead32(core,probe+RHH_LEASE_OWNER) ||
+        core->busRead32(core,probe+RHH_LEASE_CROSS)) {
+        fprintf(stderr,"RHH lease diagnostic: %s resident=%u owner=%u cross=%u\n",what,
+                core->busRead32(core,probe+RHH_PAGE_RESIDENT),
+                core->busRead32(core,probe+RHH_LEASE_OWNER),
+                core->busRead32(core,probe+RHH_LEASE_CROSS));
+        fail("RHH field/battle page lease ownership violated between lifecycle phases");
+    }
+}
+
+/* Continues the battle the previous proofs captured: a real menu action by
+ * physical A presses, battle completion, return to the original map with real
+ * player control, then a second original battle with the same sprite proof. */
+static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
+        uint32_t probe, const char *target, const char *directory,
+        const struct XgbaGbaDevice *device,
+        const struct ResourceFile *resource, int enabled)
+{
+    enum { LIVE_LAYOUT=84, LIVE_FIRST=88, LIVE_X=92, LIVE_Y=96, LIVE_MOVES=100,
+           M_ATT=0, M_ATTS=1, M_TR=2, M_TRH=5, M_FBC=8, M_FBH=11, M_OK=12,
+           M_SPS=13, M_TILE=14, M_PAL=15, M_LIVE=17 };
+    unsigned dma_checks=0u;
+    #define RHH_RD(offset) core->busRead32(core,probe+(offset))
+    if (RHH_RD(RHH_BATTLE_FLOW)!=2u || RHH_RD(RHH_BATTLE_STARTED)!=1u ||
+        RHH_RD(RHH_BATTLE_EXITS)!=0u)
+        fail("RHH battle lifecycle must start inside the first original battle");
+    if (RHH_RD(RHH_LEASE_CROSS) || RHH_RD(RHH_LEASE_OWNER))
+        fail("RHH first battle left or crossed a page lease owner");
+    const uint32_t first_layout=RHH_RD(LIVE_FIRST);
+    const uint32_t attempts1=RHH_RD(RHH_TRAINER_ATTEMPTS);
+    const uint32_t trainer_count1=RHH_RD(RHH_TRAINER_COUNT);
+    const uint32_t trainer_hash1=RHH_RD(RHH_TRAINER_HASH);
+    const uint32_t trainer_fb1=RHH_RD(RHH_BATTLE_FALLBACK_COUNT);
+    const uint32_t trainer_fb_hash1=RHH_RD(RHH_BATTLE_FALLBACK_HASH);
+    uint32_t mon1[2][18];
+    for (unsigned side=0;side<2u;++side)
+        for (unsigned i=0;i<18u;++i)
+            mon1[side][i]=RHH_RD((side?RHH_MON_BACK:RHH_MON_FRONT)+4u*i);
+    if (enabled) {
+        if (!RHH_RD(RHH_LEASE_FIELD) ||
+            RHH_RD(RHH_LEASE_BATTLE)<trainer_count1+mon1[0][M_TR]+mon1[1][M_TR])
+            fail("RHH battle leases are not attributed to field and battle owners");
+    } else if (RHH_RD(RHH_LEASE_FIELD) || RHH_RD(RHH_LEASE_BATTLE)) {
+        fail("RHH disabled provider was granted a field or battle lease");
+    }
+
+    /* Real action: tap the physical A button through the intro, FIGHT, the
+     * move menu and every battle message until the engine leaves battle. */
+    unsigned frame;
+    for (frame=0;frame<12000u && !RHH_RD(RHH_BATTLE_EXITS);++frame)
+        rhh_lifecycle_frame(core,probe,(frame%24u)<3u?1u:0u,&dma_checks);
+    if (RHH_RD(RHH_BATTLE_EXITS)!=1u)
+        fail("RHH original battle never completed and returned to the overworld");
+    if (RHH_RD(RHH_BATTLE_OUTCOME)!=1u || RHH_RD(RHH_BATTLE_ACTIONS)<1u ||
+        !RHH_RD(RHH_BATTLE_DAMAGED))
+        fail("RHH battle did not complete through a real player move that won");
+    const uint32_t outcome=RHH_RD(RHH_BATTLE_OUTCOME);
+    const uint32_t actions=RHH_RD(RHH_BATTLE_ACTIONS);
+    for (frame=0;frame<900u && !RHH_RD(RHH_BATTLE_CONTROLS);++frame)
+        rhh_lifecycle_frame(core,probe,0u,&dma_checks);
+    if (!RHH_RD(RHH_BATTLE_CONTROLS))
+        fail("RHH engine never released player controls after the battle");
+    for (frame=0;frame<30u;++frame)
+        rhh_lifecycle_frame(core,probe,0u,&dma_checks);
+    rhh_lifecycle_idle(core,probe,&dma_checks,"battle exit");
+    if (RHH_RD(RHH_BATTLE_EXIT_LAYOUT)!=first_layout ||
+        RHH_RD(LIVE_LAYOUT)!=first_layout || RHH_RD(LIVE_FIRST)!=first_layout)
+        fail("RHH battle did not return to the original map");
+    const uint32_t exit_x=RHH_RD(RHH_BATTLE_EXIT_X), exit_y=RHH_RD(RHH_BATTLE_EXIT_Y);
+    const uint32_t exit_moves=RHH_RD(RHH_BATTLE_EXIT_MOVEMENTS);
+    const uint32_t field_leases=RHH_RD(RHH_LEASE_FIELD);
+    const uint32_t battle_leases=RHH_RD(RHH_LEASE_BATTLE);
+    const uint32_t reads_after_exit=device->successful_reads;
+    if (RHH_RD(RHH_BATTLE_STARTED)!=1u)
+        fail("RHH second battle began without real player movement");
+    if (device->failed_reads)
+        fail("RHH provider reported a failed read after the battle");
+    char exit_path[1024];
+    if (snprintf(exit_path,sizeof(exit_path),"%s/rhh-%s-battle-exit-%s.png",directory,
+                 target,enabled?"external":"fallback")>=(int)sizeof(exit_path))
+        fail("RHH battle exit screenshot path exceeds limit");
+    save_native_frame(core,exit_path);
+
+    /* Real player control: physical D-pad moves the player; the guest starts
+     * the second battle only after observing that movement. */
+    static const uint32_t directions[4]={1u<<4,1u<<5,1u<<6,1u<<7};
+    for (unsigned d=0;d<4u && RHH_RD(RHH_BATTLE_STARTED)==1u;++d) {
+        for (frame=0;frame<24u && RHH_RD(RHH_BATTLE_STARTED)==1u;++frame)
+            rhh_lifecycle_frame(core,probe,directions[d],&dma_checks);
+        for (frame=0;frame<16u && RHH_RD(RHH_BATTLE_STARTED)==1u;++frame)
+            rhh_lifecycle_frame(core,probe,0u,&dma_checks);
+    }
+    if (RHH_RD(RHH_BATTLE_STARTED)!=2u ||
+        RHH_RD(RHH_BATTLE_REENTRY_MOVEMENTS)<=exit_moves ||
+        (RHH_RD(LIVE_X)==exit_x && RHH_RD(LIVE_Y)==exit_y))
+        fail("RHH physical D-pad did not give the player control after battle");
+    if (RHH_RD(LIVE_LAYOUT)!=first_layout)
+        fail("RHH player left the original map before the second battle");
+
+    for (frame=0;frame<6000u;++frame) {
+        if (RHH_RD(RHH_BATTLE_FLOW)==2u && RHH_RD(RHH_BATTLE_SPRITE_ARRIVED) &&
+            RHH_RD(RHH_BATTLE_SPRITE_VISIBLE) &&
+            RHH_RD(RHH_MON_FRONT+4u*M_OK) && RHH_RD(RHH_MON_BACK+4u*M_OK))
+            break;
+        rhh_lifecycle_frame(core,probe,(frame>2000u && (frame%60u)<2u)?1u:0u,&dma_checks);
+    }
+    for (unsigned i=0;i<8u;++i)
+        rhh_lifecycle_frame(core,probe,0u,&dma_checks);
+    if (RHH_RD(RHH_BATTLE_FLOW)!=2u || RHH_RD(RHH_BATTLE_STARTED)!=2u ||
+        RHH_RD(RHH_BATTLE_EXITS)!=1u || !RHH_RD(RHH_BATTLE_SPRITE_ARRIVED) ||
+        !RHH_RD(RHH_BATTLE_SPRITE_VISIBLE))
+        fail("RHH guest never re-entered an original battle from the overworld");
+    if (RHH_RD(RHH_PAGE_RESIDENT) || RHH_RD(RHH_LEASE_CROSS) ||
+        device->failed_reads)
+        fail("RHH second battle left a lease or provider failure");
+    uint32_t mon2[2][18];
+    for (unsigned side=0;side<2u;++side)
+        for (unsigned i=0;i<18u;++i)
+            mon2[side][i]=RHH_RD((side?RHH_MON_BACK:RHH_MON_FRONT)+4u*i);
+    const uint32_t expected_pic=strcmp(target,"emerald")==0?11u:105u;
+    if (RHH_RD(RHH_TRAINER_ATTEMPTS)<=attempts1 ||
+        RHH_RD(RHH_TRAINER_ATTEMPT_ID)!=expected_pic ||
+        RHH_RD(RHH_BATTLE_SPRITE_PIC)!=expected_pic)
+        fail("RHH second battle did not load the original trainer sprite again");
+    if (!mon2[0][M_OK] || !mon2[1][M_OK] || !mon2[0][M_LIVE] || !mon2[1][M_LIVE] ||
+        mon2[0][M_SPS]!=74u || mon2[1][M_SPS]!=1u ||
+        mon2[0][M_ATT]<=mon1[0][M_ATT] || mon2[1][M_ATT]<=mon1[1][M_ATT] ||
+        mon2[0][M_PAL]!=mon1[0][M_PAL] || mon2[1][M_PAL]!=mon1[1][M_PAL])
+        fail("RHH second battle Pokemon sprites were not reloaded from the original species");
+    /* The live OBJ tiles must again equal the verified original source. */
+    uint32_t vram=xgba_expansion_vram_hash(core,mon2[1][M_TILE]);
+    if (vram!=xgba_expansion_resource_slice_hash(resource,"rhh.mon.b.0001",2048u,0u,2048u))
+        fail("RHH second battle player Pokemon VRAM differs from the original source");
+    vram=xgba_expansion_vram_hash(core,mon2[0][M_TILE]);
+    if (vram!=xgba_expansion_resource_slice_hash(resource,"rhh.mon.f.004a",4096u,0u,2048u) &&
+        vram!=xgba_expansion_resource_slice_hash(resource,"rhh.mon.f.004a",4096u,2048u,2048u))
+        fail("RHH second battle opponent Pokemon VRAM differs from the original source");
+    if (enabled) {
+        if (RHH_RD(RHH_TRAINER_COUNT)<=trainer_count1 ||
+            RHH_RD(RHH_TRAINER_HASH)!=trainer_hash1 ||
+            RHH_RD(RHH_BATTLE_FALLBACK_COUNT) || RHH_RD(RHH_TRAINER_RESIDENT) ||
+            mon2[0][M_TR]<=mon1[0][M_TR] || mon2[1][M_TR]<=mon1[1][M_TR] ||
+            mon2[0][M_TRH]!=mon1[0][M_TRH] || mon2[1][M_TRH]!=mon1[1][M_TRH] ||
+            mon2[0][M_FBC] || mon2[1][M_FBC])
+            fail("RHH second battle external transfers differ from the verified first battle");
+        if (RHH_RD(RHH_LEASE_BATTLE)<=battle_leases ||
+            RHH_RD(RHH_LEASE_FIELD)<field_leases ||
+            device->successful_reads<=reads_after_exit ||
+            resource->reads<=reads_after_exit)
+            fail("RHH second battle leases were not granted to the battle owner");
+    } else {
+        if (device->successful_reads || resource->reads || resource->lookups ||
+            RHH_RD(RHH_LEASE_FIELD) || RHH_RD(RHH_LEASE_BATTLE) ||
+            RHH_RD(RHH_TRAINER_COUNT) || mon2[0][M_TR] || mon2[1][M_TR])
+            fail("RHH disabled second battle used the external provider");
+        if (RHH_RD(RHH_BATTLE_FALLBACK_COUNT)<=trainer_fb1 ||
+            RHH_RD(RHH_BATTLE_FALLBACK_HASH)!=trainer_fb_hash1 ||
+            mon2[0][M_FBC]<=mon1[0][M_FBC] || mon2[1][M_FBC]<=mon1[1][M_FBC] ||
+            mon2[0][M_FBH]!=mon1[0][M_FBH] || mon2[1][M_FBH]!=mon1[1][M_FBH])
+            fail("RHH second battle original decompressors differ from the verified first battle");
+    }
+    if (rhh_dma_hits_range(core,RHH_RD(RHH_PAGE_ADDRESS),16384u))
+        fail("RHH second battle left a dangling DMA source on the page lease");
+    if (dma_checks<100u)
+        fail("RHH lifecycle DMA lease scan did not cover the battle transitions");
+    char path[1024];
+    if (snprintf(path,sizeof(path),"%s/rhh-%s-battle-reentry-%s.png",directory,
+                 target,enabled?"external":"fallback")>=(int)sizeof(path))
+        fail("RHH battle reentry screenshot path exceeds limit");
+    save_native_frame(core,path);
+    printf("PASS_XGBA_RHH_NATIVE_BATTLE_EXIT_REENTRY target=%s enabled=%d "
+           "battles=2 exits=1 outcome=%u action_frames=%u opponent_damaged=1 "
+           "layout=%u exit_xy=%u,%u controls_unlocked=1 movements=%u "
+           "field_leases=%u battle_leases=%u cross_owner=0 dma_dangling=0 "
+           "dma_checks=%u trainer_hash=%08x front_hash=%08x back_hash=%08x "
+           "front_palette=%08x back_palette=%08x provider_reads=%u "
+           "lease_released=1 real_lcd=%s\n",
+           target,enabled,outcome,actions,first_layout,exit_x,exit_y,
+           RHH_RD(RHH_BATTLE_REENTRY_MOVEMENTS)-exit_moves,
+           RHH_RD(RHH_LEASE_FIELD),RHH_RD(RHH_LEASE_BATTLE),dma_checks,
+           enabled?RHH_RD(RHH_TRAINER_HASH):RHH_RD(RHH_BATTLE_FALLBACK_HASH),
+           enabled?mon2[0][M_TRH]:mon2[0][M_FBH],
+           enabled?mon2[1][M_TRH]:mon2[1][M_FBH],
+           mon2[0][M_PAL],mon2[1][M_PAL],device->successful_reads,path);
+    #undef RHH_RD
+}
+
 /* Native acceptance for the original RHH trainer battle graphics loader.
  * The guest alone reaches DecompressTrainerFrontPic; the host only observes
  * guest witnesses, provider counters and the real LCD. */
@@ -471,5 +750,7 @@ static void xgba_expansion_native_trainer_battle(struct mCore *core,
            device->successful_reads,path);
     xgba_expansion_native_pokemon_battle(core,probe,target,directory,device,
                                          resource,enabled);
+    xgba_expansion_native_battle_lifecycle(core,probe,target,directory,device,
+                                           resource,enabled);
 }
 #endif

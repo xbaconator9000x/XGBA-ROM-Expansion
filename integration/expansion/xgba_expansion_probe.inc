@@ -133,6 +133,24 @@ struct XgbaExpansionProof {
     volatile u32 mon_back_palette_hash;
     volatile u32 mon_back_vram_frame;
     volatile u32 mon_back_sprite_live;
+    /* Battle lifecycle (--trainer-battle): original start, real action, exit
+     * to the original map, then a second original battle. Appended. */
+    volatile u32 battle_started_count;
+    volatile u32 battle_exit_count;       /* returns to CB2_Overworld after a battle */
+    volatile u32 battle_outcome;          /* last non-zero gBattleOutcome seen in battle */
+    volatile u32 battle_action_count;     /* frames with the player's chosen move latched */
+    volatile u32 battle_opponent_damaged; /* opponent HP fell below its maximum */
+    volatile u32 battle_exit_layout;
+    volatile u32 battle_exit_x;
+    volatile u32 battle_exit_y;
+    volatile u32 battle_exit_movements;   /* live_movements when the field returned */
+    volatile u32 battle_controls_unlocked;/* engine released field controls after exit */
+    volatile u32 battle_reentry_movements;/* live_movements when battle 2 started */
+    /* Page lease ownership: 0 none, 1 field map/tileset, 2 battle sprite, 3 boot. */
+    volatile u32 lease_owner;
+    volatile u32 lease_field_granted;
+    volatile u32 lease_battle_granted;
+    volatile u32 lease_cross_owner;       /* acquire over a different, unreleased owner */
 };
 
 /* Small metadata only. The 16KiB payload itself resides inside the
@@ -146,7 +164,19 @@ static void XgbaExpansionPageReset(void)
     for (i = 0; i < XGBA_EXPANSION_PAGE_BYTES; ++i)
         XGBA_EXPANSION_PAGE[i] = 0xA5u;
     gXgbaExpansionProof.page_resident = 0u;
+    gXgbaExpansionProof.lease_owner = 0u;
     ++gXgbaExpansionProof.page_generation;
+}
+
+static u32 XgbaExpansionLeaseKind(const char *id)
+{
+    if (id[0] != 'r' || id[1] != 'h' || id[2] != 'h' || id[3] != '.')
+        return 3u;
+    if (id[4] == 't' || (id[4] == 'm' && id[5] == 'o'))
+        return 2u;
+    if (id[4] == 'm' || id[4] == 'p' || id[4] == 's')
+        return 1u;
+    return 3u;
 }
 
 /* Reusable one-page ownership API for runtime graphics/map integrations.
@@ -157,6 +187,8 @@ u32 XgbaExpansionPageAcquire(const char *resource, u32 length)
 {
     u32 i;
     u32 got;
+    u32 kind;
+    u32 previous = gXgbaExpansionProof.page_resident ? gXgbaExpansionProof.lease_owner : 0u;
     if (!resource || length == 0u || length > XGBA_EXPANSION_PAGE_BYTES)
     {
         XgbaExpansionPageReset();
@@ -171,6 +203,9 @@ u32 XgbaExpansionPageAcquire(const char *resource, u32 length)
         XgbaExpansionPageReset();
         return 0u; /* reject truncation/ambiguous source resource ID */
     }
+    kind = XgbaExpansionLeaseKind(gXgbaExpansionId);
+    if (previous != 0u && previous != 3u && previous != kind)
+        ++gXgbaExpansionProof.lease_cross_owner;
     XgbaExpansionPageReset();
     got = XgbaGuestFetch(gXgbaExpansionId, XGBA_EXPANSION_PAGE, length);
     if (got != length)
@@ -179,6 +214,11 @@ u32 XgbaExpansionPageAcquire(const char *resource, u32 length)
         return 0u;
     }
     gXgbaExpansionProof.page_resident = length;
+    gXgbaExpansionProof.lease_owner = kind;
+    if (kind == 1u)
+        ++gXgbaExpansionProof.lease_field_granted;
+    else if (kind == 2u)
+        ++gXgbaExpansionProof.lease_battle_granted;
     return got;
 }
 

@@ -189,6 +189,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
 
     outputs = {}
     pokemon_tokens = {}
+    lifecycle_tokens = {}
     for enabled in (True, False):
         proc = launcher.launch(
             rom, manifest, resource_id, emulator=executable,
@@ -212,6 +213,24 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
             pokemon_tokens[label] = {key: re.search(rf"\b{key}=(\S+)", pokemon_line).group(1)
                                      for key in ("front_hash", "back_hash", "front_source_hash",
                                                  "back_source_hash", "front_palette", "back_palette")}
+            lifecycle_line = next((line for line in proc.stdout.splitlines()
+                                   if line.startswith("PASS_XGBA_RHH_NATIVE_BATTLE_EXIT_REENTRY "
+                                                      f"target={target} enabled={int(enabled)} ")), "")
+            for token in ("battles=2", "exits=1", "outcome=1", "opponent_damaged=1",
+                          "controls_unlocked=1", "cross_owner=0", "dma_dangling=0",
+                          "lease_released=1"):
+                if f" {token} " not in lifecycle_line:
+                    raise AssertionError(f"native {target} {label} battle exit/reentry acceptance failed: {token}")
+            if int(re.search(r"\baction_frames=(\d+)", lifecycle_line).group(1)) < 1:
+                raise AssertionError(f"native {target} {label} battle had no real player action")
+            if int(re.search(r"\bdma_checks=(\d+)", lifecycle_line).group(1)) < 100:
+                raise AssertionError(f"native {target} {label} DMA lease scan too short")
+            lifecycle_tokens[label] = {key: re.search(rf"\b{key}=(\S+)", lifecycle_line).group(1)
+                                       for key in ("trainer_hash", "front_hash", "back_hash",
+                                                   "front_palette", "back_palette")}
+            if any(lifecycle_tokens[label][key] != pokemon_tokens[label][key]
+                   for key in ("front_hash", "back_hash", "front_palette", "back_palette")):
+                raise AssertionError(f"native {target} {label} reentry battle sprites differ from first battle")
         elif overworld_play:
             expected = (f"PASS_RHH_REAL_OVERWORLD_NATIVE "
                         f"target={target} enabled={int(enabled)}")
@@ -228,7 +247,9 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
             if expected not in proc.stdout or "page_intact_after_frames=1" not in proc.stdout:
                 raise AssertionError(f"native {target} {label} protected-page proof not accepted")
         captures = ([output / f"rhh-{target}-trainer-battle-{'external' if enabled else 'fallback'}.png",
-                     output / f"rhh-{target}-pokemon-battle-{'external' if enabled else 'fallback'}.png"]
+                     output / f"rhh-{target}-pokemon-battle-{'external' if enabled else 'fallback'}.png",
+                     output / f"rhh-{target}-battle-exit-{'external' if enabled else 'fallback'}.png",
+                     output / f"rhh-{target}-battle-reentry-{'external' if enabled else 'fallback'}.png"]
                     if trainer_battle else
                     [output / f"rhh-{target}-{'external' if enabled else 'fallback'}-{stage}.png"
                      for stage in ("00-initial-real-town","01-dpad-movement","02-after-north")]
@@ -246,6 +267,8 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
 
     if trainer_battle and pokemon_tokens["enabled"] != pokemon_tokens["disabled"]:
         raise AssertionError("enabled and disabled Pokemon battle sprites/palettes differ")
+    if trainer_battle and lifecycle_tokens["enabled"] != lifecycle_tokens["disabled"]:
+        raise AssertionError("enabled and disabled re-entered battle sprites/palettes differ")
 
     report = {
         "framework": "rh-hideout/pokeemerald-expansion",
@@ -278,7 +301,8 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
         "native_disabled": outputs["disabled"],
         "native_trainer_battle_verified": trainer_battle,
         "native_pokemon_battle_verified": trainer_battle,
-        "not_proven": ("native trainer and original Pokemon battle graphics only; no scripted battle flow or Flash save"
+        "native_battle_exit_reentry_verified": trainer_battle,
+        "not_proven": ("native trainer, Pokemon battle graphics, battle exit and re-entry only; no scripted trainer flow or Flash save"
                        if trainer_battle else
                        "scripted NPC interactions, battles and Flash cold restart"
                        if overworld_play else

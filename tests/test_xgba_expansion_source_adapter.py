@@ -1047,6 +1047,58 @@ int main(void) {
         self.assertLess(call, note)
         self.assertGreater(call, patched.index("if (!XgbaExpansionTryTrainerPic(trainerPicId"))
 
+    def test_battle_lifecycle_proof_fields_match_native_offsets_and_leases(self):
+        header = (adapter.ROOT / "integration/mgba/xgba_expansion_native.h").read_text()
+        probe = (adapter.ROOT / "integration/expansion/xgba_expansion_probe.inc").read_text()
+        inc = (adapter.ROOT / "integration/expansion/xgba_expansion_trainer_battle.inc").read_text()
+        acceptance = (adapter.ROOT / "tools/xgba_expansion_native_acceptance.py").read_text()
+        names = re.findall(r"volatile u32 (\w+);",
+                           re.search(r"struct XgbaExpansionProof \{(.*?)\n\};", probe, re.S).group(1))
+        for enum, name in (("RHH_PAGE_ADDRESS", "buffer_address"),
+                           ("RHH_BATTLE_STARTED", "battle_started_count"),
+                           ("RHH_BATTLE_EXITS", "battle_exit_count"),
+                           ("RHH_BATTLE_OUTCOME", "battle_outcome"),
+                           ("RHH_BATTLE_ACTIONS", "battle_action_count"),
+                           ("RHH_BATTLE_DAMAGED", "battle_opponent_damaged"),
+                           ("RHH_BATTLE_EXIT_LAYOUT", "battle_exit_layout"),
+                           ("RHH_BATTLE_EXIT_X", "battle_exit_x"),
+                           ("RHH_BATTLE_EXIT_Y", "battle_exit_y"),
+                           ("RHH_BATTLE_EXIT_MOVEMENTS", "battle_exit_movements"),
+                           ("RHH_BATTLE_CONTROLS", "battle_controls_unlocked"),
+                           ("RHH_BATTLE_REENTRY_MOVEMENTS", "battle_reentry_movements"),
+                           ("RHH_LEASE_OWNER", "lease_owner"),
+                           ("RHH_LEASE_FIELD", "lease_field_granted"),
+                           ("RHH_LEASE_BATTLE", "lease_battle_granted"),
+                           ("RHH_LEASE_CROSS", "lease_cross_owner")):
+            self.assertEqual(int(re.search(enum + r" = (\d+)", header).group(1)),
+                             4 * names.index(name), enum)
+        self.assertEqual(names.index("battle_started_count"), names.index("mon_back_sprite_live") + 1)
+        # Both subsystems classify their own resource IDs and track cross-owner acquires.
+        self.assertIn("++gXgbaExpansionProof.lease_cross_owner", probe)
+        self.assertIn("++gXgbaExpansionProof.lease_field_granted", probe)
+        self.assertIn("++gXgbaExpansionProof.lease_battle_granted", probe)
+        # Battle 2 starts only after the engine returned to the field and real input moved the player.
+        self.assertIn("!ArePlayerFieldControlsLocked()", inc)
+        self.assertIn("live_movements > gXgbaExpansionProof.battle_exit_movements", inc)
+        self.assertIn("BattleSetup_StartTrainerBattle();", inc)
+        self.assertEqual(inc.count("BattleSetup_StartTrainerBattle();"), 1)
+        body = header.split("xgba_expansion_native_battle_lifecycle(", 1)[1].split(
+            "static void xgba_expansion_native_trainer_battle", 1)[0]
+        for fragment in ("rhh_dma_hits_range", "PASS_XGBA_RHH_NATIVE_BATTLE_EXIT_REENTRY",
+                         "physical D-pad did not give the player control",
+                         "did not return to the original map",
+                         "never re-entered an original battle",
+                         "RHH_LEASE_CROSS", "dma_dangling=0", "rhh.mon.b.0001"):
+            self.assertIn(fragment, body)
+        self.assertNotIn("busWrite", body)
+        self.assertIn('"native_battle_exit_reentry_verified": trainer_battle', acceptance)
+        self.assertIn('"native_trainer_battle_verified": trainer_battle', acceptance)
+        self.assertIn('"native_pokemon_battle_verified": trainer_battle', acceptance)
+        self.assertIn("battle-reentry", acceptance)
+        trainer_body = header.split("xgba_expansion_native_trainer_battle(", 1)[1]
+        self.assertLess(trainer_body.index("xgba_expansion_native_pokemon_battle(core,probe"),
+                        trainer_body.index("xgba_expansion_native_battle_lifecycle(core,probe"))
+
     def test_trainer_battle_acceptance_is_exclusive_of_map_modes(self):
         acceptance = (adapter.ROOT / "tools/xgba_expansion_native_acceptance.py").read_text()
         guard = acceptance.index("if trainer_battle and (map_smoke or overworld_play):")
