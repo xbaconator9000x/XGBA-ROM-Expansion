@@ -302,9 +302,12 @@ def launch(rom, manifest_path, resource_id, *, emulator, frames=600,
     result = subprocess.run(cmd, capture_output=True, text=True,
                             timeout=900 if expansion_trainer_battle else 300)
     if result.returncode:
+        diag = [line for line in (result.stderr + "\n" + result.stdout).splitlines()
+                if line.startswith(("XGBA_", "RHH ", "FAIL"))]
         raise RuntimeError(
-            f"XGBA native emulator failed (exit {result.returncode}):\\n"
-            f"{result.stdout[-4000:]}\\n{result.stderr[-4000:]}"
+            f"XGBA native emulator failed (exit {result.returncode}): "
+            f"{' | '.join(diag[-12:])}\n"
+            f"{result.stdout[-4000:]}\n{result.stderr[-4000:]}"
         )
     return result
 

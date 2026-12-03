@@ -448,6 +448,9 @@ static int rhh_dma_hits_range(struct mCore *core, uint32_t start, uint32_t bytes
     return 0;
 }
 
+static void rhh_lifecycle_dump(struct mCore *core, uint32_t probe,
+                               const char *what);
+
 /* Runs one real frame with the given physical keys, then proves no DMA
  * channel dangles on the leased 16 KiB page. */
 static void rhh_lifecycle_frame(struct mCore *core, uint32_t probe,
@@ -462,10 +465,45 @@ static void rhh_lifecycle_frame(struct mCore *core, uint32_t probe,
      * released lease may have no DMA source left on it. */
     if (!core->busRead32(core,probe+RHH_PAGE_RESIDENT) &&
         !core->busRead32(core,probe+RHH_LEASE_OWNER)) {
-        if (rhh_dma_hits_range(core,page,16384u))
+        if (rhh_dma_hits_range(core,page,16384u)) {
+            rhh_lifecycle_dump(core,probe,"released lease DMA scan");
             fail("RHH battle lifecycle left a DMA source on the released page lease");
+        }
         ++*dma_checks;
     }
+}
+
+/* Prints every lifecycle counter to stderr so a native failure is diagnosable. */
+static void rhh_lifecycle_dump(struct mCore *core, uint32_t probe,
+                               const char *what)
+{
+    const struct GBA *gba=(const struct GBA *)core->board;
+    fprintf(stderr,"RHH lifecycle state at '%s': flow=%u started=%u exits=%u "
+            "outcome=%u actions=%u damaged=%u controls=%u resident=%u owner=%u "
+            "cross=%u field=%u battle=%u reentry_moves=%u exit_moves=%u "
+            "sprite_arrived=%u sprite_visible=%u page=%08x\n",what,
+            core->busRead32(core,probe+RHH_BATTLE_FLOW),
+            core->busRead32(core,probe+RHH_BATTLE_STARTED),
+            core->busRead32(core,probe+RHH_BATTLE_EXITS),
+            core->busRead32(core,probe+RHH_BATTLE_OUTCOME),
+            core->busRead32(core,probe+RHH_BATTLE_ACTIONS),
+            core->busRead32(core,probe+RHH_BATTLE_DAMAGED),
+            core->busRead32(core,probe+RHH_BATTLE_CONTROLS),
+            core->busRead32(core,probe+RHH_PAGE_RESIDENT),
+            core->busRead32(core,probe+RHH_LEASE_OWNER),
+            core->busRead32(core,probe+RHH_LEASE_CROSS),
+            core->busRead32(core,probe+RHH_LEASE_FIELD),
+            core->busRead32(core,probe+RHH_LEASE_BATTLE),
+            core->busRead32(core,probe+RHH_BATTLE_REENTRY_MOVEMENTS),
+            core->busRead32(core,probe+RHH_BATTLE_EXIT_MOVEMENTS),
+            core->busRead32(core,probe+RHH_BATTLE_SPRITE_ARRIVED),
+            core->busRead32(core,probe+RHH_BATTLE_SPRITE_VISIBLE),
+            core->busRead32(core,probe+RHH_PAGE_ADDRESS));
+    if (gba)
+        for (unsigned c=0;c<4u;++c)
+            fprintf(stderr,"RHH dma%u reg=%04x src=%08x next=%08x count=%d\n",c,
+                    gba->memory.dma[c].reg,gba->memory.dma[c].source,
+                    gba->memory.dma[c].nextSource,(int)gba->memory.dma[c].count);
 }
 
 /* Lease and DMA must be idle between phases: nothing resident, no owner and
@@ -480,10 +518,7 @@ static void rhh_lifecycle_idle(struct mCore *core, uint32_t probe,
     if (core->busRead32(core,probe+RHH_PAGE_RESIDENT) ||
         core->busRead32(core,probe+RHH_LEASE_OWNER) ||
         core->busRead32(core,probe+RHH_LEASE_CROSS)) {
-        fprintf(stderr,"RHH lease diagnostic: %s resident=%u owner=%u cross=%u\n",what,
-                core->busRead32(core,probe+RHH_PAGE_RESIDENT),
-                core->busRead32(core,probe+RHH_LEASE_OWNER),
-                core->busRead32(core,probe+RHH_LEASE_CROSS));
+        rhh_lifecycle_dump(core,probe,what);
         fail("RHH field/battle page lease ownership violated between lifecycle phases");
     }
 }
@@ -501,6 +536,7 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
            M_SPS=13, M_TILE=14, M_PAL=15, M_LIVE=17 };
     unsigned dma_checks=0u;
     #define RHH_RD(offset) core->busRead32(core,probe+(offset))
+    #define fail(message) (rhh_lifecycle_dump(core,probe,message),fail(message))
     if (RHH_RD(RHH_BATTLE_FLOW)!=2u || RHH_RD(RHH_BATTLE_STARTED)!=1u ||
         RHH_RD(RHH_BATTLE_EXITS)!=0u)
         fail("RHH battle lifecycle must start inside the first original battle");
@@ -663,6 +699,7 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
            enabled?mon2[1][M_TRH]:mon2[1][M_FBH],
            mon2[0][M_PAL],mon2[1][M_PAL],device->successful_reads,path);
     #undef RHH_RD
+    #undef fail
 }
 
 /* Native acceptance for the original RHH trainer battle graphics loader.
