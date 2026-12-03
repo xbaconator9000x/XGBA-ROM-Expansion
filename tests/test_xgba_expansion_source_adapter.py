@@ -1069,7 +1069,13 @@ int main(void) {
                            ("RHH_LEASE_OWNER", "lease_owner"),
                            ("RHH_LEASE_FIELD", "lease_field_granted"),
                            ("RHH_LEASE_BATTLE", "lease_battle_granted"),
-                           ("RHH_LEASE_CROSS", "lease_cross_owner")):
+                           ("RHH_LEASE_CROSS", "lease_cross_owner"),
+                           ("RHH_BATTLE_TURN", "battle_turn"),
+                           ("RHH_BATTLE_PLAYER_HP", "battle_player_hp"),
+                           ("RHH_BATTLE_OPPONENT_HP", "battle_opponent_hp"),
+                           ("RHH_BATTLE_PLAYER_PP", "battle_player_pp"),
+                           ("RHH_BATTLE_PLAYER_MET_LEVEL", "battle_player_met_level"),
+                           ("RHH_BATTLE_PLAYER_LEVEL", "battle_player_level")):
             self.assertEqual(int(re.search(enum + r" = (\d+)", header).group(1)),
                              4 * names.index(name), enum)
         self.assertEqual(names.index("battle_started_count"), names.index("mon_back_sprite_live") + 1)
@@ -1098,6 +1104,23 @@ int main(void) {
         trainer_body = header.split("xgba_expansion_native_trainer_battle(", 1)[1]
         self.assertLess(trainer_body.index("xgba_expansion_native_pokemon_battle(core,probe"),
                         trainer_body.index("xgba_expansion_native_battle_lifecycle(core,probe"))
+
+    def test_native_battle_fixture_retains_obedient_met_level_and_original_stats(self):
+        inc = (adapter.ROOT / "integration/expansion/xgba_expansion_trainer_battle.inc").read_text()
+        fixture = inc.split("static void XgbaExpansionTrainerBattlePrepareLead(void)", 1)[1].split(
+            "static void XgbaExpansionTrainerBattleStart(void)", 1)[0]
+        self.assertIn("#define XGBA_TRAINER_BATTLE_MET_LEVEL 5u", inc)
+        self.assertIn("#define XGBA_TRAINER_BATTLE_LEAD_LEVEL 100u", inc)
+        anchors = ("ZeroPlayerPartyMons();", "ScriptGiveMon(SPECIES_BULBASAUR, XGBA_TRAINER_BATTLE_MET_LEVEL, ITEM_NONE);",
+                   "SetMonData(lead, MON_DATA_EXP, &exp);", "CalculateMonStats(lead);",
+                   "ScriptSetMonMoveSlot(0, XGBA_TRAINER_BATTLE_MOVE, 0);")
+        self.assertEqual([fixture.index(a) for a in anchors], sorted(fixture.index(a) for a in anchors))
+        self.assertIn("gExperienceTables[gSpeciesInfo[SPECIES_BULBASAUR].growthRate]", fixture)
+        self.assertIn("ScriptSetMonMoveSlot(0, MOVE_NONE, slot);", fixture)
+        self.assertIn("optionsBattleStyle = OPTIONS_BATTLE_STYLE_SET", fixture)
+        self.assertNotIn("FLAG_BADGE", fixture)
+        self.assertNotIn("MON_DATA_MET_LEVEL", fixture)
+        self.assertNotIn("gBattleOutcome =", fixture)
 
     def test_trainer_battle_acceptance_is_exclusive_of_map_modes(self):
         acceptance = (adapter.ROOT / "tools/xgba_expansion_native_acceptance.py").read_text()

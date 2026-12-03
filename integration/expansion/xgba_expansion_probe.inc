@@ -138,7 +138,7 @@ struct XgbaExpansionProof {
     volatile u32 battle_started_count;
     volatile u32 battle_exit_count;       /* returns to CB2_Overworld after a battle */
     volatile u32 battle_outcome;          /* last non-zero gBattleOutcome seen in battle */
-    volatile u32 battle_action_count;     /* frames with the player's chosen move latched */
+    volatile u32 battle_action_count;     /* observed PP-consuming move executions */
     volatile u32 battle_opponent_damaged; /* opponent HP fell below its maximum */
     volatile u32 battle_exit_layout;
     volatile u32 battle_exit_x;
@@ -151,6 +151,12 @@ struct XgbaExpansionProof {
     volatile u32 lease_field_granted;
     volatile u32 lease_battle_granted;
     volatile u32 lease_cross_owner;       /* acquire over a different, unreleased owner */
+    volatile u32 battle_turn;
+    volatile u32 battle_player_hp;
+    volatile u32 battle_opponent_hp;
+    volatile u32 battle_player_pp;
+    volatile u32 battle_player_met_level;
+    volatile u32 battle_player_level;
 };
 
 /* Small metadata only. The 16KiB payload itself resides inside the

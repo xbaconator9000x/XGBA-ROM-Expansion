@@ -221,7 +221,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                           "lease_released=1"):
                 if f" {token} " not in lifecycle_line:
                     raise AssertionError(f"native {target} {label} battle exit/reentry acceptance failed: {token}")
-            if int(re.search(r"\baction_frames=(\d+)", lifecycle_line).group(1)) < 1:
+            if int(re.search(r"\bactions=(\d+)", lifecycle_line).group(1)) < 1:
                 raise AssertionError(f"native {target} {label} battle had no real player action")
             if int(re.search(r"\bdma_checks=(\d+)", lifecycle_line).group(1)) < 100:
                 raise AssertionError(f"native {target} {label} DMA lease scan too short")

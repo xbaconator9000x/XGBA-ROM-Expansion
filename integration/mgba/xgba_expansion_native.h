@@ -19,7 +19,7 @@ enum {
     RHH_TRAINER_RESIDENT = 160,
     RHH_TRAINER_ATTEMPTS = 164,
     RHH_TRAINER_ATTEMPT_ID = 168,
-    RHH_TRAINER_PROOF_END = 416,
+    RHH_TRAINER_PROOF_END = 440,
     RHH_PAGE_ADDRESS = 20,
     RHH_PAGE_RESIDENT = 40,
     RHH_MON_FRONT = 212,
@@ -39,6 +39,12 @@ enum {
     RHH_LEASE_FIELD = 404,
     RHH_LEASE_BATTLE = 408,
     RHH_LEASE_CROSS = 412,
+    RHH_BATTLE_TURN = 416,
+    RHH_BATTLE_PLAYER_HP = 420,
+    RHH_BATTLE_OPPONENT_HP = 424,
+    RHH_BATTLE_PLAYER_PP = 428,
+    RHH_BATTLE_PLAYER_MET_LEVEL = 432,
+    RHH_BATTLE_PLAYER_LEVEL = 436,
     RHH_BATTLE_FLOW = 172,
     RHH_BATTLE_OPPONENT = 176,
     RHH_BATTLE_MAIN_FRAMES = 180,
@@ -499,6 +505,14 @@ static void rhh_lifecycle_dump(struct mCore *core, uint32_t probe,
             core->busRead32(core,probe+RHH_BATTLE_SPRITE_ARRIVED),
             core->busRead32(core,probe+RHH_BATTLE_SPRITE_VISIBLE),
             core->busRead32(core,probe+RHH_PAGE_ADDRESS));
+    fprintf(stderr,"RHH battle progress: turn=%u player_hp=%u opponent_hp=%u "
+            "player_pp=%u met_level=%u player_level=%u\n",
+            core->busRead32(core,probe+RHH_BATTLE_TURN),
+            core->busRead32(core,probe+RHH_BATTLE_PLAYER_HP),
+            core->busRead32(core,probe+RHH_BATTLE_OPPONENT_HP),
+            core->busRead32(core,probe+RHH_BATTLE_PLAYER_PP),
+            core->busRead32(core,probe+RHH_BATTLE_PLAYER_MET_LEVEL),
+            core->busRead32(core,probe+RHH_BATTLE_PLAYER_LEVEL));
     if (gba)
         for (unsigned c=0;c<4u;++c)
             fprintf(stderr,"RHH dma%u reg=%04x src=%08x next=%08x count=%d\n",c,
@@ -542,6 +556,8 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
         fail("RHH battle lifecycle must start inside the first original battle");
     if (RHH_RD(RHH_LEASE_CROSS) || RHH_RD(RHH_LEASE_OWNER))
         fail("RHH first battle left or crossed a page lease owner");
+    if (RHH_RD(RHH_BATTLE_PLAYER_MET_LEVEL)!=5u || RHH_RD(RHH_BATTLE_PLAYER_LEVEL)!=100u)
+        fail("RHH trained fixture lead did not retain its legal met level");
     const uint32_t first_layout=RHH_RD(LIVE_FIRST);
     const uint32_t attempts1=RHH_RD(RHH_TRAINER_ATTEMPTS);
     const uint32_t trainer_count1=RHH_RD(RHH_TRAINER_COUNT);
@@ -685,7 +701,7 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
         fail("RHH battle reentry screenshot path exceeds limit");
     save_native_frame(core,path);
     printf("PASS_XGBA_RHH_NATIVE_BATTLE_EXIT_REENTRY target=%s enabled=%d "
-           "battles=2 exits=1 outcome=%u action_frames=%u opponent_damaged=1 "
+           "battles=2 exits=1 outcome=%u actions=%u opponent_damaged=1 "
            "layout=%u exit_xy=%u,%u controls_unlocked=1 movements=%u "
            "field_leases=%u battle_leases=%u cross_owner=0 dma_dangling=0 "
            "dma_checks=%u trainer_hash=%08x front_hash=%08x back_hash=%08x "

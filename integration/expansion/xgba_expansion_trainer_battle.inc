@@ -28,16 +28,38 @@
 #define XGBA_TRAINER_BATTLE_OPPONENT TRAINER_SAWYER_1
 #endif
 #define XGBA_TRAINER_BATTLE_FIELD_FRAMES 40u
-/* A level-100 lead with a single super-effective move lets the host's real
- * A-button input finish the Rock-type opponents deterministically. */
+/* Train a locally obtained starter to level 100, rather than giving a new
+ * level-100 catch: the pinned engine's GEN_LATEST obedience rules use the
+ * met level even for the player's own Pokemon. No badge or obedience bypass. */
+#define XGBA_TRAINER_BATTLE_MET_LEVEL 5u
 #define XGBA_TRAINER_BATTLE_LEAD_LEVEL 100u
 #define XGBA_TRAINER_BATTLE_MOVE MOVE_VINE_WHIP
+static u32 sXgbaBattleLeadPP;
+
+static void XgbaExpansionTrainerBattlePrepareLead(void)
+{
+    struct Pokemon *lead = &gParties[B_TRAINER_PLAYER][0];
+    const u32 exp = gExperienceTables[gSpeciesInfo[SPECIES_BULBASAUR].growthRate]
+                                     [XGBA_TRAINER_BATTLE_LEAD_LEVEL];
+
+    ZeroPlayerPartyMons();
+    ScriptGiveMon(SPECIES_BULBASAUR, XGBA_TRAINER_BATTLE_MET_LEVEL, ITEM_NONE);
+    SetMonData(lead, MON_DATA_EXP, &exp);
+    CalculateMonStats(lead);
+    ScriptSetMonMoveSlot(0, XGBA_TRAINER_BATTLE_MOVE, 0);
+    for (u32 slot = 1; slot < MAX_MON_MOVES; ++slot)
+        ScriptSetMonMoveSlot(0, MOVE_NONE, slot);
+    /* Use the stock Set battle style so A can advance the single-member
+     * party through a trainer's next Pokemon without a switch prompt. */
+    gSaveBlock2Ptr->optionsBattleStyle = OPTIONS_BATTLE_STYLE_SET;
+}
 
 static void XgbaExpansionTrainerBattleStart(void)
 {
     TRAINER_BATTLE_PARAM.opponentA = XGBA_TRAINER_BATTLE_OPPONENT;
     gXgbaExpansionProof.battle_opponent_id = XGBA_TRAINER_BATTLE_OPPONENT;
     gXgbaExpansionProof.battle_outcome = 0u;
+    sXgbaBattleLeadPP = GetMonData(&gParties[B_TRAINER_PLAYER][0], MON_DATA_PP1);
     ++gXgbaExpansionProof.battle_started_count;
     gXgbaExpansionProof.battle_flow_state = 1u;
     BattleSetup_StartTrainerBattle();
@@ -84,13 +106,12 @@ void XgbaExpansionTrainerBattleTick(void)
     }
     if (state != 0u || gXgbaExpansionProof.live_frames < XGBA_TRAINER_BATTLE_FIELD_FRAMES)
         return;
-    ZeroPlayerPartyMons();
-    ScriptGiveMon(SPECIES_BULBASAUR, XGBA_TRAINER_BATTLE_LEAD_LEVEL, ITEM_NONE);
-    ScriptSetMonMoveSlot(0, XGBA_TRAINER_BATTLE_MOVE, 0);
+    XgbaExpansionTrainerBattlePrepareLead();
     XgbaExpansionTrainerBattleStart();
 }
 
-/* Observes the player's real menu choice and its effect on the opponent. */
+/* A latched chosen move persists for many frames, including disobedience.
+ * Count an actual PP-consuming execution once, and observe opponent damage. */
 static void XgbaExpansionBattleActionWitness(void)
 {
     enum BattlerId player = GetBattlerAtPosition(B_POSITION_PLAYER_LEFT);
@@ -98,12 +119,28 @@ static void XgbaExpansionBattleActionWitness(void)
 
     if (gBattleOutcome != 0u)
         gXgbaExpansionProof.battle_outcome = gBattleOutcome;
-    if (gBattleMons[player].species != SPECIES_NONE
-        && gChosenMoveByBattler[player] == XGBA_TRAINER_BATTLE_MOVE)
-        ++gXgbaExpansionProof.battle_action_count;
-    if (gBattleMons[opponent].species != SPECIES_NONE && gBattleMons[opponent].maxHP != 0
-        && gBattleMons[opponent].hp < gBattleMons[opponent].maxHP)
-        gXgbaExpansionProof.battle_opponent_damaged = 1u;
+    gXgbaExpansionProof.battle_turn = gBattleTurnCounter;
+    if ((u32)player < MAX_BATTLERS_COUNT && gBattleMons[player].species != SPECIES_NONE)
+    {
+        gXgbaExpansionProof.battle_player_hp = gBattleMons[player].hp;
+        gXgbaExpansionProof.battle_player_met_level = gBattleMons[player].metLevel;
+        gXgbaExpansionProof.battle_player_level = gBattleMons[player].level;
+        if (gBattleMons[player].moves[0] == XGBA_TRAINER_BATTLE_MOVE)
+        {
+            u32 pp = gBattleMons[player].pp[0];
+            gXgbaExpansionProof.battle_player_pp = pp;
+            if (pp < sXgbaBattleLeadPP
+                && gChosenMoveByBattler[player] == XGBA_TRAINER_BATTLE_MOVE)
+                ++gXgbaExpansionProof.battle_action_count;
+            sXgbaBattleLeadPP = pp;
+        }
+    }
+    if ((u32)opponent < MAX_BATTLERS_COUNT && gBattleMons[opponent].species != SPECIES_NONE)
+    {
+        gXgbaExpansionProof.battle_opponent_hp = gBattleMons[opponent].hp;
+        if (gBattleMons[opponent].maxHP != 0 && gBattleMons[opponent].hp < gBattleMons[opponent].maxHP)
+            gXgbaExpansionProof.battle_opponent_damaged = 1u;
+    }
 }
 
 static void XgbaExpansionTrainerBattleWitness(void)
@@ -125,6 +162,9 @@ static void XgbaExpansionTrainerBattleWitness(void)
     if (gXgbaExpansionProof.battle_attempt_count == 0u)
         return;
     battler = GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT);
+    if ((u32)battler >= MAX_BATTLERS_COUNT
+        || gBattleStruct->trainerSlideSpriteIds[battler] >= MAX_SPRITES)
+        return;
     sprite = &gSprites[gBattleStruct->trainerSlideSpriteIds[battler]];
     /* oam.affineParam is assigned only by the original trainer-pic draw. */
     if (!sprite->inUse || sprite->invisible
