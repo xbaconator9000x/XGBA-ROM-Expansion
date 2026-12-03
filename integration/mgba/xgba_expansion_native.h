@@ -458,9 +458,14 @@ static void rhh_lifecycle_frame(struct mCore *core, uint32_t probe,
         fail("RHH lifecycle external page is not inside actual game EWRAM");
     core->setKeys(core,keys);
     core->runFrame(core);
-    if (rhh_dma_hits_range(core,page,16384u))
-        fail("RHH battle lifecycle left a DMA source on the external page lease");
-    ++*dma_checks;
+    /* A resident or owned lease legitimately feeds in-flight copies; only a
+     * released lease may have no DMA source left on it. */
+    if (!core->busRead32(core,probe+RHH_PAGE_RESIDENT) &&
+        !core->busRead32(core,probe+RHH_LEASE_OWNER)) {
+        if (rhh_dma_hits_range(core,page,16384u))
+            fail("RHH battle lifecycle left a DMA source on the released page lease");
+        ++*dma_checks;
+    }
 }
 
 /* Lease and DMA must be idle between phases: nothing resident, no owner and
