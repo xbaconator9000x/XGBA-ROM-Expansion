@@ -123,11 +123,21 @@ void XgbaExpansionTrainerBattleTick(void)
  * Count an actual PP-consuming execution once, and observe opponent damage. */
 static void XgbaExpansionBattleActionWitness(void)
 {
-    enum BattlerId player = GetBattlerAtPosition(B_POSITION_PLAYER_LEFT);
-    enum BattlerId opponent = GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT);
+    enum BattlerId player, opponent;
 
-    if (gBattleOutcome != 0u)
-        gXgbaExpansionProof.battle_outcome = gBattleOutcome;
+    /* BattleMainCB2 becomes active BEFORE BeginBattleIntro clears the old
+     * outcome, and before DoBattleIntro copies the new battlers' party data.
+     * The original trainer-pic load follows both stock initialization steps.
+     * Until this battle's own load occurs, none of those engine globals is
+     * a current-battle observation. Do not write to the engine to clear them. */
+    if (gXgbaExpansionProof.battle_attempt_count <= sXgbaTrainerAttemptsAtStart)
+        return;
+    player = GetBattlerAtPosition(B_POSITION_PLAYER_LEFT);
+    opponent = GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT);
+
+    /* Mirror the current original outcome, including zero. A nonzero-only
+     * latch can otherwise keep a previous battle's victory into the intro. */
+    gXgbaExpansionProof.battle_outcome = gBattleOutcome;
     gXgbaExpansionProof.battle_turn = gBattleTurnCounter;
     if ((u32)player < MAX_BATTLERS_COUNT && gBattleMons[player].species != SPECIES_NONE)
     {

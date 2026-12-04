@@ -23,10 +23,10 @@ enum { B_POSITION_PLAYER_LEFT, B_POSITION_OPPONENT_LEFT, MAX_BATTLERS_COUNT = 2,
 static struct {
     u32 species, hp, maxHP, metLevel, level, moves[4], pp[4];
 } gBattleMons[MAX_BATTLERS_COUNT];
-static u32 sXgbaBattleLeadPP, gBattleOutcome, gBattleTurnCounter;
+static u32 sXgbaBattleLeadPP, sXgbaTrainerAttemptsAtStart, gBattleOutcome, gBattleTurnCounter;
 static u32 gChosenMoveByBattler[MAX_BATTLERS_COUNT];
 static struct {
-    u32 battle_outcome, battle_turn, battle_action_count, battle_opponent_damaged;
+    u32 battle_attempt_count, battle_outcome, battle_turn, battle_action_count, battle_opponent_damaged;
     u32 battle_player_hp, battle_opponent_hp, battle_player_pp;
     u32 battle_player_met_level, battle_player_level;
 } gXgbaExpansionProof;
@@ -43,6 +43,7 @@ int main(void) {
     gBattleMons[OPPONENT].species = 2;
     gBattleMons[OPPONENT].hp = gBattleMons[OPPONENT].maxHP = 40;
     gChosenMoveByBattler[PLAYER] = XGBA_TRAINER_BATTLE_MOVE;
+    gXgbaExpansionProof.battle_attempt_count = 1;
     for (u32 i = 0; i < 1000; ++i) XgbaExpansionBattleActionWitness();
     assert(gXgbaExpansionProof.battle_action_count == 0);
     assert(gXgbaExpansionProof.battle_player_met_level == 5);
@@ -62,6 +63,41 @@ int main(void) {
     assert(gXgbaExpansionProof.battle_action_count == 2);
     assert(gXgbaExpansionProof.battle_outcome == 1);
     assert(gXgbaExpansionProof.battle_turn == 2);
+
+    /* Battle 2 starts. The stock engine has not run BeginBattleIntro yet;
+     * the previous victory, damage, turn, and PP still occupy its globals.
+     * The guest's new-battle setup resets the outcome and snapshots attempts
+     * and current party PP, as at the real overworld boundary. */
+    sXgbaTrainerAttemptsAtStart = gXgbaExpansionProof.battle_attempt_count;
+    gXgbaExpansionProof.battle_outcome = 0;
+    sXgbaBattleLeadPP = 24;
+    for (u32 i = 0; i < 1000; ++i) XgbaExpansionBattleActionWitness();
+    assert(gXgbaExpansionProof.battle_outcome == 0);
+    assert(gXgbaExpansionProof.battle_action_count == 2);
+    assert(sXgbaBattleLeadPP == 24);
+    /* BeginBattleIntro's outcome reset alone is not enough to trust battler
+     * data: it is refreshed in DoBattleIntro before the trainer-pic load. */
+    gBattleOutcome = 0;
+    XgbaExpansionBattleActionWitness();
+    assert(sXgbaBattleLeadPP == 24);
+    assert(gXgbaExpansionProof.battle_action_count == 2);
+    /* The second trainer pic arrives after the stock reset and party copy. */
+    ++gXgbaExpansionProof.battle_attempt_count;
+    gBattleMons[PLAYER].pp[0] = 24;
+    gBattleMons[OPPONENT].hp = 40;
+    XgbaExpansionBattleActionWitness();
+    assert(gXgbaExpansionProof.battle_outcome == 0);
+    assert(gXgbaExpansionProof.battle_action_count == 2);
+    --gBattleMons[PLAYER].pp[0];
+    gBattleMons[OPPONENT].hp = 0;
+    gBattleOutcome = 1;
+    XgbaExpansionBattleActionWitness();
+    assert(gXgbaExpansionProof.battle_action_count == 3);
+    assert(gXgbaExpansionProof.battle_outcome == 1);
+    /* An observed genuine reset must not preserve a stale nonzero outcome. */
+    gBattleOutcome = 0;
+    XgbaExpansionBattleActionWitness();
+    assert(gXgbaExpansionProof.battle_outcome == 0);
     return 0;
 }
 """
