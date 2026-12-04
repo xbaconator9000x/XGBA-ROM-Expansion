@@ -137,7 +137,7 @@ struct XgbaExpansionProof {
      * to the original map, then a second original battle. Appended. */
     volatile u32 battle_started_count;
     volatile u32 battle_exit_count;       /* returns to CB2_Overworld after a battle */
-    volatile u32 battle_outcome;          /* last non-zero gBattleOutcome seen in battle */
+    volatile u32 battle_outcome;          /* original current-battle gBattleOutcome */
     volatile u32 battle_action_count;     /* observed PP-consuming move executions */
     volatile u32 battle_opponent_damaged; /* opponent HP fell below its maximum */
     volatile u32 battle_exit_layout;
@@ -157,6 +157,13 @@ struct XgbaExpansionProof {
     volatile u32 battle_player_pp;
     volatile u32 battle_player_met_level;
     volatile u32 battle_player_level;
+    /* Native peak allocator stress, after the second original battle exits. */
+    volatile u32 pressure_state;         /* 1 running, 2 passed, 3 failed */
+    volatile u32 pressure_bytes;
+    volatile u32 pressure_blocks;
+    volatile u32 pressure_exhausted;     /* original AllocUnchecked(4) returned NULL */
+    volatile u32 pressure_free_restored;
+    volatile u32 pressure_generation;
 };
 
 /* Small metadata only. The 16KiB payload itself resides inside the

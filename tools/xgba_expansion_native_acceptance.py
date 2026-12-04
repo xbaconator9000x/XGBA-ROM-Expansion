@@ -53,7 +53,7 @@ def verify_elf_probe(source: Path, target: str, trainer_battle: bool = False) ->
             symbols, re.MULTILINE):
         raise AssertionError("RHH ROM was not built with --trainer-battle")
     address = int(matches[0], 16)
-    if not 0x02000000 <= address <= 0x02040000 - 28:
+    if not 0x02000000 <= address <= 0x02040000 - (464 if trainer_battle else 28):
         raise AssertionError("RHH source-built EWRAM proof outside 256 KiB")
     return rom, address
 
@@ -190,6 +190,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
     outputs = {}
     pokemon_tokens = {}
     lifecycle_tokens = {}
+    pressure_tokens = {}
     for enabled in (True, False):
         proc = launcher.launch(
             rom, manifest, resource_id, emulator=executable,
@@ -231,6 +232,21 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
             if any(lifecycle_tokens[label][key] != pokemon_tokens[label][key]
                    for key in ("front_hash", "back_hash", "front_palette", "back_palette")):
                 raise AssertionError(f"native {target} {label} reentry battle sprites differ from first battle")
+            pressure_line = next((line for line in proc.stdout.splitlines()
+                                  if line.startswith("PASS_XGBA_RHH_NATIVE_BATTLE_ALLOCATOR_PRESSURE "
+                                                     f"target={target} enabled={int(enabled)} ")), "")
+            for token in ("battles=2", "exits=2", "outcome=1", "allocator_exhausted=1",
+                          "lease_untouched=1", "cross_owner=0", "dma_dangling=0"):
+                if f" {token} " not in pressure_line:
+                    raise AssertionError(f"native {target} {label} allocator pressure unverified: {token}")
+            pressure_tokens[label] = {key: int(re.search(rf"\b{key}=(\d+)", pressure_line).group(1))
+                                      for key in ("allocator_bytes", "allocator_blocks", "allocator_restored_bytes", "dma_checks", "actions")}
+            pressure = pressure_tokens[label]
+            if (pressure["allocator_bytes"] < 16384 or pressure["allocator_blocks"] < 1
+                    or pressure["allocator_restored_bytes"] != pressure["allocator_bytes"]
+                    or pressure["dma_checks"] < 100
+                    or pressure["actions"] <= int(re.search(r"\bactions=(\d+)", lifecycle_line).group(1))):
+                raise AssertionError(f"native {target} {label} allocator recovery or repeat battle invalid")
         elif overworld_play:
             expected = (f"PASS_RHH_REAL_OVERWORLD_NATIVE "
                         f"target={target} enabled={int(enabled)}")
@@ -250,7 +266,8 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                      output / f"rhh-{target}-pokemon-battle-{'external' if enabled else 'fallback'}.png",
                      output / f"rhh-{target}-battle-exit-{'external' if enabled else 'fallback'}.png",
                      output / f"rhh-{target}-battle-reentry-trainer-{'external' if enabled else 'fallback'}.png",
-                     output / f"rhh-{target}-battle-reentry-{'external' if enabled else 'fallback'}.png"]
+                     output / f"rhh-{target}-battle-reentry-{'external' if enabled else 'fallback'}.png",
+                     output / f"rhh-{target}-battle-pressure-exit-{'external' if enabled else 'fallback'}.png"]
                     if trainer_battle else
                     [output / f"rhh-{target}-{'external' if enabled else 'fallback'}-{stage}.png"
                      for stage in ("00-initial-real-town","01-dpad-movement","02-after-north")]
@@ -297,12 +314,14 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
         "real_expanded_guest_provider_reads_verified": True,
         "same_source_built_rom_enabled_and_disabled": True,
         "original_source_restored": True,
-        "actual_lcd_frames": 10 if trainer_battle else 6 if overworld_play else 2,
+        "actual_lcd_frames": 12 if trainer_battle else 6 if overworld_play else 2,
         "native_enabled": outputs["enabled"],
         "native_disabled": outputs["disabled"],
         "native_trainer_battle_verified": trainer_battle,
         "native_pokemon_battle_verified": trainer_battle,
         "native_battle_exit_reentry_verified": trainer_battle,
+        "native_battle_allocator_pressure_verified": trainer_battle and len(pressure_tokens) == 2,
+        "native_battle_allocator_pressure": pressure_tokens,
         "not_proven": ("native trainer, Pokemon battle graphics, battle exit and re-entry only; no scripted trainer flow or Flash save"
                        if trainer_battle else
                        "scripted NPC interactions, battles and Flash cold restart"

@@ -19,9 +19,10 @@ enum {
     RHH_TRAINER_RESIDENT = 160,
     RHH_TRAINER_ATTEMPTS = 164,
     RHH_TRAINER_ATTEMPT_ID = 168,
-    RHH_TRAINER_PROOF_END = 440,
+    RHH_TRAINER_PROOF_END = 464,
     RHH_PAGE_ADDRESS = 20,
     RHH_PAGE_RESIDENT = 40,
+    RHH_PAGE_GENERATION = 36,
     RHH_MON_FRONT = 212,
     RHH_MON_BACK = 284,
     RHH_BATTLE_STARTED = 356,
@@ -45,6 +46,12 @@ enum {
     RHH_BATTLE_PLAYER_PP = 428,
     RHH_BATTLE_PLAYER_MET_LEVEL = 432,
     RHH_BATTLE_PLAYER_LEVEL = 436,
+    RHH_PRESSURE_STATE = 440,
+    RHH_PRESSURE_BYTES = 444,
+    RHH_PRESSURE_BLOCKS = 448,
+    RHH_PRESSURE_EXHAUSTED = 452,
+    RHH_PRESSURE_FREE_RESTORED = 456,
+    RHH_PRESSURE_GENERATION = 460,
     RHH_BATTLE_FLOW = 172,
     RHH_BATTLE_OPPONENT = 176,
     RHH_BATTLE_MAIN_FRAMES = 180,
@@ -803,6 +810,56 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
            enabled?mon2[0][M_TRH]:mon2[0][M_FBH],
            enabled?mon2[1][M_TRH]:mon2[1][M_FBH],
            mon2[0][M_PAL],mon2[1][M_PAL],device->successful_reads,path);
+
+    /* Keep the accepted reentry proof above unchanged. Now finish battle 2
+     * through real physical A presses and exercise the original allocator
+     * under peak free-heap pressure in the unlocked overworld. */
+    for (frame=0;frame<12000u && RHH_RD(RHH_BATTLE_EXITS)<2u;++frame)
+        rhh_lifecycle_frame(core,probe,(frame%24u)<3u?1u:0u,&dma_checks);
+    if (RHH_RD(RHH_BATTLE_EXITS)!=2u || RHH_RD(RHH_BATTLE_STARTED)!=2u ||
+        RHH_RD(RHH_BATTLE_OUTCOME)!=1u || RHH_RD(RHH_BATTLE_ACTIONS)<=actions)
+        fail("RHH allocator pressure requires a second real victory and field return");
+    /* Allocating/filling the actual ARM heap can span multiple LCD frames.
+     * A running witness is not completed evidence. */
+    for (frame=0;frame<900u && RHH_RD(RHH_PRESSURE_STATE)<2u;++frame)
+        rhh_lifecycle_frame(core,probe,0u,&dma_checks);
+    if (RHH_RD(RHH_PRESSURE_STATE)!=2u || !RHH_RD(RHH_BATTLE_CONTROLS) ||
+        RHH_RD(LIVE_LAYOUT)!=first_layout || RHH_RD(RHH_BATTLE_EXIT_LAYOUT)!=first_layout ||
+        RHH_RD(RHH_PRESSURE_BYTES)<16384u || !RHH_RD(RHH_PRESSURE_BLOCKS) ||
+        !RHH_RD(RHH_PRESSURE_EXHAUSTED) ||
+        RHH_RD(RHH_PRESSURE_FREE_RESTORED)!=RHH_RD(RHH_PRESSURE_BYTES) ||
+        RHH_RD(RHH_PRESSURE_GENERATION)!=RHH_RD(RHH_PAGE_GENERATION)) {
+        fprintf(stderr,"RHH allocator pressure: state=%u bytes=%u blocks=%u exhausted=%u restored=%u pressure_gen=%u live_gen=%u\n",
+                RHH_RD(RHH_PRESSURE_STATE),RHH_RD(RHH_PRESSURE_BYTES),
+                RHH_RD(RHH_PRESSURE_BLOCKS),RHH_RD(RHH_PRESSURE_EXHAUSTED),
+                RHH_RD(RHH_PRESSURE_FREE_RESTORED),RHH_RD(RHH_PRESSURE_GENERATION),
+                RHH_RD(RHH_PAGE_GENERATION));
+        fail("RHH original allocator exhaustion and recovery unverified");
+    }
+    rhh_lifecycle_idle(core,probe,&dma_checks,"second exit allocator pressure");
+    if (device->failed_reads || (!enabled && (device->successful_reads || resource->reads || resource->lookups)))
+        fail("RHH provider read contract failed during second battle exit");
+    const uint32_t page=RHH_RD(RHH_PAGE_ADDRESS);
+    for (uint32_t i=0;i<16384u;++i)
+        if (core->busRead8(core,page+i)!=0xA5u)
+            fail("RHH original allocator touched the released 16-KiB lease");
+    if (rhh_dma_hits_range(core,page,16384u))
+        fail("RHH allocator pressure left a DMA source on the released lease");
+    for (frame=0;frame<30u;++frame)
+        rhh_lifecycle_frame(core,probe,0u,&dma_checks);
+    rhh_lifecycle_idle(core,probe,&dma_checks,"continued field after allocator recovery");
+    char pressure_path[1024];
+    if (snprintf(pressure_path,sizeof(pressure_path),"%s/rhh-%s-battle-pressure-exit-%s.png",
+                 directory,target,enabled?"external":"fallback")>=(int)sizeof(pressure_path))
+        fail("RHH allocator pressure screenshot path exceeds limit");
+    save_native_frame(core,pressure_path);
+    printf("PASS_XGBA_RHH_NATIVE_BATTLE_ALLOCATOR_PRESSURE target=%s enabled=%d "
+           "battles=2 exits=2 outcome=1 actions=%u allocator_bytes=%u allocator_blocks=%u "
+           "allocator_exhausted=1 allocator_restored_bytes=%u lease_untouched=1 "
+           "cross_owner=0 dma_dangling=0 dma_checks=%u real_lcd=%s\n",
+           target,enabled,RHH_RD(RHH_BATTLE_ACTIONS),RHH_RD(RHH_PRESSURE_BYTES),
+           RHH_RD(RHH_PRESSURE_BLOCKS),RHH_RD(RHH_PRESSURE_FREE_RESTORED),
+           dma_checks,pressure_path);
     #undef RHH_RD
     #undef fail
 }

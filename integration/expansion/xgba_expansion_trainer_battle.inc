@@ -10,6 +10,7 @@
 #include "battle_main.h"
 #include "battle_setup.h"
 #include "battle.h"
+#include "malloc.h"
 #include "palette.h"
 #include "pokemon.h"
 #include "script.h"
@@ -78,6 +79,150 @@ static void XgbaExpansionTrainerBattleStart(void)
     BattleSetup_StartTrainerBattle();
 }
 
+/* Inspect the pinned original allocator's contiguous circular block list.
+ * Validate every header and payload before dereferencing the next pointer.
+ * No test allocation is allowed to include the protected 16-KiB page. */
+static bool32 XgbaExpansionPressureFree(u32 *total, u32 *largest)
+{
+    const struct MemBlock *head = HeapHead(), *block = head, *previous = head;
+    const uintptr_t start = (uintptr_t)gHeap;
+    const uintptr_t limit = (uintptr_t)XGBA_EXPANSION_PAGE;
+    *total = *largest = 0u;
+    if ((uintptr_t)head != start)
+        return FALSE;
+    for (;;)
+    {
+        uintptr_t address = (uintptr_t)block, end;
+        if (address < start || address > limit - sizeof(*block) || (address & 3u)
+            || block->magic != MALLOC_SYSTEM_ID || (block->size & 3u)
+            || block->size > limit - address - sizeof(*block)
+            || (block != head && block->prev != previous))
+            return FALSE;
+        end = address + sizeof(*block) + block->size;
+        if (!block->allocated)
+        {
+            *total += block->size;
+            if (block->size > *largest)
+                *largest = block->size;
+        }
+        if (end == limit)
+            return block->next == head;
+        if (end > limit - sizeof(*block) || (uintptr_t)block->next != end)
+            return FALSE;
+        previous = block;
+        block = block->next;
+    }
+}
+
+static bool32 XgbaExpansionPressurePageIntact(u32 generation)
+{
+    if (XgbaExpansionPageGeneration() != generation || XgbaExpansionPageResidentBytes()
+        || XgbaExpansionPageData() != NULL || gXgbaExpansionProof.lease_owner)
+        return FALSE;
+    for (u32 i = 0; i < XGBA_EXPANSION_PAGE_BYTES; ++i)
+        if (XGBA_EXPANSION_PAGE[i] != 0xA5u)
+            return FALSE;
+    return TRUE;
+}
+
+/* One synchronous stress pass on the actual game's free heap, only after
+ * battle 2 left the original field controls unlocked. Original allocator
+ * calls and no live engine blocks are modified. Free every owned allocation
+ * in reverse order before returning to the original overworld callback. */
+static void XgbaExpansionBattlePressure(void)
+{
+    enum { MAX_BLOCKS = 64 };
+    u8 *blocks[MAX_BLOCKS];
+    u32 sizes[MAX_BLOCKS];
+    u32 count = 0, allocated = 0, initial = 0, initialLargest = 0, freeBytes, largest;
+    u32 generation = XgbaExpansionPageGeneration();
+    bool32 ok = TRUE;
+    gXgbaExpansionProof.pressure_state = 1u;
+    gXgbaExpansionProof.pressure_generation = generation;
+    if (!XgbaExpansionPressurePageIntact(generation)
+        || !XgbaExpansionPressureFree(&initial, &initialLargest)
+        || initial < XGBA_EXPANSION_PAGE_BYTES)
+    {
+        gXgbaExpansionProof.pressure_state = 3u;
+        return;
+    }
+    for (;;)
+    {
+        u8 *data;
+        if (!XgbaExpansionPressureFree(&freeBytes, &largest))
+        {
+            ok = FALSE;
+            break;
+        }
+        if (!largest)
+            break;
+        if (count == MAX_BLOCKS || largest < 4u)
+        {
+            ok = FALSE;
+            break;
+        }
+        data = AllocUnchecked(largest);
+        if (!data || (uintptr_t)data < (uintptr_t)gHeap + sizeof(struct MemBlock)
+            || (uintptr_t)data > (uintptr_t)XGBA_EXPANSION_PAGE - largest
+            || ((uintptr_t)data & 3u))
+        {
+            /* Never write or free a suspect out-of-range pointer. */
+            ok = FALSE;
+            break;
+        }
+        /* Largest free span must be allocated exactly by the pinned first-fit
+         * allocator; its header cannot claim a larger or different payload. */
+        const struct MemBlock *header = (const struct MemBlock *)data - 1;
+        if (header->magic != MALLOC_SYSTEM_ID || !header->allocated || header->size != largest)
+        {
+            ok = FALSE;
+            break;
+        }
+        blocks[count] = data;
+        sizes[count] = largest;
+        for (u32 i = 0; i < largest; ++i)
+            data[i] = (u8)(0x3Cu ^ count ^ i);
+        allocated += largest;
+        ++count;
+    }
+    if (ok)
+    {
+        void *extra = AllocUnchecked(4u);
+        if (extra == NULL)
+            gXgbaExpansionProof.pressure_exhausted = 1u;
+        else
+        {
+            /* The scan found no free block. A surprising allocation is a
+             * failure; only release it when still inside the safe heap. */
+            if ((uintptr_t)extra >= (uintptr_t)gHeap + sizeof(struct MemBlock)
+                && (uintptr_t)extra <= (uintptr_t)XGBA_EXPANSION_PAGE - 4u)
+                Free(extra);
+            ok = FALSE;
+        }
+    }
+    if (!XgbaExpansionPressurePageIntact(generation) || allocated != initial)
+        ok = FALSE;
+    for (u32 b = 0; b < count; ++b)
+        for (u32 i = 0; i < sizes[b]; ++i)
+            if (blocks[b][i] != (u8)(0x3Cu ^ b ^ i))
+                ok = FALSE;
+    gXgbaExpansionProof.pressure_bytes = allocated;
+    gXgbaExpansionProof.pressure_blocks = count;
+    while (count != 0u)
+        Free(blocks[--count]);
+    if (XgbaExpansionPressureFree(&freeBytes, &largest))
+    {
+        gXgbaExpansionProof.pressure_free_restored = freeBytes;
+        if (freeBytes != initial || largest != initialLargest)
+            ok = FALSE;
+    }
+    else
+        ok = FALSE;
+    if (!XgbaExpansionPressurePageIntact(generation))
+        ok = FALSE;
+    gXgbaExpansionProof.pressure_state = ok ? 2u : 3u;
+}
+
 /* Runs only from the real CB2_Overworld. Battle 1 starts after the field has
  * run; battle 2 starts only after the engine returned to the field, released
  * player controls and the host's real D-pad input moved the player. */
@@ -104,6 +249,12 @@ void XgbaExpansionTrainerBattleTick(void)
             && !ArePlayerFieldControlsLocked()
             && !gPaletteFade.active)
             gXgbaExpansionProof.battle_controls_unlocked = 1u;
+        if (gXgbaExpansionProof.battle_controls_unlocked
+            && gXgbaExpansionProof.battle_started_count == 2u
+            && gXgbaExpansionProof.battle_exit_count == 2u
+            && gXgbaExpansionProof.pressure_state == 0u
+            && !gPaletteFade.active)
+            XgbaExpansionBattlePressure();
         if (gXgbaExpansionProof.battle_controls_unlocked
             && gXgbaExpansionProof.battle_started_count == 1u
             && gXgbaExpansionProof.live_movements > gXgbaExpansionProof.battle_exit_movements)
