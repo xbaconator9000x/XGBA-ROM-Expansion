@@ -24,6 +24,8 @@ extern void XgbaExpansionMapSmokeReport(u32 layout, u32 mapUsed, u32 tilesUsed,
                                         u32 mapHash, u32 tilesHash,
                                         u32 mapBytes, u32 tilesBytes);
 extern void XgbaExpansionSourceTransfer(u32 kind, u32 bytes);
+extern bool8 XgbaExpansionMapChurnActive(void);
+extern void XgbaExpansionMapChurnReport(u32 layout, u32 bytes, u32 hash, u32 external);
 
 /* The provider manifest holds one entry per original-source page, including
  * the short final page. Never change or recatalogue original map/layout IDs. */
@@ -153,6 +155,29 @@ static bool8 XgbaExpansionTryMapCopy(const struct MapLayout *layout)
     XgbaExpansionPageRelease();
     InitBackupMapLayoutData(layout->map, layout->width, layout->height);
     return FALSE;
+}
+
+/* Observe the actual grid after the original copy and the override/fallback
+ * have completed, before connection borders or scripts alter it. No ROM
+ * pointer hashing, host memory injection or synthetic map data. */
+static void XgbaExpansionObserveMap(const struct MapHeader *header, bool8 external)
+{
+    const struct MapLayout *layout = header->mapLayout;
+    const u8 *grid = (const u8 *)gBackupMapLayout.map;
+    u32 hash = 2166136261u, y, x;
+    if (!XgbaExpansionMapChurnActive() || !header->mapLayoutId ||
+        !layout || GetMapLayout(header->mapLayoutId) != layout ||
+        layout->width <= 0 || layout->height <= 0 ||
+        (u32)layout->width > MAX_MAP_DATA_SIZE / (u32)layout->height)
+        return;
+    for (y = 0; y < (u32)layout->height; ++y)
+    {
+        const u32 row = ((y + MAP_OFFSET) * gBackupMapLayout.width + MAP_OFFSET) * 2u;
+        for (x = 0; x < (u32)layout->width * 2u; ++x)
+            hash = (hash ^ grid[row + x]) * 16777619u;
+    }
+    XgbaExpansionMapChurnReport(header->mapLayoutId,
+        (u32)layout->width * (u32)layout->height * 2u, hash, external);
 }
 
 /* A native RHH BG loader owns the DMA scheduling and BG charbase offset.

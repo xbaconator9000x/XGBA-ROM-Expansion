@@ -53,7 +53,7 @@ def verify_elf_probe(source: Path, target: str, trainer_battle: bool = False) ->
             symbols, re.MULTILINE):
         raise AssertionError("RHH ROM was not built with --trainer-battle")
     address = int(matches[0], 16)
-    if not 0x02000000 <= address <= 0x02040000 - (464 if trainer_battle else 28):
+    if not 0x02000000 <= address <= 0x02040000 - (488 if trainer_battle else 28):
         raise AssertionError("RHH source-built EWRAM proof outside 256 KiB")
     return rom, address
 
@@ -107,7 +107,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
         first = ("LAYOUT_LITTLEROOT_TOWN" if target == "emerald"
                  else "LAYOUT_PALLET_TOWN")
         layouts = ([first, "LAYOUT_ROUTE101" if target == "emerald" else "LAYOUT_ROUTE1"]
-                   if overworld_play else [first])
+                   if overworld_play or trainer_battle else [first])
         png = ("data/tilesets/primary/general/tiles.png" if target == "emerald"
                else "data/tilesets/primary/general_frlg/tiles.png")
         with external.open("r+b") as combined:
@@ -191,6 +191,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
     pokemon_tokens = {}
     lifecycle_tokens = {}
     pressure_tokens = {}
+    churn_tokens = {}
     for enabled in (True, False):
         proc = launcher.launch(
             rom, manifest, resource_id, emulator=executable,
@@ -247,6 +248,22 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                     or pressure["dma_checks"] < 100
                     or pressure["actions"] <= int(re.search(r"\bactions=(\d+)", lifecycle_line).group(1))):
                 raise AssertionError(f"native {target} {label} allocator recovery or repeat battle invalid")
+            churn_line = next((line for line in proc.stdout.splitlines()
+                               if line.startswith("PASS_XGBA_RHH_NATIVE_BATTLE_MAP_CHURN "
+                                                  f"target={target} enabled={int(enabled)} ")), "")
+            for token in ("round_trips=4", "transitions=8", "cross_owner=0",
+                          "dma_dangling=0", "lease_intact=1"):
+                if f" {token} " not in churn_line:
+                    raise AssertionError(f"native {target} {label} map churn unverified: {token}")
+            churn = {key: int(re.search(rf"\b{key}=(\d+)", churn_line).group(1))
+                     for key in ("map_loads", "source_maps", "field_leases", "dma_checks")}
+            if (churn["map_loads"] < 8 or churn["dma_checks"] <= pressure["dma_checks"]
+                    or (enabled and (churn["source_maps"] < 8 or churn["field_leases"] < 8))
+                    or (not enabled and (churn["source_maps"] or churn["field_leases"]))):
+                raise AssertionError(f"native {target} {label} map churn lease or load coverage invalid")
+            churn.update({key: re.search(rf"\b{key}=([0-9a-f]{{8}})", churn_line).group(1)
+                          for key in ("route_hash", "town_hash")})
+            churn_tokens[label] = churn
         elif overworld_play:
             expected = (f"PASS_RHH_REAL_OVERWORLD_NATIVE "
                         f"target={target} enabled={int(enabled)}")
@@ -267,7 +284,9 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                      output / f"rhh-{target}-battle-exit-{'external' if enabled else 'fallback'}.png",
                      output / f"rhh-{target}-battle-reentry-trainer-{'external' if enabled else 'fallback'}.png",
                      output / f"rhh-{target}-battle-reentry-{'external' if enabled else 'fallback'}.png",
-                     output / f"rhh-{target}-battle-pressure-exit-{'external' if enabled else 'fallback'}.png"]
+                     output / f"rhh-{target}-battle-pressure-exit-{'external' if enabled else 'fallback'}.png",
+                     output / f"rhh-{target}-battle-map-churn-route-{'external' if enabled else 'fallback'}.png",
+                     output / f"rhh-{target}-battle-map-churn-town-{'external' if enabled else 'fallback'}.png"]
                     if trainer_battle else
                     [output / f"rhh-{target}-{'external' if enabled else 'fallback'}-{stage}.png"
                      for stage in ("00-initial-real-town","01-dpad-movement","02-after-north")]
@@ -287,6 +306,10 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
         raise AssertionError("enabled and disabled Pokemon battle sprites/palettes differ")
     if trainer_battle and lifecycle_tokens["enabled"] != lifecycle_tokens["disabled"]:
         raise AssertionError("enabled and disabled re-entered battle sprites/palettes differ")
+
+    if trainer_battle and any(churn_tokens["enabled"][key] != churn_tokens["disabled"][key]
+                              for key in ("route_hash", "town_hash")):
+        raise AssertionError("enabled and disabled post-battle map grids differ")
 
     report = {
         "framework": "rh-hideout/pokeemerald-expansion",
@@ -314,7 +337,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
         "real_expanded_guest_provider_reads_verified": True,
         "same_source_built_rom_enabled_and_disabled": True,
         "original_source_restored": True,
-        "actual_lcd_frames": 12 if trainer_battle else 6 if overworld_play else 2,
+        "actual_lcd_frames": 16 if trainer_battle else 6 if overworld_play else 2,
         "native_enabled": outputs["enabled"],
         "native_disabled": outputs["disabled"],
         "native_trainer_battle_verified": trainer_battle,
@@ -322,7 +345,9 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
         "native_battle_exit_reentry_verified": trainer_battle,
         "native_battle_allocator_pressure_verified": trainer_battle and len(pressure_tokens) == 2,
         "native_battle_allocator_pressure": pressure_tokens,
-        "not_proven": ("native trainer, Pokemon battle graphics, battle exit and re-entry only; no scripted trainer flow or Flash save"
+        "native_battle_map_churn_verified": trainer_battle and len(churn_tokens) == 2,
+        "native_battle_map_churn": churn_tokens,
+        "not_proven": ("native trainer and Pokemon graphics, two battles, allocator recovery and repeated map transitions; no battle after map churn, scripted trainer flow or Flash save"
                        if trainer_battle else
                        "scripted NPC interactions, battles and Flash cold restart"
                        if overworld_play else

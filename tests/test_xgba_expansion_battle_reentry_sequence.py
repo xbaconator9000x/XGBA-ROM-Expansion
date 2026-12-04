@@ -22,7 +22,7 @@ class BattleReentrySequenceTests(unittest.TestCase):
 #include <assert.h>
 #include <stdint.h>
 struct mCore { uint32_t (*busRead32)(struct mCore *, uint32_t); };
-static uint32_t proof[116];
+static uint32_t proof[122];
 static uint32_t read32(struct mCore *core, uint32_t address) {
     (void)core;
     assert(address >= 0x02000000u && address < 0x02000000u + sizeof proof);
@@ -88,7 +88,7 @@ int main(void) {
         self.assertIn("mon2[side][M_FBC]<=mon_exit[side][M_FBC]", lifecycle)
         acceptance = (ROOT / "tools/xgba_expansion_native_acceptance.py").read_text()
         self.assertIn("battle-reentry-trainer-", acceptance)
-        self.assertIn('"actual_lcd_frames": 12 if trainer_battle', acceptance)
+        self.assertIn('"actual_lcd_frames": 16 if trainer_battle', acceptance)
 
     def test_guest_resets_latches_and_requires_new_load_attempts_at_battle_start(self):
         guest = (ROOT / "integration/expansion/xgba_expansion_trainer_battle.inc").read_text()

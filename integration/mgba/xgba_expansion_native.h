@@ -19,7 +19,7 @@ enum {
     RHH_TRAINER_RESIDENT = 160,
     RHH_TRAINER_ATTEMPTS = 164,
     RHH_TRAINER_ATTEMPT_ID = 168,
-    RHH_TRAINER_PROOF_END = 464,
+    RHH_TRAINER_PROOF_END = 488,
     RHH_PAGE_ADDRESS = 20,
     RHH_PAGE_RESIDENT = 40,
     RHH_PAGE_GENERATION = 36,
@@ -52,6 +52,12 @@ enum {
     RHH_PRESSURE_EXHAUSTED = 452,
     RHH_PRESSURE_FREE_RESTORED = 456,
     RHH_PRESSURE_GENERATION = 460,
+    RHH_CHURN_SERIAL = 464,
+    RHH_CHURN_LAYOUT = 468,
+    RHH_CHURN_BYTES = 472,
+    RHH_CHURN_HASH = 476,
+    RHH_CHURN_EXTERNAL = 480,
+    RHH_CHURN_GENERATION = 484,
     RHH_BATTLE_FLOW = 172,
     RHH_BATTLE_OPPONENT = 176,
     RHH_BATTLE_MAIN_FRAMES = 180,
@@ -581,6 +587,7 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
         const struct ResourceFile *resource, int enabled)
 {
     enum { LIVE_LAYOUT=84, LIVE_FIRST=88, LIVE_X=92, LIVE_Y=96, LIVE_MOVES=100,
+           LIVE_TRANSITIONS=104, LIVE_MAPS=108,
            M_ATT=0, M_ATTS=1, M_TR=2, M_TRS=3, M_TRB=4, M_TRH=5, M_TRG=6,
            M_TRR=7, M_FBC=8, M_FBS=9, M_FBB=10, M_FBH=11, M_OK=12,
            M_SPS=13, M_TILE=14, M_PAL=15, M_FRAME=16, M_LIVE=17 };
@@ -860,6 +867,98 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
            target,enabled,RHH_RD(RHH_BATTLE_ACTIONS),RHH_RD(RHH_PRESSURE_BYTES),
            RHH_RD(RHH_PRESSURE_BLOCKS),RHH_RD(RHH_PRESSURE_FREE_RESTORED),
            dma_checks,pressure_path);
+    /* Repeated genuine connection transitions AFTER both victories and
+     * allocator recovery. Stop key input immediately on the observed new
+     * layout to avoid wandering into unrelated maps or encounters. */
+    const uint32_t route_layout=strcmp(target,"emerald")==0?17u:492u;
+    const uint32_t lane_min=strcmp(target,"emerald")==0?10u:12u;
+    const uint32_t transitions0=RHH_RD(LIVE_TRANSITIONS);
+    const uint32_t serial0=RHH_RD(RHH_CHURN_SERIAL);
+    const uint32_t maps0=RHH_RD(LIVE_MAPS);
+    const uint32_t field_grants0=RHH_RD(RHH_LEASE_FIELD);
+    const uint32_t battle_grants0=RHH_RD(RHH_LEASE_BATTLE);
+    uint32_t map_hash[2]={0u,0u};
+    /* Align from the actual post-battle position while still in town.
+     * Stop after each observed tile movement; never write coordinates. */
+    for (unsigned step=0;step<12u;++step) {
+        uint32_t x=RHH_RD(LIVE_X);
+        if (x>=lane_min && x<=lane_min+1u)
+            break;
+        for (frame=0;frame<40u && RHH_RD(LIVE_X)==x;++frame)
+            rhh_lifecycle_frame(core,probe,1u<<(x<lane_min?4u:5u),&dma_checks);
+        for (frame=0;frame<16u;++frame)
+            rhh_lifecycle_frame(core,probe,0u,&dma_checks);
+        if (RHH_RD(LIVE_X)==x || RHH_RD(LIVE_LAYOUT)!=first_layout)
+            fail("RHH map churn couldn't align to the original town exit");
+    }
+    if (RHH_RD(LIVE_X)<lane_min || RHH_RD(LIVE_X)>lane_min+1u)
+        fail("RHH map churn didn't reach the pinned exit lane");
+    for (unsigned hop=0;hop<8u;++hop) {
+        const uint32_t from=(hop&1u)?route_layout:first_layout;
+        const uint32_t to=(hop&1u)?first_layout:route_layout;
+        const uint32_t moves=RHH_RD(LIVE_MOVES);
+        const uint32_t transitions=RHH_RD(LIVE_TRANSITIONS);
+        const uint32_t serial=RHH_RD(RHH_CHURN_SERIAL);
+        const uint32_t generation=RHH_RD(RHH_PAGE_GENERATION);
+        const uint32_t maps=RHH_RD(LIVE_MAPS);
+        const uint32_t grants=RHH_RD(RHH_LEASE_FIELD);
+        const unsigned reads=device->successful_reads;
+        if (RHH_RD(LIVE_LAYOUT)!=from)
+            fail("RHH map churn started a transition in the wrong layout");
+        for (frame=0;frame<360u && RHH_RD(LIVE_LAYOUT)==from;++frame)
+            rhh_lifecycle_frame(core,probe,1u<<((hop&1u)?7u:6u),&dma_checks);
+        for (frame=0;frame<30u;++frame)
+            rhh_lifecycle_frame(core,probe,0u,&dma_checks);
+        rhh_lifecycle_idle(core,probe,&dma_checks,"map churn connection");
+        fprintf(stderr,"RHH map churn hop=%u expected=%u actual=%u xy=%u,%u "
+                "serial=%u generation=%u maps=%u external=%u\n",hop,to,
+                RHH_RD(LIVE_LAYOUT),RHH_RD(LIVE_X),RHH_RD(LIVE_Y),
+                RHH_RD(RHH_CHURN_SERIAL),RHH_RD(RHH_PAGE_GENERATION),
+                RHH_RD(LIVE_MAPS),RHH_RD(RHH_CHURN_EXTERNAL));
+        if (RHH_RD(LIVE_LAYOUT)!=to || RHH_RD(LIVE_TRANSITIONS)!=transitions+1u ||
+            RHH_RD(LIVE_MOVES)<=moves || RHH_RD(RHH_CHURN_SERIAL)<=serial ||
+            RHH_RD(RHH_CHURN_LAYOUT)!=to || RHH_RD(RHH_CHURN_GENERATION)<=generation ||
+            RHH_RD(RHH_CHURN_GENERATION)>RHH_RD(RHH_PAGE_GENERATION) ||
+            RHH_RD(RHH_CHURN_EXTERNAL)!=(uint32_t)enabled ||
+            RHH_RD(RHH_BATTLE_STARTED)!=2u || RHH_RD(RHH_BATTLE_EXITS)!=2u ||
+            RHH_RD(RHH_LEASE_BATTLE)!=battle_grants0)
+            fail("RHH map churn missing a fresh original map/cache generation");
+        char map_id[24];
+        snprintf(map_id,sizeof(map_id),"rhh.m.%04x.",to);
+        const uint32_t bytes=RHH_RD(RHH_CHURN_BYTES);
+        if (!bytes || (bytes&1u) || bytes>65536u)
+            fail("RHH map churn invalid original map byte count");
+        const uint32_t hash=xgba_expansion_source_hash(resource,map_id,bytes);
+        if (hash!=RHH_RD(RHH_CHURN_HASH) ||
+            (hop>=2u && hash!=map_hash[hop&1u]))
+            fail("RHH map churn actual backup grid differs from authentic source");
+        map_hash[hop&1u]=hash;
+        if (enabled ? (RHH_RD(LIVE_MAPS)<=maps || RHH_RD(RHH_LEASE_FIELD)<=grants ||
+                       device->successful_reads<=reads) :
+                      (RHH_RD(LIVE_MAPS) || RHH_RD(RHH_LEASE_FIELD) ||
+                       device->successful_reads || resource->reads || resource->lookups))
+            fail("RHH map churn provider mode or field lease contract failed");
+        if (device->failed_reads || rhh_dma_hits_range(core,page,16384u))
+            fail("RHH map churn provider failure or dangling DMA");
+        for (uint32_t i=0;i<16384u;++i)
+            if (core->busRead8(core,page+i)!=0xA5u)
+                fail("RHH map churn released page sentinel corrupted");
+        if (hop>=6u) {
+            char churn_path[1024];
+            if (snprintf(churn_path,sizeof(churn_path),"%s/rhh-%s-battle-map-churn-%s-%s.png",
+                         directory,target,(hop&1u)?"town":"route",
+                         enabled?"external":"fallback")>=(int)sizeof(churn_path))
+                fail("RHH map churn screenshot path exceeds limit");
+            save_native_frame(core,churn_path);
+        }
+    }
+    printf("PASS_XGBA_RHH_NATIVE_BATTLE_MAP_CHURN target=%s enabled=%d "
+           "round_trips=4 transitions=%u map_loads=%u source_maps=%u field_leases=%u "
+           "route_hash=%08x town_hash=%08x cross_owner=0 dma_dangling=0 "
+           "lease_intact=1 dma_checks=%u\n",target,enabled,
+           RHH_RD(LIVE_TRANSITIONS)-transitions0,RHH_RD(RHH_CHURN_SERIAL)-serial0,
+           RHH_RD(LIVE_MAPS)-maps0,RHH_RD(RHH_LEASE_FIELD)-field_grants0,
+           map_hash[0],map_hash[1],dma_checks);
     #undef RHH_RD
     #undef fail
 }

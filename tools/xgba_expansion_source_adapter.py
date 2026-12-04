@@ -118,7 +118,10 @@ def patched_fieldmap(original: str) -> str:
                 "    InitBackupMapLayoutData(mapLayout->map, mapLayout->width, mapLayout->height);",
                 "    XgbaExpansionBindOriginalMap(mapHeader);\n"
                 "    InitBackupMapLayoutData(mapLayout->map, mapLayout->width, mapLayout->height);\n"
-                "    XgbaExpansionTryMapCopy(mapLayout);",
+                "    {\n"
+                "        bool8 xgbaMapUsed = XgbaExpansionTryMapCopy(mapLayout);\n"
+                "        XgbaExpansionObserveMap(mapHeader, xgbaMapUsed);\n"
+                "    }",
                 "original map layout copy")
     for signature in (
         "static void CopyTilesetToVram(struct Tileset const *tileset, u16 numTiles, u16 offset)",

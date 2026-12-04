@@ -164,6 +164,13 @@ struct XgbaExpansionProof {
     volatile u32 pressure_exhausted;     /* original AllocUnchecked(4) returned NULL */
     volatile u32 pressure_free_restored;
     volatile u32 pressure_generation;
+    /* Actual row-major backup-grid witness after post-battle map reloads. */
+    volatile u32 churn_map_serial;
+    volatile u32 churn_map_layout;
+    volatile u32 churn_map_bytes;
+    volatile u32 churn_map_hash;
+    volatile u32 churn_map_external;
+    volatile u32 churn_map_generation;
 };
 
 /* Small metadata only. The 16KiB payload itself resides inside the
@@ -298,6 +305,23 @@ void XgbaExpansionLiveTick(u32 layout, s32 x, s32 y)
 void XgbaExpansionLiveStage(u32 stage)
 {
     gXgbaExpansionProof.live_stage = stage;
+}
+
+/* Limit the extra map hashing to the native post-pressure acceptance path;
+ * ordinary playable builds do not populate the pressure witness. */
+bool8 XgbaExpansionMapChurnActive(void)
+{
+    return gXgbaExpansionProof.pressure_state == 2u;
+}
+
+void XgbaExpansionMapChurnReport(u32 layout, u32 bytes, u32 hash, u32 external)
+{
+    gXgbaExpansionProof.churn_map_layout = layout;
+    gXgbaExpansionProof.churn_map_bytes = bytes;
+    gXgbaExpansionProof.churn_map_hash = hash;
+    gXgbaExpansionProof.churn_map_external = external;
+    gXgbaExpansionProof.churn_map_generation = gXgbaExpansionProof.page_generation;
+    ++gXgbaExpansionProof.churn_map_serial;
 }
 
 void XgbaExpansionSourceTransfer(u32 kind, u32 bytes)
