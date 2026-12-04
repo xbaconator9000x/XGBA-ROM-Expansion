@@ -537,6 +537,34 @@ static void rhh_lifecycle_idle(struct mCore *core, uint32_t probe,
     }
 }
 
+/* The trainer and the two Pokemon occupy mutually exclusive intro phases.
+ * Read the live witnesses separately, and reject a prior battle's counters. */
+static int rhh_reentry_trainer_ready(struct mCore *core, uint32_t probe,
+                                    uint32_t attempts_exit)
+{
+    return core->busRead32(core,probe+RHH_BATTLE_FLOW)==2u &&
+           core->busRead32(core,probe+RHH_BATTLE_STARTED)==2u &&
+           core->busRead32(core,probe+RHH_BATTLE_EXITS)==1u &&
+           core->busRead32(core,probe+RHH_TRAINER_ATTEMPTS)>attempts_exit &&
+           core->busRead32(core,probe+RHH_BATTLE_SPRITE_ARRIVED) &&
+           core->busRead32(core,probe+RHH_BATTLE_SPRITE_VISIBLE);
+}
+
+static int rhh_reentry_pokemon_ready(struct mCore *core, uint32_t probe,
+                                    uint32_t front_exit, uint32_t back_exit)
+{
+    enum { ATT=0, OK=12, LIVE=17 };
+    return core->busRead32(core,probe+RHH_BATTLE_FLOW)==2u &&
+           core->busRead32(core,probe+RHH_BATTLE_STARTED)==2u &&
+           core->busRead32(core,probe+RHH_BATTLE_EXITS)==1u &&
+           core->busRead32(core,probe+RHH_MON_FRONT+4u*ATT)>front_exit &&
+           core->busRead32(core,probe+RHH_MON_BACK+4u*ATT)>back_exit &&
+           core->busRead32(core,probe+RHH_MON_FRONT+4u*OK) &&
+           core->busRead32(core,probe+RHH_MON_BACK+4u*OK) &&
+           core->busRead32(core,probe+RHH_MON_FRONT+4u*LIVE) &&
+           core->busRead32(core,probe+RHH_MON_BACK+4u*LIVE);
+}
+
 /* Continues the battle the previous proofs captured: a real menu action by
  * physical A presses, battle completion, return to the original map with real
  * player control, then a second original battle with the same sprite proof. */
@@ -546,8 +574,9 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
         const struct ResourceFile *resource, int enabled)
 {
     enum { LIVE_LAYOUT=84, LIVE_FIRST=88, LIVE_X=92, LIVE_Y=96, LIVE_MOVES=100,
-           M_ATT=0, M_ATTS=1, M_TR=2, M_TRH=5, M_FBC=8, M_FBH=11, M_OK=12,
-           M_SPS=13, M_TILE=14, M_PAL=15, M_LIVE=17 };
+           M_ATT=0, M_ATTS=1, M_TR=2, M_TRS=3, M_TRB=4, M_TRH=5, M_TRG=6,
+           M_TRR=7, M_FBC=8, M_FBS=9, M_FBB=10, M_FBH=11, M_OK=12,
+           M_SPS=13, M_TILE=14, M_PAL=15, M_FRAME=16, M_LIVE=17 };
     unsigned dma_checks=0u;
     #define RHH_RD(offset) core->busRead32(core,probe+(offset))
     #define fail(message) (rhh_lifecycle_dump(core,probe,message),fail(message))
@@ -559,10 +588,8 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
     if (RHH_RD(RHH_BATTLE_PLAYER_MET_LEVEL)!=5u || RHH_RD(RHH_BATTLE_PLAYER_LEVEL)!=100u)
         fail("RHH trained fixture lead did not retain its legal met level");
     const uint32_t first_layout=RHH_RD(LIVE_FIRST);
-    const uint32_t attempts1=RHH_RD(RHH_TRAINER_ATTEMPTS);
     const uint32_t trainer_count1=RHH_RD(RHH_TRAINER_COUNT);
     const uint32_t trainer_hash1=RHH_RD(RHH_TRAINER_HASH);
-    const uint32_t trainer_fb1=RHH_RD(RHH_BATTLE_FALLBACK_COUNT);
     const uint32_t trainer_fb_hash1=RHH_RD(RHH_BATTLE_FALLBACK_HASH);
     uint32_t mon1[2][18];
     for (unsigned side=0;side<2u;++side)
@@ -603,6 +630,7 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
     const uint32_t field_leases=RHH_RD(RHH_LEASE_FIELD);
     const uint32_t battle_leases=RHH_RD(RHH_LEASE_BATTLE);
     const uint32_t reads_after_exit=device->successful_reads;
+    const uint32_t resource_reads_after_exit=resource->reads;
     if (RHH_RD(RHH_BATTLE_STARTED)!=1u)
         fail("RHH second battle began without real player movement");
     if (device->failed_reads)
@@ -612,6 +640,19 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
                  target,enabled?"external":"fallback")>=(int)sizeof(exit_path))
         fail("RHH battle exit screenshot path exceeds limit");
     save_native_frame(core,exit_path);
+
+    /* The first battle may have loaded more Pokemon after its initial LCD
+     * capture. Snapshot cumulative counts at the actual overworld boundary,
+     * not at battle 1's intro, to require new transfers in battle 2. */
+    const uint32_t attempts_exit=RHH_RD(RHH_TRAINER_ATTEMPTS);
+    const uint32_t trainer_count_exit=RHH_RD(RHH_TRAINER_COUNT);
+    const uint32_t trainer_bytes_exit=RHH_RD(RHH_TRAINER_BYTES);
+    const uint32_t trainer_fb_exit=RHH_RD(RHH_BATTLE_FALLBACK_COUNT);
+    const uint32_t generation_exit=RHH_RD(RHH_TRAINER_GENERATION);
+    uint32_t mon_exit[2][18];
+    for (unsigned side=0;side<2u;++side)
+        for (unsigned i=0;i<18u;++i)
+            mon_exit[side][i]=RHH_RD((side?RHH_MON_BACK:RHH_MON_FRONT)+4u*i);
 
     /* Real player control: physical D-pad moves the player; the guest starts
      * the second battle only after observing that movement. */
@@ -629,12 +670,14 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
     if (RHH_RD(LIVE_LAYOUT)!=first_layout)
         fail("RHH player left the original map before the second battle");
 
-    for (frame=0;frame<6000u;++frame) {
-        if (RHH_RD(RHH_BATTLE_FLOW)==2u && RHH_RD(RHH_BATTLE_SPRITE_ARRIVED) &&
-            RHH_RD(RHH_BATTLE_SPRITE_VISIBLE) &&
-            RHH_RD(RHH_MON_FRONT+4u*M_OK) && RHH_RD(RHH_MON_BACK+4u*M_OK))
+    /* The stock trainer slides in BEFORE the monsters are sent out. Observe
+     * each sequence separately, while the corresponding sprite is live. Do
+     * not press A through FIGHT trying to satisfy an impossible conjunction. */
+    const uint32_t expected_pic=strcmp(target,"emerald")==0?11u:105u;
+    for (frame=0;frame<4000u;++frame) {
+        if (rhh_reentry_trainer_ready(core,probe,attempts_exit))
             break;
-        rhh_lifecycle_frame(core,probe,(frame>2000u && (frame%60u)<2u)?1u:0u,&dma_checks);
+        rhh_lifecycle_frame(core,probe,0u,&dma_checks);
     }
     for (unsigned i=0;i<8u;++i)
         rhh_lifecycle_frame(core,probe,0u,&dma_checks);
@@ -642,22 +685,64 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
         RHH_RD(RHH_BATTLE_EXITS)!=1u || !RHH_RD(RHH_BATTLE_SPRITE_ARRIVED) ||
         !RHH_RD(RHH_BATTLE_SPRITE_VISIBLE))
         fail("RHH guest never re-entered an original battle from the overworld");
-    if (RHH_RD(RHH_PAGE_RESIDENT) || RHH_RD(RHH_LEASE_CROSS) ||
-        device->failed_reads)
+    if (RHH_RD(RHH_TRAINER_ATTEMPTS)<=attempts_exit ||
+        RHH_RD(RHH_TRAINER_ATTEMPT_ID)!=expected_pic ||
+        RHH_RD(RHH_BATTLE_SPRITE_PIC)!=expected_pic)
+        fail("RHH second battle did not load the original trainer sprite again");
+    if (RHH_RD(RHH_PAGE_RESIDENT) || RHH_RD(RHH_LEASE_OWNER) ||
+        RHH_RD(RHH_LEASE_CROSS) || device->failed_reads)
+        fail("RHH second trainer sprite left a lease or provider failure");
+    if (enabled) {
+        const uint32_t count=RHH_RD(RHH_TRAINER_COUNT);
+        if (count<=trainer_count_exit ||
+            RHH_RD(RHH_TRAINER_BYTES)-trainer_bytes_exit!=(count-trainer_count_exit)*2048u ||
+            RHH_RD(RHH_TRAINER_LAST_ID)!=expected_pic ||
+            RHH_RD(RHH_TRAINER_HASH)!=trainer_hash1 ||
+            RHH_RD(RHH_TRAINER_GENERATION)<=generation_exit ||
+            RHH_RD(RHH_BATTLE_FALLBACK_COUNT) || RHH_RD(RHH_TRAINER_RESIDENT))
+            fail("RHH second trainer external tiles differ from the verified first battle");
+    } else if (RHH_RD(RHH_TRAINER_COUNT) ||
+               RHH_RD(RHH_BATTLE_FALLBACK_COUNT)<=trainer_fb_exit ||
+               RHH_RD(RHH_BATTLE_FALLBACK_ID)!=expected_pic ||
+               RHH_RD(RHH_BATTLE_FALLBACK_BYTES)!=2048u ||
+               RHH_RD(RHH_BATTLE_FALLBACK_HASH)!=trainer_fb_hash1) {
+        fail("RHH second trainer fallback differs from the verified first battle");
+    }
+    const uint32_t trainer_hash2=enabled?RHH_RD(RHH_TRAINER_HASH):RHH_RD(RHH_BATTLE_FALLBACK_HASH);
+    char trainer_path[1024];
+    if (snprintf(trainer_path,sizeof(trainer_path),"%s/rhh-%s-battle-reentry-trainer-%s.png",
+                 directory,target,enabled?"external":"fallback")>=(int)sizeof(trainer_path))
+        fail("RHH battle reentry trainer screenshot path exceeds limit");
+    save_native_frame(core,trainer_path);
+
+    /* Now allow the original send-out animation. Trainer visibility is no
+     * longer required: both Pokemon must instead be live in OBJ VRAM. */
+    for (frame=0;frame<4000u;++frame) {
+        if (RHH_RD(RHH_BATTLE_ACTIONS)!=actions || RHH_RD(RHH_BATTLE_EXITS)!=1u)
+            fail("RHH second battle advanced past initial send-out without sprite proof");
+        if (rhh_reentry_pokemon_ready(core,probe,mon_exit[0][M_ATT],mon_exit[1][M_ATT]))
+            break;
+        rhh_lifecycle_frame(core,probe,(frame>1500u && (frame%60u)<2u)?1u:0u,&dma_checks);
+    }
+    for (unsigned i=0;i<8u;++i)
+        rhh_lifecycle_frame(core,probe,0u,&dma_checks);
+    if (RHH_RD(RHH_BATTLE_FLOW)!=2u || RHH_RD(RHH_BATTLE_STARTED)!=2u ||
+        RHH_RD(RHH_BATTLE_EXITS)!=1u || !RHH_RD(RHH_BATTLE_SPRITE_ARRIVED) ||
+        RHH_RD(RHH_BATTLE_OUTCOME)!=0u || RHH_RD(RHH_BATTLE_ACTIONS)!=actions)
+        fail("RHH second battle left its initial sprite sequence before capture");
+    if (RHH_RD(RHH_PAGE_RESIDENT) || RHH_RD(RHH_LEASE_OWNER) ||
+        RHH_RD(RHH_LEASE_CROSS) || device->failed_reads)
         fail("RHH second battle left a lease or provider failure");
     uint32_t mon2[2][18];
     for (unsigned side=0;side<2u;++side)
         for (unsigned i=0;i<18u;++i)
             mon2[side][i]=RHH_RD((side?RHH_MON_BACK:RHH_MON_FRONT)+4u*i);
-    const uint32_t expected_pic=strcmp(target,"emerald")==0?11u:105u;
-    if (RHH_RD(RHH_TRAINER_ATTEMPTS)<=attempts1 ||
-        RHH_RD(RHH_TRAINER_ATTEMPT_ID)!=expected_pic ||
-        RHH_RD(RHH_BATTLE_SPRITE_PIC)!=expected_pic)
-        fail("RHH second battle did not load the original trainer sprite again");
     if (!mon2[0][M_OK] || !mon2[1][M_OK] || !mon2[0][M_LIVE] || !mon2[1][M_LIVE] ||
         mon2[0][M_SPS]!=74u || mon2[1][M_SPS]!=1u ||
-        mon2[0][M_ATT]<=mon1[0][M_ATT] || mon2[1][M_ATT]<=mon1[1][M_ATT] ||
-        mon2[0][M_PAL]!=mon1[0][M_PAL] || mon2[1][M_PAL]!=mon1[1][M_PAL])
+        mon2[0][M_ATTS]!=74u || mon2[1][M_ATTS]!=1u ||
+        mon2[0][M_ATT]<=mon_exit[0][M_ATT] || mon2[1][M_ATT]<=mon_exit[1][M_ATT] ||
+        mon2[0][M_PAL]!=mon1[0][M_PAL] || mon2[1][M_PAL]!=mon1[1][M_PAL] ||
+        !mon2[0][M_FRAME] || mon2[0][M_FRAME]>2u || mon2[1][M_FRAME]!=1u)
         fail("RHH second battle Pokemon sprites were not reloaded from the original species");
     /* The live OBJ tiles must again equal the verified original source. */
     uint32_t vram=xgba_expansion_vram_hash(core,mon2[1][M_TILE]);
@@ -667,29 +752,33 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
     if (vram!=xgba_expansion_resource_slice_hash(resource,"rhh.mon.f.004a",4096u,0u,2048u) &&
         vram!=xgba_expansion_resource_slice_hash(resource,"rhh.mon.f.004a",4096u,2048u,2048u))
         fail("RHH second battle opponent Pokemon VRAM differs from the original source");
+    const uint32_t sizes[2]={4096u,2048u};
+    const uint32_t species[2]={74u,1u};
     if (enabled) {
-        if (RHH_RD(RHH_TRAINER_COUNT)<=trainer_count1 ||
-            RHH_RD(RHH_TRAINER_HASH)!=trainer_hash1 ||
-            RHH_RD(RHH_BATTLE_FALLBACK_COUNT) || RHH_RD(RHH_TRAINER_RESIDENT) ||
-            mon2[0][M_TR]<=mon1[0][M_TR] || mon2[1][M_TR]<=mon1[1][M_TR] ||
-            mon2[0][M_TRH]!=mon1[0][M_TRH] || mon2[1][M_TRH]!=mon1[1][M_TRH] ||
-            mon2[0][M_FBC] || mon2[1][M_FBC])
-            fail("RHH second battle external transfers differ from the verified first battle");
+        for (unsigned side=0;side<2u;++side) {
+            const uint32_t *now=mon2[side], *prior=mon_exit[side];
+            if (now[M_TR]<=prior[M_TR] || now[M_TRS]!=species[side] ||
+                now[M_TRB]-prior[M_TRB]!=(now[M_TR]-prior[M_TR])*sizes[side] ||
+                now[M_TRH]!=mon1[side][M_TRH] || now[M_TRG]<=prior[M_TRG] ||
+                now[M_TRR] || now[M_FBC])
+                fail("RHH second battle external transfers differ from the verified first battle");
+        }
         if (RHH_RD(RHH_LEASE_BATTLE)<=battle_leases ||
             RHH_RD(RHH_LEASE_FIELD)<field_leases ||
             device->successful_reads<=reads_after_exit ||
-            resource->reads<=reads_after_exit)
+            resource->reads<=resource_reads_after_exit)
             fail("RHH second battle leases were not granted to the battle owner");
     } else {
         if (device->successful_reads || resource->reads || resource->lookups ||
             RHH_RD(RHH_LEASE_FIELD) || RHH_RD(RHH_LEASE_BATTLE) ||
             RHH_RD(RHH_TRAINER_COUNT) || mon2[0][M_TR] || mon2[1][M_TR])
             fail("RHH disabled second battle used the external provider");
-        if (RHH_RD(RHH_BATTLE_FALLBACK_COUNT)<=trainer_fb1 ||
-            RHH_RD(RHH_BATTLE_FALLBACK_HASH)!=trainer_fb_hash1 ||
-            mon2[0][M_FBC]<=mon1[0][M_FBC] || mon2[1][M_FBC]<=mon1[1][M_FBC] ||
-            mon2[0][M_FBH]!=mon1[0][M_FBH] || mon2[1][M_FBH]!=mon1[1][M_FBH])
-            fail("RHH second battle original decompressors differ from the verified first battle");
+        for (unsigned side=0;side<2u;++side) {
+            if (mon2[side][M_FBC]<=mon_exit[side][M_FBC] ||
+                mon2[side][M_FBS]!=species[side] || mon2[side][M_FBB]!=sizes[side] ||
+                mon2[side][M_FBH]!=mon1[side][M_FBH])
+                fail("RHH second battle original decompressors differ from the verified first battle");
+        }
     }
     if (rhh_dma_hits_range(core,RHH_RD(RHH_PAGE_ADDRESS),16384u))
         fail("RHH second battle left a dangling DMA source on the page lease");
@@ -710,7 +799,7 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
            target,enabled,outcome,actions,first_layout,exit_x,exit_y,
            RHH_RD(RHH_BATTLE_REENTRY_MOVEMENTS)-exit_moves,
            RHH_RD(RHH_LEASE_FIELD),RHH_RD(RHH_LEASE_BATTLE),dma_checks,
-           enabled?RHH_RD(RHH_TRAINER_HASH):RHH_RD(RHH_BATTLE_FALLBACK_HASH),
+           trainer_hash2,
            enabled?mon2[0][M_TRH]:mon2[0][M_FBH],
            enabled?mon2[1][M_TRH]:mon2[1][M_FBH],
            mon2[0][M_PAL],mon2[1][M_PAL],device->successful_reads,path);

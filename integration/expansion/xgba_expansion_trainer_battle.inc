@@ -35,6 +35,8 @@
 #define XGBA_TRAINER_BATTLE_LEAD_LEVEL 100u
 #define XGBA_TRAINER_BATTLE_MOVE MOVE_VINE_WHIP
 static u32 sXgbaBattleLeadPP;
+static u32 sXgbaTrainerAttemptsAtStart;
+static u32 sXgbaMonAttemptsAtStart[2];
 
 static void XgbaExpansionTrainerBattlePrepareLead(void)
 {
@@ -59,6 +61,17 @@ static void XgbaExpansionTrainerBattleStart(void)
     TRAINER_BATTLE_PARAM.opponentA = XGBA_TRAINER_BATTLE_OPPONENT;
     gXgbaExpansionProof.battle_opponent_id = XGBA_TRAINER_BATTLE_OPPONENT;
     gXgbaExpansionProof.battle_outcome = 0u;
+    /* Fresh sprite witnesses per original battle, not stale OAM or a previous
+     * load's cumulative counters. The host also checks post-exit deltas. */
+    sXgbaTrainerAttemptsAtStart = gXgbaExpansionProof.battle_attempt_count;
+    sXgbaMonAttemptsAtStart[0] = gXgbaExpansionProof.mon_back_attempts;
+    sXgbaMonAttemptsAtStart[1] = gXgbaExpansionProof.mon_front_attempts;
+    gXgbaExpansionProof.battle_sprite_arrived = 0u;
+    gXgbaExpansionProof.battle_sprite_visible = 0u;
+    gXgbaExpansionProof.mon_front_sprite_ok = 0u;
+    gXgbaExpansionProof.mon_back_sprite_ok = 0u;
+    gXgbaExpansionProof.mon_front_sprite_live = 0u;
+    gXgbaExpansionProof.mon_back_sprite_live = 0u;
     sXgbaBattleLeadPP = GetMonData(&gParties[B_TRAINER_PLAYER][0], MON_DATA_PP1);
     ++gXgbaExpansionProof.battle_started_count;
     gXgbaExpansionProof.battle_flow_state = 1u;
@@ -96,10 +109,6 @@ void XgbaExpansionTrainerBattleTick(void)
             && gXgbaExpansionProof.live_movements > gXgbaExpansionProof.battle_exit_movements)
         {
             gXgbaExpansionProof.battle_reentry_movements = gXgbaExpansionProof.live_movements;
-            gXgbaExpansionProof.battle_sprite_arrived = 0u;
-            gXgbaExpansionProof.battle_sprite_visible = 0u;
-            gXgbaExpansionProof.mon_front_sprite_ok = 0u;
-            gXgbaExpansionProof.mon_back_sprite_ok = 0u;
             XgbaExpansionTrainerBattleStart();
         }
         return;
@@ -159,7 +168,7 @@ static void XgbaExpansionTrainerBattleWitness(void)
     XgbaExpansionBattleActionWitness();
     gXgbaExpansionProof.battle_sprite_visible = 0u;
     /* Sprite state is meaningful only after the original trainer-pic loader ran. */
-    if (gXgbaExpansionProof.battle_attempt_count == 0u)
+    if (gXgbaExpansionProof.battle_attempt_count <= sXgbaTrainerAttemptsAtStart)
         return;
     battler = GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT);
     if ((u32)battler >= MAX_BATTLERS_COUNT
@@ -204,6 +213,9 @@ static void XgbaExpansionPokemonSideWitness(u32 isFront)
     s32 x;
 
     *live = 0u;
+    if ((isFront ? gXgbaExpansionProof.mon_front_attempts : gXgbaExpansionProof.mon_back_attempts)
+        <= sXgbaMonAttemptsAtStart[isFront ? 1u : 0u])
+        return;
     if (gMonSpritesGfxPtr == NULL || (u32)battler >= (u32)MAX_BATTLERS_COUNT)
         return;
     position = GetBattlerPosition(battler);

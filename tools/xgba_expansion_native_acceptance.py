@@ -249,6 +249,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
         captures = ([output / f"rhh-{target}-trainer-battle-{'external' if enabled else 'fallback'}.png",
                      output / f"rhh-{target}-pokemon-battle-{'external' if enabled else 'fallback'}.png",
                      output / f"rhh-{target}-battle-exit-{'external' if enabled else 'fallback'}.png",
+                     output / f"rhh-{target}-battle-reentry-trainer-{'external' if enabled else 'fallback'}.png",
                      output / f"rhh-{target}-battle-reentry-{'external' if enabled else 'fallback'}.png"]
                     if trainer_battle else
                     [output / f"rhh-{target}-{'external' if enabled else 'fallback'}-{stage}.png"
@@ -296,7 +297,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
         "real_expanded_guest_provider_reads_verified": True,
         "same_source_built_rom_enabled_and_disabled": True,
         "original_source_restored": True,
-        "actual_lcd_frames": 6 if overworld_play else 2,
+        "actual_lcd_frames": 10 if trainer_battle else 6 if overworld_play else 2,
         "native_enabled": outputs["enabled"],
         "native_disabled": outputs["disabled"],
         "native_trainer_battle_verified": trainer_battle,
