@@ -114,7 +114,7 @@ int main(void) {
         self.assertIn('churn_tokens["enabled"][key] != churn_tokens["disabled"][key]', acceptance)
         self.assertIn('"native_battle_map_churn_verified": trainer_battle and len(churn_tokens) == 2',
                       acceptance)
-        self.assertNotIn('"native_battle_cache_churn_verified": trainer_battle', acceptance)
+        self.assertIn('"native_battle_cache_churn_verified": trainer_battle and len(cache_tokens) == 2', acceptance)
 
 
 if __name__ == "__main__":

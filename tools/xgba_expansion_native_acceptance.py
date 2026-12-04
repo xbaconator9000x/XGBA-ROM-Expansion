@@ -53,7 +53,7 @@ def verify_elf_probe(source: Path, target: str, trainer_battle: bool = False) ->
             symbols, re.MULTILINE):
         raise AssertionError("RHH ROM was not built with --trainer-battle")
     address = int(matches[0], 16)
-    if not 0x02000000 <= address <= 0x02040000 - (488 if trainer_battle else 28):
+    if not 0x02000000 <= address <= 0x02040000 - (500 if trainer_battle else 28):
         raise AssertionError("RHH source-built EWRAM proof outside 256 KiB")
     return rom, address
 
@@ -192,6 +192,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
     lifecycle_tokens = {}
     pressure_tokens = {}
     churn_tokens = {}
+    cache_tokens = {}
     for enabled in (True, False):
         proc = launcher.launch(
             rom, manifest, resource_id, emulator=executable,
@@ -264,6 +265,27 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
             churn.update({key: re.search(rf"\b{key}=([0-9a-f]{{8}})", churn_line).group(1)
                           for key in ("route_hash", "town_hash")})
             churn_tokens[label] = churn
+            cache_line = next((line for line in proc.stdout.splitlines()
+                               if line.startswith("PASS_XGBA_RHH_NATIVE_BATTLE_CACHE_CHURN "
+                                                  f"target={target} enabled={int(enabled)} ")), "")
+            for token in ("battles=3", "exits=3", "outcome=1", "pressure_passes=2",
+                          "lease_intact=1", "cross_owner=0", "dma_dangling=0",
+                          "fresh_sprites=1", "map_restored=1"):
+                if f" {token} " not in cache_line:
+                    raise AssertionError(f"native {target} {label} post-churn battle unverified: {token}")
+            cache = {key: int(re.search(rf"\b{key}=(\d+)", cache_line).group(1))
+                     for key in ("actions", "allocator_bytes", "allocator_restored_bytes", "dma_checks")}
+            if (cache["actions"] <= pressure["actions"] or cache["allocator_bytes"] < 16384
+                    or cache["allocator_restored_bytes"] != cache["allocator_bytes"]
+                    or cache["dma_checks"] <= churn["dma_checks"]):
+                raise AssertionError(f"native {target} {label} post-churn recovery coverage invalid")
+            cache.update({key: re.search(rf"\b{key}=([0-9a-f]{{8}})", cache_line).group(1)
+                          for key in ("trainer_hash", "front_hash", "back_hash",
+                                      "front_palette", "back_palette", "town_hash")})
+            if (any(cache[key] != lifecycle_tokens[label][key] for key in lifecycle_tokens[label])
+                    or cache["town_hash"] != churn["town_hash"]):
+                raise AssertionError(f"native {target} {label} post-churn graphics/map identity mismatch")
+            cache_tokens[label] = cache
         elif overworld_play:
             expected = (f"PASS_RHH_REAL_OVERWORLD_NATIVE "
                         f"target={target} enabled={int(enabled)}")
@@ -286,7 +308,10 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                      output / f"rhh-{target}-battle-reentry-{'external' if enabled else 'fallback'}.png",
                      output / f"rhh-{target}-battle-pressure-exit-{'external' if enabled else 'fallback'}.png",
                      output / f"rhh-{target}-battle-map-churn-route-{'external' if enabled else 'fallback'}.png",
-                     output / f"rhh-{target}-battle-map-churn-town-{'external' if enabled else 'fallback'}.png"]
+                     output / f"rhh-{target}-battle-map-churn-town-{'external' if enabled else 'fallback'}.png",
+                     output / f"rhh-{target}-battle-post-churn-trainer-{'external' if enabled else 'fallback'}.png",
+                     output / f"rhh-{target}-battle-post-churn-pokemon-{'external' if enabled else 'fallback'}.png",
+                     output / f"rhh-{target}-battle-post-churn-exit-{'external' if enabled else 'fallback'}.png"]
                     if trainer_battle else
                     [output / f"rhh-{target}-{'external' if enabled else 'fallback'}-{stage}.png"
                      for stage in ("00-initial-real-town","01-dpad-movement","02-after-north")]
@@ -310,6 +335,11 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
     if trainer_battle and any(churn_tokens["enabled"][key] != churn_tokens["disabled"][key]
                               for key in ("route_hash", "town_hash")):
         raise AssertionError("enabled and disabled post-battle map grids differ")
+
+    if trainer_battle and any(cache_tokens["enabled"][key] != cache_tokens["disabled"][key]
+                              for key in ("trainer_hash", "front_hash", "back_hash",
+                                          "front_palette", "back_palette", "town_hash")):
+        raise AssertionError("enabled and disabled post-churn resource identities differ")
 
     report = {
         "framework": "rh-hideout/pokeemerald-expansion",
@@ -337,7 +367,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
         "real_expanded_guest_provider_reads_verified": True,
         "same_source_built_rom_enabled_and_disabled": True,
         "original_source_restored": True,
-        "actual_lcd_frames": 16 if trainer_battle else 6 if overworld_play else 2,
+        "actual_lcd_frames": 22 if trainer_battle else 6 if overworld_play else 2,
         "native_enabled": outputs["enabled"],
         "native_disabled": outputs["disabled"],
         "native_trainer_battle_verified": trainer_battle,
@@ -347,7 +377,9 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
         "native_battle_allocator_pressure": pressure_tokens,
         "native_battle_map_churn_verified": trainer_battle and len(churn_tokens) == 2,
         "native_battle_map_churn": churn_tokens,
-        "not_proven": ("native trainer and Pokemon graphics, two battles, allocator recovery and repeated map transitions; no battle after map churn, scripted trainer flow or Flash save"
+        "native_battle_cache_churn_verified": trainer_battle and len(cache_tokens) == 2,
+        "native_battle_cache_churn": cache_tokens,
+        "not_proven": ("native trainer and Pokemon graphics, three battles, two allocator recoveries and repeated map transitions; scripted NPC trainer flow and Flash cold restart still unproven"
                        if trainer_battle else
                        "scripted NPC interactions, battles and Flash cold restart"
                        if overworld_play else

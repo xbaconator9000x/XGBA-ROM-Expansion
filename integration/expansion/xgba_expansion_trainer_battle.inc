@@ -38,6 +38,8 @@
 static u32 sXgbaBattleLeadPP;
 static u32 sXgbaTrainerAttemptsAtStart;
 static u32 sXgbaMonAttemptsAtStart[2];
+static u32 sXgbaChurnTransitionBase;
+static u32 sXgbaChurnStableFrames;
 
 static void XgbaExpansionTrainerBattlePrepareLead(void)
 {
@@ -62,6 +64,7 @@ static void XgbaExpansionTrainerBattleStart(void)
     TRAINER_BATTLE_PARAM.opponentA = XGBA_TRAINER_BATTLE_OPPONENT;
     gXgbaExpansionProof.battle_opponent_id = XGBA_TRAINER_BATTLE_OPPONENT;
     gXgbaExpansionProof.battle_outcome = 0u;
+    gXgbaExpansionProof.battle_opponent_damaged = 0u;
     /* Fresh sprite witnesses per original battle, not stale OAM or a previous
      * load's cumulative counters. The host also checks post-exit deltas. */
     sXgbaTrainerAttemptsAtStart = gXgbaExpansionProof.battle_attempt_count;
@@ -138,6 +141,11 @@ static void XgbaExpansionBattlePressure(void)
     u32 generation = XgbaExpansionPageGeneration();
     bool32 ok = TRUE;
     gXgbaExpansionProof.pressure_state = 1u;
+    /* A later pass must never reuse an earlier successful witness. */
+    gXgbaExpansionProof.pressure_bytes = 0u;
+    gXgbaExpansionProof.pressure_blocks = 0u;
+    gXgbaExpansionProof.pressure_exhausted = 0u;
+    gXgbaExpansionProof.pressure_free_restored = 0u;
     gXgbaExpansionProof.pressure_generation = generation;
     if (!XgbaExpansionPressurePageIntact(generation)
         || !XgbaExpansionPressureFree(&initial, &initialLargest)
@@ -220,12 +228,42 @@ static void XgbaExpansionBattlePressure(void)
         ok = FALSE;
     if (!XgbaExpansionPressurePageIntact(generation))
         ok = FALSE;
+    if (ok)
+        ++gXgbaExpansionProof.pressure_passes;
     gXgbaExpansionProof.pressure_state = ok ? 2u : 3u;
+}
+
+/* The original field must remain unlocked in its initial town after four
+ * real connection round trips. Establish a stable movement baseline before
+ * accepting an additional real D-pad movement as the third battle trigger.
+ * This test-only state machine cannot start a battle during a map load. */
+static bool32 XgbaExpansionChurnReentryReady(bool32 unlocked)
+{
+    if (!unlocked || gXgbaExpansionProof.live_layout != gXgbaExpansionProof.live_first_layout
+        || gXgbaExpansionProof.live_transitions - sXgbaChurnTransitionBase < 8u
+        || gXgbaExpansionProof.pressure_state != 2u
+        || gXgbaExpansionProof.pressure_passes != 1u)
+    {
+        sXgbaChurnStableFrames = 0u;
+        gXgbaExpansionProof.churn_ready = 0u;
+        return FALSE;
+    }
+    if (sXgbaChurnStableFrames < 60u)
+    {
+        if (++sXgbaChurnStableFrames == 60u)
+        {
+            gXgbaExpansionProof.churn_ready_moves = gXgbaExpansionProof.live_movements;
+            gXgbaExpansionProof.churn_ready = 1u;
+        }
+        return FALSE;
+    }
+    return gXgbaExpansionProof.live_movements > gXgbaExpansionProof.churn_ready_moves;
 }
 
 /* Runs only from the real CB2_Overworld. Battle 1 starts after the field has
  * run; battle 2 starts only after the engine returned to the field, released
- * player controls and the host's real D-pad input moved the player. */
+ * player controls and the host's real D-pad input moved the player. Battle 3
+ * requires eight field transitions and another movement in the original town. */
 void XgbaExpansionTrainerBattleTick(void)
 {
     u32 state = gXgbaExpansionProof.battle_flow_state;
@@ -253,6 +291,25 @@ void XgbaExpansionTrainerBattleTick(void)
             && gXgbaExpansionProof.battle_started_count == 2u
             && gXgbaExpansionProof.battle_exit_count == 2u
             && gXgbaExpansionProof.pressure_state == 0u
+            && !gPaletteFade.active)
+        {
+            XgbaExpansionBattlePressure();
+            sXgbaChurnTransitionBase = gXgbaExpansionProof.live_transitions;
+        }
+        if (gXgbaExpansionProof.battle_started_count == 2u
+            && gXgbaExpansionProof.battle_exit_count == 2u
+            && XgbaExpansionChurnReentryReady(gXgbaExpansionProof.battle_controls_unlocked
+                && !ScriptContext_IsEnabled() && !ArePlayerFieldControlsLocked()
+                && !gPaletteFade.active))
+        {
+            gXgbaExpansionProof.battle_reentry_movements = gXgbaExpansionProof.live_movements;
+            XgbaExpansionTrainerBattleStart();
+        }
+        if (gXgbaExpansionProof.battle_controls_unlocked
+            && gXgbaExpansionProof.battle_started_count == 3u
+            && gXgbaExpansionProof.battle_exit_count == 3u
+            && gXgbaExpansionProof.pressure_passes == 1u
+            && gXgbaExpansionProof.pressure_state == 2u
             && !gPaletteFade.active)
             XgbaExpansionBattlePressure();
         if (gXgbaExpansionProof.battle_controls_unlocked

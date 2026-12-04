@@ -145,7 +145,7 @@ struct XgbaExpansionProof {
     volatile u32 battle_exit_y;
     volatile u32 battle_exit_movements;   /* live_movements when the field returned */
     volatile u32 battle_controls_unlocked;/* engine released field controls after exit */
-    volatile u32 battle_reentry_movements;/* live_movements when battle 2 started */
+    volatile u32 battle_reentry_movements;/* live_movements when a repeat battle started */
     /* Page lease ownership: 0 none, 1 field map/tileset, 2 battle sprite, 3 boot. */
     volatile u32 lease_owner;
     volatile u32 lease_field_granted;
@@ -171,6 +171,9 @@ struct XgbaExpansionProof {
     volatile u32 churn_map_hash;
     volatile u32 churn_map_external;
     volatile u32 churn_map_generation;
+    volatile u32 pressure_passes;        /* successful complete allocator passes */
+    volatile u32 churn_ready;            /* stable original town after 8 transitions */
+    volatile u32 churn_ready_moves;      /* movement baseline before battle 3 */
 };
 
 /* Small metadata only. The 16KiB payload itself resides inside the

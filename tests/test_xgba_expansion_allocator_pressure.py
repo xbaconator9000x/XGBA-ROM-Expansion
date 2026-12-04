@@ -16,7 +16,7 @@ class AllocatorPressureTests(unittest.TestCase):
     def test_production_pressure_rejects_bad_boundaries_and_recovers_full_heap(self):
         guest = (ROOT / "integration/expansion/xgba_expansion_trainer_battle.inc").read_text()
         production = guest.split("static bool32 XgbaExpansionPressureFree", 1)[1].split(
-            "/* Runs only from the real CB2_Overworld", 1)[0]
+            "/* The original field must remain unlocked", 1)[0]
         code = r'''
 #include <assert.h>
 #include <stdint.h>
@@ -35,7 +35,7 @@ struct MemBlock { u32 magic, size, allocated, pad; struct MemBlock *prev,*next; 
 static struct MemBlock *head;
 static u32 gen=71, allocations, invalidate_on_alloc;
 static struct { u32 lease_owner, pressure_state, pressure_bytes, pressure_blocks,
-    pressure_exhausted, pressure_free_restored, pressure_generation; } gXgbaExpansionProof;
+    pressure_exhausted, pressure_free_restored, pressure_generation, pressure_passes; } gXgbaExpansionProof;
 static const struct MemBlock *HeapHead(void) { return head; }
 static u32 XgbaExpansionPageGeneration(void) { return gen; }
 static u32 XgbaExpansionPageResidentBytes(void) { return 0; }
@@ -92,6 +92,16 @@ int main(void) {
     assert(!allocations && middle->allocated);
     for(u32 i=0;i<middle->size;i++) assert(((u8 *)(middle+1))[i]==0xDA);
     for(u32 i=0;i<XGBA_EXPANSION_PAGE_BYTES;i++) assert(XGBA_EXPANSION_PAGE[i]==0xA5);
+    assert(gXgbaExpansionProof.pressure_passes==1);
+    XgbaExpansionBattlePressure();
+    assert(gXgbaExpansionProof.pressure_passes==2);
+    assert(gXgbaExpansionProof.pressure_state==2 && !allocations);
+    /* A subsequent failure must not inherit the earlier successful values. */
+    XGBA_EXPANSION_PAGE[7]=0;
+    XgbaExpansionBattlePressure();
+    assert(gXgbaExpansionProof.pressure_passes==2);
+    assert(gXgbaExpansionProof.pressure_state==3 && !gXgbaExpansionProof.pressure_exhausted);
+    assert(!gXgbaExpansionProof.pressure_bytes && !gXgbaExpansionProof.pressure_free_restored);
     init(); XGBA_EXPANSION_PAGE[7]=0;
     XgbaExpansionBattlePressure();
     assert(gXgbaExpansionProof.pressure_state==3 && !allocations);
@@ -130,7 +140,7 @@ int main(void) {
         self.assertIn("RHH_RD(RHH_PRESSURE_STATE)<2u", native)
         self.assertIn("core->busRead8(core,page+i)!=0xA5u", native)
         self.assertIn("len(pressure_tokens) == 2", acceptance)
-        self.assertNotIn('"native_battle_cache_churn_verified": trainer_battle', acceptance)
+        self.assertIn('"native_battle_cache_churn_verified": trainer_battle and len(cache_tokens) == 2', acceptance)
 
 
 if __name__ == "__main__":

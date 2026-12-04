@@ -19,7 +19,7 @@ enum {
     RHH_TRAINER_RESIDENT = 160,
     RHH_TRAINER_ATTEMPTS = 164,
     RHH_TRAINER_ATTEMPT_ID = 168,
-    RHH_TRAINER_PROOF_END = 488,
+    RHH_TRAINER_PROOF_END = 500,
     RHH_PAGE_ADDRESS = 20,
     RHH_PAGE_RESIDENT = 40,
     RHH_PAGE_GENERATION = 36,
@@ -58,6 +58,9 @@ enum {
     RHH_CHURN_HASH = 476,
     RHH_CHURN_EXTERNAL = 480,
     RHH_CHURN_GENERATION = 484,
+    RHH_PRESSURE_PASSES = 488,
+    RHH_CHURN_READY = 492,
+    RHH_CHURN_READY_MOVES = 496,
     RHH_BATTLE_FLOW = 172,
     RHH_BATTLE_OPPONENT = 176,
     RHH_BATTLE_MAIN_FRAMES = 180,
@@ -553,23 +556,23 @@ static void rhh_lifecycle_idle(struct mCore *core, uint32_t probe,
 /* The trainer and the two Pokemon occupy mutually exclusive intro phases.
  * Read the live witnesses separately, and reject a prior battle's counters. */
 static int rhh_reentry_trainer_ready(struct mCore *core, uint32_t probe,
-                                    uint32_t attempts_exit)
+                                    uint32_t attempts_exit, uint32_t battle)
 {
     return core->busRead32(core,probe+RHH_BATTLE_FLOW)==2u &&
-           core->busRead32(core,probe+RHH_BATTLE_STARTED)==2u &&
-           core->busRead32(core,probe+RHH_BATTLE_EXITS)==1u &&
+           core->busRead32(core,probe+RHH_BATTLE_STARTED)==battle &&
+           core->busRead32(core,probe+RHH_BATTLE_EXITS)==battle-1u &&
            core->busRead32(core,probe+RHH_TRAINER_ATTEMPTS)>attempts_exit &&
            core->busRead32(core,probe+RHH_BATTLE_SPRITE_ARRIVED) &&
            core->busRead32(core,probe+RHH_BATTLE_SPRITE_VISIBLE);
 }
 
 static int rhh_reentry_pokemon_ready(struct mCore *core, uint32_t probe,
-                                    uint32_t front_exit, uint32_t back_exit)
+                                    uint32_t front_exit, uint32_t back_exit, uint32_t battle)
 {
     enum { ATT=0, OK=12, LIVE=17 };
     return core->busRead32(core,probe+RHH_BATTLE_FLOW)==2u &&
-           core->busRead32(core,probe+RHH_BATTLE_STARTED)==2u &&
-           core->busRead32(core,probe+RHH_BATTLE_EXITS)==1u &&
+           core->busRead32(core,probe+RHH_BATTLE_STARTED)==battle &&
+           core->busRead32(core,probe+RHH_BATTLE_EXITS)==battle-1u &&
            core->busRead32(core,probe+RHH_MON_FRONT+4u*ATT)>front_exit &&
            core->busRead32(core,probe+RHH_MON_BACK+4u*ATT)>back_exit &&
            core->busRead32(core,probe+RHH_MON_FRONT+4u*OK) &&
@@ -689,7 +692,7 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
      * not press A through FIGHT trying to satisfy an impossible conjunction. */
     const uint32_t expected_pic=strcmp(target,"emerald")==0?11u:105u;
     for (frame=0;frame<4000u;++frame) {
-        if (rhh_reentry_trainer_ready(core,probe,attempts_exit))
+        if (rhh_reentry_trainer_ready(core,probe,attempts_exit,2u))
             break;
         rhh_lifecycle_frame(core,probe,0u,&dma_checks);
     }
@@ -734,7 +737,7 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
     for (frame=0;frame<4000u;++frame) {
         if (RHH_RD(RHH_BATTLE_ACTIONS)!=actions || RHH_RD(RHH_BATTLE_EXITS)!=1u)
             fail("RHH second battle advanced past initial send-out without sprite proof");
-        if (rhh_reentry_pokemon_ready(core,probe,mon_exit[0][M_ATT],mon_exit[1][M_ATT]))
+        if (rhh_reentry_pokemon_ready(core,probe,mon_exit[0][M_ATT],mon_exit[1][M_ATT],2u))
             break;
         rhh_lifecycle_frame(core,probe,(frame>1500u && (frame%60u)<2u)?1u:0u,&dma_checks);
     }
@@ -830,7 +833,7 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
      * A running witness is not completed evidence. */
     for (frame=0;frame<900u && RHH_RD(RHH_PRESSURE_STATE)<2u;++frame)
         rhh_lifecycle_frame(core,probe,0u,&dma_checks);
-    if (RHH_RD(RHH_PRESSURE_STATE)!=2u || !RHH_RD(RHH_BATTLE_CONTROLS) ||
+    if (RHH_RD(RHH_PRESSURE_STATE)!=2u || RHH_RD(RHH_PRESSURE_PASSES)!=1u || !RHH_RD(RHH_BATTLE_CONTROLS) ||
         RHH_RD(LIVE_LAYOUT)!=first_layout || RHH_RD(RHH_BATTLE_EXIT_LAYOUT)!=first_layout ||
         RHH_RD(RHH_PRESSURE_BYTES)<16384u || !RHH_RD(RHH_PRESSURE_BLOCKS) ||
         !RHH_RD(RHH_PRESSURE_EXHAUSTED) ||
@@ -959,6 +962,183 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
            RHH_RD(LIVE_TRANSITIONS)-transitions0,RHH_RD(RHH_CHURN_SERIAL)-serial0,
            RHH_RD(LIVE_MAPS)-maps0,RHH_RD(RHH_LEASE_FIELD)-field_grants0,
            map_hash[0],map_hash[1],dma_checks);
+    /* A third original battle must follow the churn, after the original
+     * field has stabilized. Capture fresh counters at this exact boundary,
+     * not the earlier second-battle intro (which may have more loads). */
+    for (frame=0;frame<300u && !RHH_RD(RHH_CHURN_READY);++frame)
+        rhh_lifecycle_frame(core,probe,0u,&dma_checks);
+    if (!RHH_RD(RHH_CHURN_READY) || RHH_RD(LIVE_LAYOUT)!=first_layout ||
+        RHH_RD(RHH_BATTLE_STARTED)!=2u || RHH_RD(RHH_BATTLE_EXITS)!=2u ||
+        RHH_RD(RHH_CHURN_READY_MOVES)!=RHH_RD(LIVE_MOVES))
+        fail("RHH post-churn field never stabilized for a third battle");
+    rhh_lifecycle_idle(core,probe,&dma_checks,"post-churn field");
+    const uint32_t churn_generation=RHH_RD(RHH_PAGE_GENERATION);
+    const uint32_t churn_serial=RHH_RD(RHH_CHURN_SERIAL);
+    const uint32_t churn_actions=RHH_RD(RHH_BATTLE_ACTIONS);
+    const uint32_t churn_attempts=RHH_RD(RHH_TRAINER_ATTEMPTS);
+    const uint32_t churn_trainer_count=RHH_RD(RHH_TRAINER_COUNT);
+    const uint32_t churn_trainer_bytes=RHH_RD(RHH_TRAINER_BYTES);
+    const uint32_t churn_trainer_fallback=RHH_RD(RHH_BATTLE_FALLBACK_COUNT);
+    const uint32_t churn_battle_grants=RHH_RD(RHH_LEASE_BATTLE);
+    const uint32_t churn_field_grants=RHH_RD(RHH_LEASE_FIELD);
+    const uint32_t churn_provider_reads=device->successful_reads;
+    const uint32_t churn_resource_reads=resource->reads;
+    uint32_t mon_churn[2][18];
+    for (unsigned side=0;side<2u;++side)
+        for (unsigned i=0;i<18u;++i)
+            mon_churn[side][i]=RHH_RD((side?RHH_MON_BACK:RHH_MON_FRONT)+4u*i);
+    /* The north connection placed the player at the top of the town.
+     * Move south through authentic collision (not into a new map). */
+    for (frame=0;frame<120u && RHH_RD(RHH_BATTLE_STARTED)==2u;++frame)
+        rhh_lifecycle_frame(core,probe,1u<<7,&dma_checks);
+    if (RHH_RD(RHH_BATTLE_STARTED)!=3u ||
+        RHH_RD(RHH_BATTLE_REENTRY_MOVEMENTS)<=RHH_RD(RHH_CHURN_READY_MOVES) ||
+        RHH_RD(LIVE_LAYOUT)!=first_layout)
+        fail("RHH real post-churn D-pad did not trigger battle 3");
+
+    for (frame=0;frame<4000u;++frame) {
+        if (rhh_reentry_trainer_ready(core,probe,churn_attempts,3u))
+            break;
+        rhh_lifecycle_frame(core,probe,0u,&dma_checks);
+    }
+    for (frame=0;frame<8u;++frame)
+        rhh_lifecycle_frame(core,probe,0u,&dma_checks);
+    if (!rhh_reentry_trainer_ready(core,probe,churn_attempts,3u) ||
+        RHH_RD(RHH_TRAINER_ATTEMPT_ID)!=expected_pic ||
+        RHH_RD(RHH_BATTLE_SPRITE_PIC)!=expected_pic)
+        fail("RHH post-churn original trainer did not reach live sprite phase");
+    if (enabled) {
+        const uint32_t count=RHH_RD(RHH_TRAINER_COUNT);
+        if (count<=churn_trainer_count ||
+            RHH_RD(RHH_TRAINER_BYTES)-churn_trainer_bytes!=(count-churn_trainer_count)*2048u ||
+            RHH_RD(RHH_TRAINER_LAST_ID)!=expected_pic ||
+            RHH_RD(RHH_TRAINER_HASH)!=trainer_hash1 ||
+            RHH_RD(RHH_TRAINER_GENERATION)<=churn_generation ||
+            RHH_RD(RHH_TRAINER_RESIDENT) || RHH_RD(RHH_BATTLE_FALLBACK_COUNT))
+            fail("RHH post-churn trainer external data is stale or incorrect");
+    } else if (RHH_RD(RHH_TRAINER_COUNT) ||
+               RHH_RD(RHH_BATTLE_FALLBACK_COUNT)<=churn_trainer_fallback ||
+               RHH_RD(RHH_BATTLE_FALLBACK_ID)!=expected_pic ||
+               RHH_RD(RHH_BATTLE_FALLBACK_BYTES)!=2048u ||
+               RHH_RD(RHH_BATTLE_FALLBACK_HASH)!=trainer_fb_hash1)
+        fail("RHH post-churn trainer ROM fallback is stale or incorrect");
+    rhh_lifecycle_idle(core,probe,&dma_checks,"post-churn trainer");
+    if (device->failed_reads || rhh_dma_hits_range(core,page,16384u))
+        fail("RHH post-churn trainer left provider failure or dangling DMA");
+    const uint32_t trainer_hash3=enabled?RHH_RD(RHH_TRAINER_HASH):RHH_RD(RHH_BATTLE_FALLBACK_HASH);
+    char churn_trainer_path[1024];
+    if (snprintf(churn_trainer_path,sizeof(churn_trainer_path),"%s/rhh-%s-battle-post-churn-trainer-%s.png",
+                 directory,target,enabled?"external":"fallback")>=(int)sizeof(churn_trainer_path))
+        fail("RHH post-churn trainer screenshot path exceeds limit");
+    save_native_frame(core,churn_trainer_path);
+
+    /* Require the new Pokemon sprite attempts, palettes, source hashes and
+     * actual OBJ VRAM separately from the now-withdrawn trainer. */
+    for (frame=0;frame<4000u;++frame) {
+        if (RHH_RD(RHH_BATTLE_ACTIONS)!=churn_actions || RHH_RD(RHH_BATTLE_EXITS)!=2u)
+            fail("RHH third battle advanced before live Pokemon sprite proof");
+        if (rhh_reentry_pokemon_ready(core,probe,mon_churn[0][M_ATT],mon_churn[1][M_ATT],3u))
+            break;
+        rhh_lifecycle_frame(core,probe,(frame>1500u && (frame%60u)<2u)?1u:0u,&dma_checks);
+    }
+    for (frame=0;frame<8u;++frame)
+        rhh_lifecycle_frame(core,probe,0u,&dma_checks);
+    if (!rhh_reentry_pokemon_ready(core,probe,mon_churn[0][M_ATT],mon_churn[1][M_ATT],3u) ||
+        RHH_RD(RHH_BATTLE_ACTIONS)!=churn_actions || RHH_RD(RHH_BATTLE_OUTCOME)!=0u)
+        fail("RHH third battle lacks fresh live Pokemon sprite witnesses");
+    uint32_t mon3[2][18];
+    for (unsigned side=0;side<2u;++side)
+        for (unsigned i=0;i<18u;++i)
+            mon3[side][i]=RHH_RD((side?RHH_MON_BACK:RHH_MON_FRONT)+4u*i);
+    for (unsigned side=0;side<2u;++side) {
+        const uint32_t *now=mon3[side], *prior=mon_churn[side];
+        if (now[M_SPS]!=species[side] || now[M_ATTS]!=species[side] ||
+            now[M_PAL]!=mon1[side][M_PAL] || !now[M_FRAME] || now[M_FRAME]>(side?1u:2u))
+            fail("RHH post-churn original Pokemon identity, palette or frame mismatch");
+        if (enabled) {
+            if (now[M_TR]<=prior[M_TR] || now[M_TRS]!=species[side] ||
+                now[M_TRB]-prior[M_TRB]!=(now[M_TR]-prior[M_TR])*sizes[side] ||
+                now[M_TRH]!=mon1[side][M_TRH] || now[M_TRG]<=churn_generation ||
+                now[M_TRR] || now[M_FBC])
+                fail("RHH post-churn Pokemon external cache generation or source differs");
+        } else if (now[M_TR] || now[M_FBC]<=prior[M_FBC] ||
+                   now[M_FBS]!=species[side] || now[M_FBB]!=sizes[side] ||
+                   now[M_FBH]!=mon1[side][M_FBH])
+            fail("RHH post-churn fresh Pokemon fallback differs from original source");
+    }
+    vram=xgba_expansion_vram_hash(core,mon3[1][M_TILE]);
+    if (vram!=xgba_expansion_resource_slice_hash(resource,"rhh.mon.b.0001",2048u,0u,2048u))
+        fail("RHH post-churn player OBJ VRAM not authentic");
+    vram=xgba_expansion_vram_hash(core,mon3[0][M_TILE]);
+    if (vram!=xgba_expansion_resource_slice_hash(resource,"rhh.mon.f.004a",4096u,0u,2048u) &&
+        vram!=xgba_expansion_resource_slice_hash(resource,"rhh.mon.f.004a",4096u,2048u,2048u))
+        fail("RHH post-churn opponent OBJ VRAM not authentic");
+    rhh_lifecycle_idle(core,probe,&dma_checks,"post-churn Pokemon");
+    if (device->failed_reads || rhh_dma_hits_range(core,page,16384u) ||
+        (enabled ? (RHH_RD(RHH_LEASE_BATTLE)<=churn_battle_grants ||
+                    device->successful_reads<=churn_provider_reads ||
+                    resource->reads<=churn_resource_reads) :
+                   (RHH_RD(RHH_LEASE_FIELD) || RHH_RD(RHH_LEASE_BATTLE) ||
+                    device->successful_reads || resource->reads || resource->lookups)))
+        fail("RHH post-churn battle provider or lease contract failed");
+    char churn_mons_path[1024];
+    if (snprintf(churn_mons_path,sizeof(churn_mons_path),"%s/rhh-%s-battle-post-churn-pokemon-%s.png",
+                 directory,target,enabled?"external":"fallback")>=(int)sizeof(churn_mons_path))
+        fail("RHH post-churn Pokemon screenshot path exceeds limit");
+    save_native_frame(core,churn_mons_path);
+    const uint32_t pp3=RHH_RD(RHH_BATTLE_PLAYER_PP);
+    const uint32_t battle_generation3=RHH_RD(RHH_PAGE_GENERATION);
+    if (!pp3 || RHH_RD(RHH_BATTLE_PLAYER_MET_LEVEL)!=5u || RHH_RD(RHH_BATTLE_PLAYER_LEVEL)!=100u)
+        fail("RHH post-churn battle lacks the original trained lead and usable move");
+
+    /* Finish the battle through the actual menu, return to the original
+     * field, and require a SECOND distinct allocator exhaustion/recovery. */
+    for (frame=0;frame<12000u && RHH_RD(RHH_BATTLE_EXITS)<3u;++frame)
+        rhh_lifecycle_frame(core,probe,(frame%24u)<3u?1u:0u,&dma_checks);
+    if (RHH_RD(RHH_BATTLE_STARTED)!=3u || RHH_RD(RHH_BATTLE_EXITS)!=3u ||
+        RHH_RD(RHH_BATTLE_OUTCOME)!=1u || !RHH_RD(RHH_BATTLE_DAMAGED) ||
+        RHH_RD(RHH_BATTLE_ACTIONS)<=churn_actions || RHH_RD(RHH_BATTLE_PLAYER_PP)>=pp3)
+        fail("RHH third original battle did not end in a real PP-consuming victory");
+    for (frame=0;frame<900u && RHH_RD(RHH_PRESSURE_PASSES)<2u &&
+         RHH_RD(RHH_PRESSURE_STATE)!=3u;++frame)
+        rhh_lifecycle_frame(core,probe,0u,&dma_checks);
+    if (RHH_RD(RHH_PRESSURE_PASSES)!=2u || RHH_RD(RHH_PRESSURE_STATE)!=2u ||
+        RHH_RD(RHH_PRESSURE_BYTES)<16384u || !RHH_RD(RHH_PRESSURE_BLOCKS) ||
+        !RHH_RD(RHH_PRESSURE_EXHAUSTED) ||
+        RHH_RD(RHH_PRESSURE_FREE_RESTORED)!=RHH_RD(RHH_PRESSURE_BYTES) ||
+        RHH_RD(RHH_PRESSURE_GENERATION)!=RHH_RD(RHH_PAGE_GENERATION) ||
+        RHH_RD(RHH_PRESSURE_GENERATION)<=battle_generation3 ||
+        RHH_RD(RHH_BATTLE_EXIT_LAYOUT)!=first_layout || RHH_RD(LIVE_LAYOUT)!=first_layout ||
+        !RHH_RD(RHH_BATTLE_CONTROLS))
+        fail("RHH post-churn victory did not recover the original allocator and unlocked field");
+    rhh_lifecycle_idle(core,probe,&dma_checks,"third battle exit and allocator recovery");
+    if (RHH_RD(RHH_CHURN_SERIAL)<=churn_serial || RHH_RD(RHH_CHURN_LAYOUT)!=first_layout ||
+        RHH_RD(RHH_CHURN_HASH)!=map_hash[1] || RHH_RD(RHH_CHURN_EXTERNAL)!=(uint32_t)enabled ||
+        RHH_RD(RHH_CHURN_GENERATION)<=battle_generation3 ||
+        (enabled && RHH_RD(RHH_LEASE_FIELD)<=churn_field_grants))
+        fail("RHH post-churn third battle did not restore the authenticated town map");
+    if (device->failed_reads || rhh_dma_hits_range(core,page,16384u) ||
+        (!enabled && (device->successful_reads || resource->reads || resource->lookups ||
+                     RHH_RD(RHH_LEASE_FIELD) || RHH_RD(RHH_LEASE_BATTLE))))
+        fail("RHH post-churn return violated provider/lease/DMA isolation");
+    for (uint32_t i=0;i<16384u;++i)
+        if (core->busRead8(core,page+i)!=0xA5u)
+            fail("RHH third battle corrupted the released page sentinel");
+    char churn_exit_path[1024];
+    if (snprintf(churn_exit_path,sizeof(churn_exit_path),"%s/rhh-%s-battle-post-churn-exit-%s.png",
+                 directory,target,enabled?"external":"fallback")>=(int)sizeof(churn_exit_path))
+        fail("RHH post-churn exit screenshot path exceeds limit");
+    save_native_frame(core,churn_exit_path);
+    printf("PASS_XGBA_RHH_NATIVE_BATTLE_CACHE_CHURN target=%s enabled=%d "
+           "battles=3 exits=3 outcome=1 actions=%u pressure_passes=2 "
+           "allocator_bytes=%u allocator_restored_bytes=%u lease_intact=1 "
+           "cross_owner=0 dma_dangling=0 fresh_sprites=1 map_restored=1 "
+           "trainer_hash=%08x front_hash=%08x back_hash=%08x "
+           "front_palette=%08x back_palette=%08x town_hash=%08x dma_checks=%u\n",
+           target,enabled,RHH_RD(RHH_BATTLE_ACTIONS),RHH_RD(RHH_PRESSURE_BYTES),
+           RHH_RD(RHH_PRESSURE_FREE_RESTORED),trainer_hash3,
+           enabled?mon3[0][M_TRH]:mon3[0][M_FBH],enabled?mon3[1][M_TRH]:mon3[1][M_FBH],
+           mon3[0][M_PAL],mon3[1][M_PAL],RHH_RD(RHH_CHURN_HASH),dma_checks);
     #undef RHH_RD
     #undef fail
 }

@@ -22,7 +22,7 @@ class BattleReentrySequenceTests(unittest.TestCase):
 #include <assert.h>
 #include <stdint.h>
 struct mCore { uint32_t (*busRead32)(struct mCore *, uint32_t); };
-static uint32_t proof[122];
+static uint32_t proof[125];
 static uint32_t read32(struct mCore *core, uint32_t address) {
     (void)core;
     assert(address >= 0x02000000u && address < 0x02000000u + sizeof proof);
@@ -39,27 +39,40 @@ int main(void) {
     P(RHH_BATTLE_EXITS) = 1;
     P(RHH_BATTLE_SPRITE_ARRIVED) = P(RHH_BATTLE_SPRITE_VISIBLE) = 1;
     P(RHH_TRAINER_ATTEMPTS) = 1;
-    assert(!rhh_reentry_trainer_ready(&core, probe, 1));
+    assert(!rhh_reentry_trainer_ready(&core, probe, 1, 2));
     P(RHH_TRAINER_ATTEMPTS) = 2;
-    assert(rhh_reentry_trainer_ready(&core, probe, 1));
-    assert(!rhh_reentry_pokemon_ready(&core, probe, 3, 1));
+    assert(rhh_reentry_trainer_ready(&core, probe, 1, 2));
+    assert(!rhh_reentry_pokemon_ready(&core, probe, 3, 1, 2));
     /* Trainer withdraws: its earlier arrival remains latched but is not live. */
     P(RHH_BATTLE_SPRITE_VISIBLE) = 0;
     P(RHH_MON_FRONT) = 3;
     P(RHH_MON_BACK) = 1;
     P(RHH_MON_FRONT+48) = P(RHH_MON_BACK+48) = 1;
     P(RHH_MON_FRONT+68) = P(RHH_MON_BACK+68) = 1;
-    assert(!rhh_reentry_trainer_ready(&core, probe, 1));
-    assert(!rhh_reentry_pokemon_ready(&core, probe, 3, 1));
+    assert(!rhh_reentry_trainer_ready(&core, probe, 1, 2));
+    assert(!rhh_reentry_pokemon_ready(&core, probe, 3, 1, 2));
     P(RHH_MON_FRONT) = 4;
-    assert(!rhh_reentry_pokemon_ready(&core, probe, 3, 1));
+    assert(!rhh_reentry_pokemon_ready(&core, probe, 3, 1, 2));
     P(RHH_MON_BACK) = 2;
-    assert(rhh_reentry_pokemon_ready(&core, probe, 3, 1));
+    assert(rhh_reentry_pokemon_ready(&core, probe, 3, 1, 2));
     P(RHH_MON_BACK+68) = 0;
-    assert(!rhh_reentry_pokemon_ready(&core, probe, 3, 1));
+    assert(!rhh_reentry_pokemon_ready(&core, probe, 3, 1, 2));
     P(RHH_MON_BACK+68) = 1;
     P(RHH_BATTLE_EXITS) = 2;
-    assert(!rhh_reentry_pokemon_ready(&core, probe, 3, 1));
+    assert(!rhh_reentry_pokemon_ready(&core, probe, 3, 1, 2));
+    /* A third battle cannot satisfy the second battle's live predicates,
+     * nor can cumulative attempts from battle 2 count as new loads. */
+    P(RHH_BATTLE_STARTED) = 3;
+    P(RHH_BATTLE_SPRITE_VISIBLE) = 1;
+    assert(!rhh_reentry_trainer_ready(&core, probe, 2, 3));
+    P(RHH_TRAINER_ATTEMPTS) = 3;
+    assert(rhh_reentry_trainer_ready(&core, probe, 2, 3));
+    assert(!rhh_reentry_trainer_ready(&core, probe, 1, 2));
+    assert(!rhh_reentry_pokemon_ready(&core, probe, 4, 2, 3));
+    P(RHH_MON_FRONT) = 5;
+    P(RHH_MON_BACK) = 3;
+    assert(rhh_reentry_pokemon_ready(&core, probe, 4, 2, 3));
+    assert(!rhh_reentry_pokemon_ready(&core, probe, 3, 1, 2));
     return 0;
 }
 '''
@@ -77,9 +90,9 @@ int main(void) {
             "static void xgba_expansion_native_trainer_battle", 1)[0]
         anchors = ("save_native_frame(core,exit_path)",
                    "const uint32_t attempts_exit=", "mon_exit[side][i]=", "directions[4]",
-                   "rhh_reentry_trainer_ready(core,probe,attempts_exit)",
+                   "rhh_reentry_trainer_ready(core,probe,attempts_exit,2u)",
                    "save_native_frame(core,trainer_path)",
-                   "rhh_reentry_pokemon_ready(core,probe,mon_exit[0][M_ATT],mon_exit[1][M_ATT])",
+                   "rhh_reentry_pokemon_ready(core,probe,mon_exit[0][M_ATT],mon_exit[1][M_ATT],2u)",
                    "xgba_expansion_vram_hash(core,mon2[1][M_TILE])", "save_native_frame(core,path)")
         locations = [lifecycle.index(anchor) for anchor in anchors]
         self.assertEqual(locations, sorted(locations))
@@ -88,7 +101,7 @@ int main(void) {
         self.assertIn("mon2[side][M_FBC]<=mon_exit[side][M_FBC]", lifecycle)
         acceptance = (ROOT / "tools/xgba_expansion_native_acceptance.py").read_text()
         self.assertIn("battle-reentry-trainer-", acceptance)
-        self.assertIn('"actual_lcd_frames": 16 if trainer_battle', acceptance)
+        self.assertIn('"actual_lcd_frames": 22 if trainer_battle', acceptance)
 
     def test_guest_resets_latches_and_requires_new_load_attempts_at_battle_start(self):
         guest = (ROOT / "integration/expansion/xgba_expansion_trainer_battle.inc").read_text()
