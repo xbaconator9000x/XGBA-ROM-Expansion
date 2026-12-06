@@ -26,6 +26,7 @@ extern void XgbaExpansionMapSmokeReport(u32 layout, u32 mapUsed, u32 tilesUsed,
 extern void XgbaExpansionSourceTransfer(u32 kind, u32 bytes);
 extern bool8 XgbaExpansionMapChurnActive(void);
 extern void XgbaExpansionMapChurnReport(u32 layout, u32 bytes, u32 hash, u32 external);
+extern void XgbaExpansionResumedMapReport(u32 state, u32 layout, u32 bytes, u32 hash, u32 external);
 
 /* The provider manifest holds one entry per original-source page, including
  * the short final page. Never change or recatalogue original map/layout IDs. */
@@ -155,6 +156,76 @@ static bool8 XgbaExpansionTryMapCopy(const struct MapLayout *layout)
     XgbaExpansionPageRelease();
     InitBackupMapLayoutData(layout->map, layout->width, layout->height);
     return FALSE;
+}
+
+/* ReturnToFieldLocal resumes the retained backup grid; unlike a connection
+ * transition it does not call InitMapLayoutData. Authenticate the actual
+ * retained rows against freshly acquired source pages (or original ROM in
+ * the disabled mode). Never rewrite a live map or replay map-load scripts.
+ * Only the explicit native third-battle fixture calls this read-only audit. */
+void XgbaExpansionAuthenticateResumedMap(const struct MapHeader *header, bool8 external)
+{
+    const struct MapLayout *layout = header ? header->mapLayout : NULL;
+    u32 total = 0u, checked = 0u, hash = 2166136261u;
+    u32 width, height, stride;
+    char base[20], id[XGBA_FIELD_ID_SIZE];
+    bool8 match = TRUE;
+    const u8 *grid;
+    /* Do not dereference an invalid grid or evict an unrelated live lease. */
+    if (!layout || !header->mapLayoutId || GetMapLayout(header->mapLayoutId) != layout ||
+        layout != sXgbaMapLayout || !layout->map || layout->width <= 0 || layout->height <= 0 ||
+        gBackupMapLayout.map != sBackupMapData || XgbaExpansionPageResidentBytes())
+        goto failed;
+    width = (u32)layout->width;
+    height = (u32)layout->height;
+    if (width > MAX_MAP_DATA_SIZE - MAP_OFFSET_W || height > MAX_MAP_DATA_SIZE - MAP_OFFSET_H)
+        goto failed;
+    stride = width + MAP_OFFSET_W;
+    if (stride > MAX_MAP_DATA_SIZE / (height + MAP_OFFSET_H) ||
+        gBackupMapLayout.width != (s32)stride ||
+        gBackupMapLayout.height != (s32)(height + MAP_OFFSET_H))
+        goto failed;
+    total = width * height * 2u;
+    grid = (const u8 *)gBackupMapLayout.map;
+    XgbaExpansionMakeLayoutId(base, 'm', header->mapLayoutId);
+    while (checked < total)
+    {
+        u32 n = total - checked;
+        const u8 *source = (const u8 *)layout->map + checked;
+        if (n > XGBA_FIELD_CHUNK)
+            n = XGBA_FIELD_CHUNK;
+        if (external)
+        {
+            if (!XgbaExpansionChunkId(id, base, checked / XGBA_FIELD_CHUNK) ||
+                XgbaExpansionPageAcquire(id, n) != n)
+                goto failed;
+            source = XgbaExpansionPageData();
+            if (!source)
+            {
+                XgbaExpansionPageRelease();
+                goto failed;
+            }
+        }
+        for (u32 i = 0; i < n; ++i)
+        {
+            u32 at = checked + i;
+            u32 row = (at / (width * 2u) + MAP_OFFSET) * stride * 2u;
+            u8 actual = grid[row + MAP_OFFSET * 2u + at % (width * 2u)];
+            if (actual != source[i])
+                match = FALSE;
+            hash = (hash ^ actual) * 16777619u;
+        }
+        if (external)
+            XgbaExpansionPageRelease();
+        checked += n;
+    }
+    if (match)
+    {
+        XgbaExpansionResumedMapReport(2u, header->mapLayoutId, total, hash, external);
+        return;
+    }
+failed:
+    XgbaExpansionResumedMapReport(3u, header ? header->mapLayoutId : 0u, checked, hash, external);
 }
 
 /* Observe the actual grid after the original copy and the override/fallback

@@ -19,7 +19,7 @@ enum {
     RHH_TRAINER_RESIDENT = 160,
     RHH_TRAINER_ATTEMPTS = 164,
     RHH_TRAINER_ATTEMPT_ID = 168,
-    RHH_TRAINER_PROOF_END = 500,
+    RHH_TRAINER_PROOF_END = 524,
     RHH_PAGE_ADDRESS = 20,
     RHH_PAGE_RESIDENT = 40,
     RHH_PAGE_GENERATION = 36,
@@ -61,6 +61,12 @@ enum {
     RHH_PRESSURE_PASSES = 488,
     RHH_CHURN_READY = 492,
     RHH_CHURN_READY_MOVES = 496,
+    RHH_RESUME_MAP_STATE = 500,
+    RHH_RESUME_MAP_LAYOUT = 504,
+    RHH_RESUME_MAP_BYTES = 508,
+    RHH_RESUME_MAP_HASH = 512,
+    RHH_RESUME_MAP_EXTERNAL = 516,
+    RHH_RESUME_MAP_GENERATION = 520,
     RHH_BATTLE_FLOW = 172,
     RHH_BATTLE_OPPONENT = 176,
     RHH_BATTLE_MAIN_FRAMES = 180,
@@ -974,6 +980,10 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
     rhh_lifecycle_idle(core,probe,&dma_checks,"post-churn field");
     const uint32_t churn_generation=RHH_RD(RHH_PAGE_GENERATION);
     const uint32_t churn_serial=RHH_RD(RHH_CHURN_SERIAL);
+    const uint32_t churn_transitions=RHH_RD(LIVE_TRANSITIONS);
+    const uint32_t churn_bytes=RHH_RD(RHH_CHURN_BYTES);
+    if (RHH_RD(RHH_RESUME_MAP_STATE))
+        fail("RHH resumed map audit ran before the third battle");
     const uint32_t churn_actions=RHH_RD(RHH_BATTLE_ACTIONS);
     const uint32_t churn_attempts=RHH_RD(RHH_TRAINER_ATTEMPTS);
     const uint32_t churn_trainer_count=RHH_RD(RHH_TRAINER_COUNT);
@@ -1088,6 +1098,8 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
     save_native_frame(core,churn_mons_path);
     const uint32_t pp3=RHH_RD(RHH_BATTLE_PLAYER_PP);
     const uint32_t battle_generation3=RHH_RD(RHH_PAGE_GENERATION);
+    const unsigned battle_reads3=device->successful_reads;
+    const unsigned battle_resources3=resource->reads;
     if (!pp3 || RHH_RD(RHH_BATTLE_PLAYER_MET_LEVEL)!=5u || RHH_RD(RHH_BATTLE_PLAYER_LEVEL)!=100u)
         fail("RHH post-churn battle lacks the original trained lead and usable move");
 
@@ -1100,8 +1112,32 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
         RHH_RD(RHH_BATTLE_ACTIONS)<=churn_actions || RHH_RD(RHH_BATTLE_PLAYER_PP)>=pp3)
         fail("RHH third original battle did not end in a real PP-consuming victory");
     for (frame=0;frame<900u && RHH_RD(RHH_PRESSURE_PASSES)<2u &&
-         RHH_RD(RHH_PRESSURE_STATE)!=3u;++frame)
+         RHH_RD(RHH_PRESSURE_STATE)!=3u && RHH_RD(RHH_RESUME_MAP_STATE)!=3u;++frame)
         rhh_lifecycle_frame(core,probe,0u,&dma_checks);
+    /* ResumeMap retains the already-authenticated grid; it does not invoke
+     * InitMapLayoutData. Require a new audit of the live grid, tied to a
+     * fresh source page lease (enabled) or ROM comparison (disabled), and
+     * require that no transition or synthetic map reload has occurred. */
+    fprintf(stderr,"RHH resumed map audit: state=%u layout=%u bytes=%u hash=%08x "
+            "expected=%08x external=%u generation=%u battle_generation=%u "
+            "serial=%u expected_serial=%u transitions=%u expected_transitions=%u\n",
+            RHH_RD(RHH_RESUME_MAP_STATE),RHH_RD(RHH_RESUME_MAP_LAYOUT),
+            RHH_RD(RHH_RESUME_MAP_BYTES),RHH_RD(RHH_RESUME_MAP_HASH),map_hash[1],
+            RHH_RD(RHH_RESUME_MAP_EXTERNAL),RHH_RD(RHH_RESUME_MAP_GENERATION),
+            battle_generation3,RHH_RD(RHH_CHURN_SERIAL),churn_serial,
+            RHH_RD(LIVE_TRANSITIONS),churn_transitions);
+    if (RHH_RD(RHH_RESUME_MAP_STATE)!=2u || RHH_RD(RHH_RESUME_MAP_LAYOUT)!=first_layout ||
+        RHH_RD(RHH_RESUME_MAP_BYTES)!=churn_bytes || RHH_RD(RHH_RESUME_MAP_HASH)!=map_hash[1] ||
+        RHH_RD(RHH_RESUME_MAP_EXTERNAL)!=(uint32_t)enabled ||
+        RHH_RD(RHH_RESUME_MAP_GENERATION)<=battle_generation3 ||
+        RHH_RD(RHH_RESUME_MAP_GENERATION)>RHH_RD(RHH_PAGE_GENERATION) ||
+        RHH_RD(RHH_CHURN_SERIAL)!=churn_serial || RHH_RD(LIVE_TRANSITIONS)!=churn_transitions ||
+        RHH_RD(RHH_CHURN_LAYOUT)!=first_layout || RHH_RD(RHH_CHURN_HASH)!=map_hash[1] ||
+        RHH_RD(RHH_CHURN_EXTERNAL)!=(uint32_t)enabled ||
+        (enabled && (RHH_RD(RHH_LEASE_FIELD)<=churn_field_grants ||
+                     device->successful_reads<=battle_reads3 || resource->reads<=battle_resources3)))
+        fail("RHH post-churn third battle did not authenticate the resumed town map");
+
     if (RHH_RD(RHH_PRESSURE_PASSES)!=2u || RHH_RD(RHH_PRESSURE_STATE)!=2u ||
         RHH_RD(RHH_PRESSURE_BYTES)<16384u || !RHH_RD(RHH_PRESSURE_BLOCKS) ||
         !RHH_RD(RHH_PRESSURE_EXHAUSTED) ||
@@ -1112,11 +1148,6 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
         !RHH_RD(RHH_BATTLE_CONTROLS))
         fail("RHH post-churn victory did not recover the original allocator and unlocked field");
     rhh_lifecycle_idle(core,probe,&dma_checks,"third battle exit and allocator recovery");
-    if (RHH_RD(RHH_CHURN_SERIAL)<=churn_serial || RHH_RD(RHH_CHURN_LAYOUT)!=first_layout ||
-        RHH_RD(RHH_CHURN_HASH)!=map_hash[1] || RHH_RD(RHH_CHURN_EXTERNAL)!=(uint32_t)enabled ||
-        RHH_RD(RHH_CHURN_GENERATION)<=battle_generation3 ||
-        (enabled && RHH_RD(RHH_LEASE_FIELD)<=churn_field_grants))
-        fail("RHH post-churn third battle did not restore the authenticated town map");
     if (device->failed_reads || rhh_dma_hits_range(core,page,16384u) ||
         (!enabled && (device->successful_reads || resource->reads || resource->lookups ||
                      RHH_RD(RHH_LEASE_FIELD) || RHH_RD(RHH_LEASE_BATTLE))))
@@ -1132,13 +1163,13 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
     printf("PASS_XGBA_RHH_NATIVE_BATTLE_CACHE_CHURN target=%s enabled=%d "
            "battles=3 exits=3 outcome=1 actions=%u pressure_passes=2 "
            "allocator_bytes=%u allocator_restored_bytes=%u lease_intact=1 "
-           "cross_owner=0 dma_dangling=0 fresh_sprites=1 map_restored=1 "
+           "cross_owner=0 dma_dangling=0 fresh_sprites=1 map_restored=1 resumed_map_audited=1 "
            "trainer_hash=%08x front_hash=%08x back_hash=%08x "
            "front_palette=%08x back_palette=%08x town_hash=%08x dma_checks=%u\n",
            target,enabled,RHH_RD(RHH_BATTLE_ACTIONS),RHH_RD(RHH_PRESSURE_BYTES),
            RHH_RD(RHH_PRESSURE_FREE_RESTORED),trainer_hash3,
            enabled?mon3[0][M_TRH]:mon3[0][M_FBH],enabled?mon3[1][M_TRH]:mon3[1][M_FBH],
-           mon3[0][M_PAL],mon3[1][M_PAL],RHH_RD(RHH_CHURN_HASH),dma_checks);
+           mon3[0][M_PAL],mon3[1][M_PAL],RHH_RD(RHH_RESUME_MAP_HASH),dma_checks);
     #undef RHH_RD
     #undef fail
 }

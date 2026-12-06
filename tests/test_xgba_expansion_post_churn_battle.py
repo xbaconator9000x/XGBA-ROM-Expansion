@@ -72,13 +72,126 @@ int main(void) {
                            capture_output=True, text=True)
             subprocess.run([str(binary)], check=True)
 
+    def test_resumed_grid_authentication_reads_actual_rows_and_fails_closed(self):
+        field = (ROOT / "integration/expansion/xgba_expansion_fieldmap.inc").read_text()
+        make_id = field.split("static void XgbaExpansionMakeLayoutId", 1)[1].split(
+            "void XgbaExpansionBindMapTilesets", 1)[0]
+        audit = field.split("void XgbaExpansionAuthenticateResumedMap", 1)[1].split(
+            "/* Observe the actual grid", 1)[0]
+        code = r'''
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+typedef uint8_t u8, bool8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef int32_t s32;
+#define TRUE 1
+#define FALSE 0
+#define MAP_OFFSET 7u
+#define MAP_OFFSET_W 15u
+#define MAP_OFFSET_H 14u
+#define MAX_MAP_DATA_SIZE 20000u
+#define XGBA_FIELD_CHUNK 16384u
+#define XGBA_FIELD_ID_SIZE 40u
+#define WIDTH 100u
+#define HEIGHT 90u
+#define STRIDE (WIDTH+MAP_OFFSET_W)
+static u16 sBackupMapData[MAX_MAP_DATA_SIZE], rom[WIDTH*HEIGHT];
+static u16 before[MAX_MAP_DATA_SIZE];
+static u8 provider[sizeof rom], page[XGBA_FIELD_CHUNK];
+struct MapLayout { s32 width,height; const u16 *map; };
+struct MapHeader { const struct MapLayout *mapLayout; u16 mapLayoutId; };
+static struct MapLayout layout={WIDTH,HEIGHT,rom};
+static const struct MapLayout *sXgbaMapLayout=&layout;
+static struct { u16 *map; s32 width,height; } gBackupMapLayout={
+    sBackupMapData, STRIDE, HEIGHT+MAP_OFFSET_H
+};
+static const struct MapLayout *GetMapLayout(u16 id) { return id==10?&layout:NULL; }
+static u32 resident, reads, releases, short_page, state, id, bytes, hash, mode;
+static u32 XgbaExpansionPageResidentBytes(void) { return resident; }
+static u32 XgbaExpansionPageAcquire(const char *name,u32 n) {
+    u32 chunk;
+    assert(!resident);
+    if (!strcmp(name,"rhh.m.000a.00")) chunk=0;
+    else { assert(!strcmp(name,"rhh.m.000a.01")); chunk=1; }
+    assert(n==(chunk?sizeof rom-XGBA_FIELD_CHUNK:XGBA_FIELD_CHUNK));
+    ++reads;
+    if (short_page==chunk+1u) return 0;
+    memcpy(page,provider+chunk*XGBA_FIELD_CHUNK,n);
+    resident=n;
+    return n;
+}
+static const u8 *XgbaExpansionPageData(void) { return resident?page:NULL; }
+static void XgbaExpansionPageRelease(void) { assert(resident); resident=0; ++releases; }
+static void XgbaExpansionResumedMapReport(u32 s,u32 l,u32 b,u32 h,u32 e) {
+    state=s; id=l; bytes=b; hash=h; mode=e;
+}
+''' + "\nstatic void XgbaExpansionMakeLayoutId" + make_id + "\nvoid XgbaExpansionAuthenticateResumedMap" + audit + r'''
+int main(void) {
+    const struct MapHeader header={&layout,10};
+    memset(sBackupMapData,0xA5,sizeof sBackupMapData);
+    for (u32 i=0;i<WIDTH*HEIGHT;++i) rom[i]=(u16)(i*31u);
+    memcpy(provider,rom,sizeof rom);
+    for (u32 y=0;y<HEIGHT;++y)
+        memcpy(sBackupMapData+(y+MAP_OFFSET)*STRIDE+MAP_OFFSET,rom+y*WIDTH,WIDTH*2u);
+    memcpy(before,sBackupMapData,sizeof before);
+    u32 expected=2166136261u;
+    for (u32 i=0;i<sizeof rom;++i) expected=(expected^provider[i])*16777619u;
+    XgbaExpansionAuthenticateResumedMap(&header,TRUE);
+    assert(state==2 && id==10 && bytes==sizeof rom && hash==expected && mode==1);
+    assert(reads==2 && releases==2 && !resident && !memcmp(before,sBackupMapData,sizeof before));
+    XgbaExpansionAuthenticateResumedMap(&header,FALSE);
+    assert(state==2 && hash==expected && mode==0 && reads==2 && releases==2);
+    /* Interior corruption cannot be hidden by the earlier map-load witness. */
+    u16 *cell=sBackupMapData+(MAP_OFFSET+HEIGHT-1u)*STRIDE+MAP_OFFSET;
+    *cell^=1u;
+    XgbaExpansionAuthenticateResumedMap(&header,TRUE);
+    assert(state==3 && hash!=expected && !resident && *cell!=rom[(HEIGHT-1u)*WIDTH]);
+    XgbaExpansionAuthenticateResumedMap(&header,FALSE);
+    assert(state==3);
+    *cell^=1u;
+    /* A corrupted external source or missing short final page is fatal. */
+    provider[sizeof rom-1]^=1u;
+    XgbaExpansionAuthenticateResumedMap(&header,TRUE);
+    assert(state==3 && !resident && hash==expected);
+    provider[sizeof rom-1]^=1u;
+    short_page=2;
+    XgbaExpansionAuthenticateResumedMap(&header,TRUE);
+    assert(state==3 && bytes==XGBA_FIELD_CHUNK && !resident);
+    short_page=0;
+    /* Reject bad geometry and preserve another owner's live page. */
+    u32 read_count=reads;
+    --gBackupMapLayout.height;
+    XgbaExpansionAuthenticateResumedMap(&header,TRUE);
+    assert(state==3 && reads==read_count);
+    ++gBackupMapLayout.height;
+    resident=12u;
+    XgbaExpansionAuthenticateResumedMap(&header,TRUE);
+    assert(state==3 && reads==read_count && resident==12u);
+    resident=0;
+    XgbaExpansionAuthenticateResumedMap(&header,TRUE);
+    assert(state==2 && hash==expected && !memcmp(before,sBackupMapData,sizeof before));
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            src = pathlib.Path(directory) / "resume.c"
+            src.write_text(code)
+            binary = src.with_suffix("")
+            subprocess.run(["cc", "-std=c99", "-Wall", "-Wextra", "-Werror",
+                            str(src), "-o", str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
     def test_native_requires_fresh_resource_loads_victory_and_second_heap_pass(self):
         native = (ROOT / "integration/mgba/xgba_expansion_native.h").read_text()
         probe = (ROOT / "integration/expansion/xgba_expansion_probe.inc").read_text()
         acceptance = (ROOT / "tools/xgba_expansion_native_acceptance.py").read_text()
         fields = re.findall(r"volatile u32 (\w+);", re.search(
             r"struct XgbaExpansionProof \{(.*?)\n\};", probe, re.S).group(1))
-        for field in ("pressure_passes", "churn_ready", "churn_ready_moves"):
+        for field in ("pressure_passes", "churn_ready", "churn_ready_moves",
+                      "resume_map_state", "resume_map_layout", "resume_map_bytes",
+                      "resume_map_hash", "resume_map_external", "resume_map_generation"):
             offset = int(re.search("RHH_"+field.upper()+r" = (\d+)", native).group(1))
             self.assertEqual(offset, 4*fields.index(field))
         start = native.index("PASS_XGBA_RHH_NATIVE_BATTLE_MAP_CHURN")
@@ -93,10 +206,20 @@ int main(void) {
                           "RHH_RD(RHH_BATTLE_ACTIONS)<=churn_actions",
                           "RHH_RD(RHH_BATTLE_PLAYER_PP)>=pp3", "RHH_RD(RHH_PRESSURE_PASSES)!=2u",
                           "RHH_RD(RHH_PRESSURE_FREE_RESTORED)!=RHH_RD(RHH_PRESSURE_BYTES)",
-                          "RHH_RD(RHH_CHURN_HASH)!=map_hash[1]", "rhh_dma_hits_range(core,page,16384u)",
+                          "RHH_RD(RHH_CHURN_HASH)!=map_hash[1]",
+                          "RHH_RD(RHH_RESUME_MAP_STATE)!=2u",
+                          "RHH_RD(RHH_RESUME_MAP_HASH)!=map_hash[1]",
+                          "RHH_RD(RHH_RESUME_MAP_BYTES)!=churn_bytes",
+                          "RHH_RD(RHH_RESUME_MAP_EXTERNAL)!=(uint32_t)enabled",
+                          "RHH_RD(RHH_RESUME_MAP_GENERATION)<=battle_generation3",
+                          "RHH_RD(RHH_CHURN_SERIAL)!=churn_serial",
+                          "RHH_RD(LIVE_TRANSITIONS)!=churn_transitions",
+                          "device->successful_reads<=battle_reads3",
+                          "rhh_dma_hits_range(core,page,16384u)",
                           "core->busRead8(core,page+i)!=0xA5u"):
             self.assertIn(invariant, body)
         self.assertNotIn("busWrite", body)
+        self.assertIn("resumed_map_audited=1", acceptance)
         self.assertIn('"native_battle_cache_churn_verified": trainer_battle and len(cache_tokens) == 2',
                       acceptance)
         self.assertIn('cache_tokens["enabled"][key] != cache_tokens["disabled"][key]', acceptance)

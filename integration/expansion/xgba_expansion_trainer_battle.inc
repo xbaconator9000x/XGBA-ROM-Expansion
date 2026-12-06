@@ -40,6 +40,7 @@ static u32 sXgbaTrainerAttemptsAtStart;
 static u32 sXgbaMonAttemptsAtStart[2];
 static u32 sXgbaChurnTransitionBase;
 static u32 sXgbaChurnStableFrames;
+extern void XgbaExpansionAuthenticateResumedMap(const struct MapHeader *header, bool8 external);
 
 static void XgbaExpansionTrainerBattlePrepareLead(void)
 {
@@ -310,8 +311,15 @@ void XgbaExpansionTrainerBattleTick(void)
             && gXgbaExpansionProof.battle_exit_count == 3u
             && gXgbaExpansionProof.pressure_passes == 1u
             && gXgbaExpansionProof.pressure_state == 2u
+            && !gXgbaExpansionProof.resume_map_state
+            && !ScriptContext_IsEnabled() && !ArePlayerFieldControlsLocked()
             && !gPaletteFade.active)
-            XgbaExpansionBattlePressure();
+        {
+            gXgbaExpansionProof.resume_map_state = 1u;
+            XgbaExpansionAuthenticateResumedMap(&gMapHeader, gXgbaExpansionProof.churn_map_external);
+            if (gXgbaExpansionProof.resume_map_state == 2u)
+                XgbaExpansionBattlePressure();
+        }
         if (gXgbaExpansionProof.battle_controls_unlocked
             && gXgbaExpansionProof.battle_started_count == 1u
             && gXgbaExpansionProof.live_movements > gXgbaExpansionProof.battle_exit_movements)

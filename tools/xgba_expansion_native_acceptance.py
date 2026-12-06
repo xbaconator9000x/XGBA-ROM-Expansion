@@ -53,7 +53,7 @@ def verify_elf_probe(source: Path, target: str, trainer_battle: bool = False) ->
             symbols, re.MULTILINE):
         raise AssertionError("RHH ROM was not built with --trainer-battle")
     address = int(matches[0], 16)
-    if not 0x02000000 <= address <= 0x02040000 - (500 if trainer_battle else 28):
+    if not 0x02000000 <= address <= 0x02040000 - (524 if trainer_battle else 28):
         raise AssertionError("RHH source-built EWRAM proof outside 256 KiB")
     return rom, address
 
@@ -270,7 +270,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                                                   f"target={target} enabled={int(enabled)} ")), "")
             for token in ("battles=3", "exits=3", "outcome=1", "pressure_passes=2",
                           "lease_intact=1", "cross_owner=0", "dma_dangling=0",
-                          "fresh_sprites=1", "map_restored=1"):
+                          "fresh_sprites=1", "map_restored=1", "resumed_map_audited=1"):
                 if f" {token} " not in cache_line:
                     raise AssertionError(f"native {target} {label} post-churn battle unverified: {token}")
             cache = {key: int(re.search(rf"\b{key}=(\d+)", cache_line).group(1))

@@ -64,3 +64,23 @@ are not rewritten.
 
 No private ROM, build output, save, source map data, tileset binary or
 user-owned artwork should be uploaded to public GitHub.
+
+### Native third-battle field resume audit
+
+The pinned RHH `ReturnToFieldLocal` calls `ResumeMap(FALSE)` and
+`InitViewGraphics`, not `InitMapLayoutData`. After battle three the
+existing grid is retained; requiring another map-load serial was incorrect.
+The native fixture now authenticates the actual retained interior rows only
+after the original field controls unlock. It checks every byte against
+fresh authenticated map-page leases in enabled mode or original ROM in
+disabled mode, without changing map data, replaying scripts, or counting
+this audit as a map load. A separate witness records the result and current
+page generation. The native host requires the original town hash and length,
+unchanged transition/load serials, the expected provider mode, fresh enabled
+reads, and the second real allocator recovery; all previous map-transition,
+sprite, DMA and page sentinel checks remain in force.
+
+The compiled regression checks both modes, multi-page/short final chunks,
+grid/source corruption, bad geometry, and live lease preservation. Native
+acceptance must still be verified on all three targets in both provider
+modes before declaring stage four complete.

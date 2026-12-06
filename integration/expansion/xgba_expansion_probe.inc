@@ -174,6 +174,13 @@ struct XgbaExpansionProof {
     volatile u32 pressure_passes;        /* successful complete allocator passes */
     volatile u32 churn_ready;            /* stable original town after 8 transitions */
     volatile u32 churn_ready_moves;      /* movement baseline before battle 3 */
+    /* Separate resume audit: a retained grid is not a new map load. */
+    volatile u32 resume_map_state;
+    volatile u32 resume_map_layout;
+    volatile u32 resume_map_bytes;
+    volatile u32 resume_map_hash;
+    volatile u32 resume_map_external;
+    volatile u32 resume_map_generation;
 };
 
 /* Small metadata only. The 16KiB payload itself resides inside the
@@ -308,6 +315,17 @@ void XgbaExpansionLiveTick(u32 layout, s32 x, s32 y)
 void XgbaExpansionLiveStage(u32 stage)
 {
     gXgbaExpansionProof.live_stage = stage;
+}
+
+/* Publish only after the native read-only audit has finished. */
+void XgbaExpansionResumedMapReport(u32 state, u32 layout, u32 bytes, u32 hash, u32 external)
+{
+    gXgbaExpansionProof.resume_map_layout = layout;
+    gXgbaExpansionProof.resume_map_bytes = bytes;
+    gXgbaExpansionProof.resume_map_hash = hash;
+    gXgbaExpansionProof.resume_map_external = external;
+    gXgbaExpansionProof.resume_map_generation = XgbaExpansionPageGeneration();
+    gXgbaExpansionProof.resume_map_state = state;
 }
 
 /* Limit the extra map hashing to the native post-pressure acceptance path;
