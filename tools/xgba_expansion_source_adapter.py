@@ -498,8 +498,17 @@ def patched_save_heap(original: str) -> str:
                 "save relocation heap lease")
 
 
-def patched_overworld(original: str, trainer_battle: bool = False) -> str:
+def patched_overworld(original: str, trainer_battle: bool = False, *,
+                      flash_probe: bool = False) -> str:
     """Test-only direct new-game entry followed by unmodified overworld input."""
+    if flash_probe and not trainer_battle:
+        raise ExpansionDrift("native Flash probe needs the trainer battle fixture")
+    field_battle_tick = ""
+    if flash_probe:
+        field_battle_tick = ("    if (!XgbaExpansionFlashContinuedField())\n"
+                             "        XgbaExpansionTrainerBattleTick();\n")
+    elif trainer_battle:
+        field_battle_tick = "    XgbaExpansionTrainerBattleTick();\n"
     test_start = """    XgbaExpansionLiveStage(2u);
     NewGameInitData();
     XgbaExpansionLiveStage(3u);
@@ -553,7 +562,7 @@ def patched_overworld(original: str, trainer_battle: bool = False) -> str:
                 "    XgbaExpansionGraphicsPoll();\n"
                 "    XgbaExpansionLiveTick(gMapHeader.mapLayoutId,\n"
                 "        gSaveBlock1Ptr->pos.x, gSaveBlock1Ptr->pos.y);\n"
-                + ("    XgbaExpansionTrainerBattleTick();\n" if trainer_battle else "") +
+                + field_battle_tick +
                 "    if (fading)\n",
                 "actual overworld movement callback")
     text = _one(text,
@@ -565,15 +574,19 @@ def patched_overworld(original: str, trainer_battle: bool = False) -> str:
                 "void CB2_Overworld(void)\n{",
                 "extern void XgbaExpansionGraphicsPoll(void);\n"
                 "extern void XgbaExpansionLiveTick(u32 layout, s32 x, s32 y);\n"
-                + ("extern void XgbaExpansionTrainerBattleTick(void);\n" if trainer_battle else "") +
+                + ("extern void XgbaExpansionTrainerBattleTick(void);\n" if trainer_battle else "")
+                + ("extern bool8 XgbaExpansionFlashContinuedField(void);\n" if flash_probe else "") +
                 "void CB2_Overworld(void)\n{",
                 "external witness declaration")
 
 
 def patched_main(original: str, header: Path, probe: str, *, map_smoke: bool = False,
-                 overworld_play: bool = False, trainer_battle: bool = False) -> str:
+                 overworld_play: bool = False, trainer_battle: bool = False,
+                 flash_probe: bool = False) -> str:
     if trainer_battle and (map_smoke or not overworld_play):
         raise ExpansionDrift("trainer battle needs the original field flow and no map smoke")
+    if flash_probe and not trainer_battle:
+        raise ExpansionDrift("native Flash probe needs the trainer battle fixture")
     header_name = header.resolve().as_posix()
     if '"' in header_name or "\n" in header_name:
         raise ExpansionDrift("unsafe header path")
@@ -592,6 +605,11 @@ def patched_main(original: str, header: Path, probe: str, *, map_smoke: bool = F
         if not battle_inc.is_file():
             raise ExpansionDrift("XGBA trainer battle entry source unavailable")
         probe += "\n" + battle_inc.read_text(encoding="utf-8")
+    if flash_probe:
+        flash_inc = ROOT / "integration/expansion/xgba_expansion_flash_probe.inc"
+        if not flash_inc.is_file():
+            raise ExpansionDrift("XGBA Flash fixture source unavailable")
+        probe += "\n" + flash_inc.read_text(encoding="utf-8")
     text = _one(original,
                 "void AgbMain(void)\n{",
                 probe + "\nextern void XgbaExpansionGraphicsPoll(void);\nvoid AgbMain(void)\n{",
@@ -613,7 +631,15 @@ def patched_main(original: str, header: Path, probe: str, *, map_smoke: bool = F
         tick += "    XgbaExpansionTrainerBattleWitness();\n"
         tick += "    XgbaExpansionPokemonBattleWitness();\n"
     tick += "    ReadKeys();"
-    if overworld_play:
+    if flash_probe:
+        tick += ("\n    { static bool8 sXgbaFlashBooted = FALSE;"
+                 "\n      if (!sXgbaFlashBooted) {"
+                 "\n        sXgbaFlashBooted = TRUE;"
+                 "\n        XgbaExpansionFlashBoot();"
+                 "\n      }"
+                 "\n    }"
+                 "\n    XgbaExpansionFlashFieldTick();")
+    elif overworld_play:
         # AgbMain continues configuring callbacks after InitHeap. Scheduling
         # CB2_NewGame there can be overwritten by subsequent boot setup.
         # Initialize save-block pointers before NewGameInitData: pinned RHH
@@ -639,12 +665,15 @@ def patched_main(original: str, header: Path, probe: str, *, map_smoke: bool = F
 
 @contextmanager
 def patched_source(source: Path, target: str, *, map_smoke: bool = False,
-                   overworld_play: bool = False, trainer_battle: bool = False):
+                   overworld_play: bool = False, trainer_battle: bool = False,
+                   flash_probe: bool = False):
     """Apply only during build; reliably restore upstream source afterwards."""
     if map_smoke and overworld_play:
         raise ExpansionDrift("native map smoke and playable overworld are mutually exclusive")
     if trainer_battle and (map_smoke or overworld_play):
         raise ExpansionDrift("native trainer battle is exclusive of map smoke and overworld play")
+    if flash_probe and (target != "emerald" or not trainer_battle):
+        raise ExpansionDrift("Flash probe requires Emerald and the trainer battle fixture")
     field_flow = overworld_play or trainer_battle
     report = validate_source(source, target)
     path = source / "src/main.c"
@@ -666,10 +695,11 @@ def patched_source(source: Path, target: str, *, map_smoke: bool = False,
         raise ExpansionDrift("XGBA shared ABI/probe source unavailable")
     after = patched_main(before, header, probe_path.read_text(encoding="utf-8"),
                          map_smoke=map_smoke, overworld_play=field_flow,
-                         trainer_battle=trainer_battle)
+                         trainer_battle=trainer_battle, flash_probe=flash_probe)
     fieldmap_after = patched_fieldmap(fieldmap_before)
     save_heap_after = patched_save_heap(save_heap_before)
-    overworld_after = (patched_overworld(overworld_before, trainer_battle=trainer_battle)
+    overworld_after = (patched_overworld(overworld_before, trainer_battle=trainer_battle,
+                                         flash_probe=flash_probe)
                        if field_flow else None)
     try:
         path.write_text(after, encoding="utf-8")
@@ -712,11 +742,15 @@ def main() -> int:
                    help="opt-in real game new-game callback and physical mGBA D-pad test")
     p.add_argument("--trainer-battle", action="store_true",
                    help="opt-in original-engine trainer battle entered from the real overworld")
+    p.add_argument("--flash-probe", action="store_true",
+                   help="opt-in Emerald-only guest Flash witness (requires --trainer-battle)")
     p.add_argument("--build", action="store_true",
                    help="build the temporary patched upstream source")
     p.add_argument("--require-tag", default=None,
                    help="fail closed unless HEAD carries this exact tag")
     args = p.parse_args()
+    if args.flash_probe and (args.target != "emerald" or not args.trainer_battle):
+        p.error("--flash-probe requires --target emerald and --trainer-battle")
     source = args.source.resolve()
     report = validate_source(source, args.target)
     # Compiled adapters depend on exact RHH source anchors and structures.
@@ -731,10 +765,11 @@ def main() -> int:
     report["map_smoke_requested"] = bool(args.map_smoke)
     report["overworld_play_requested"] = bool(args.overworld_play)
     report["trainer_battle_requested"] = bool(args.trainer_battle)
+    report["flash_probe_requested"] = bool(args.flash_probe)
     if args.build:
         with patched_source(source, args.target, map_smoke=args.map_smoke,
                             overworld_play=args.overworld_play,
-                            trainer_battle=args.trainer_battle):
+                            trainer_battle=args.trainer_battle, flash_probe=args.flash_probe):
             subprocess.run(["make", args.target, "-j2"], cwd=source, check=True)
         report["source_build_passed"] = True
     else:
