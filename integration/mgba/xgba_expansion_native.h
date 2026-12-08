@@ -1267,4 +1267,60 @@ static void xgba_expansion_native_trainer_battle(struct mCore *core,
     xgba_expansion_native_battle_lifecycle(core,probe,target,directory,device,
                                            resource,enabled);
 }
+
+/* A single process executes exactly one phase. The Python harness compares
+ * witnesses and the real 128 KiB file across independent processes. */
+static void xgba_expansion_native_flash(struct mCore *core,
+        uint32_t battle, uint32_t flash, const char *phase, const char *directory,
+        const struct XgbaGbaDevice *device, const struct ResourceFile *resource, int enabled)
+{
+    const int writing = !strcmp(phase,"write"), corrupt = !strcmp(phase,"corrupt");
+    uint32_t v[16];
+    if (writing) {
+        if (core->busRead32(core,flash) != 0x58464c31u ||
+            core->busRead32(core,flash+4u) != 2u || core->busRead32(core,flash+8u))
+            fail("RHH Flash write requires a native empty-file boot");
+        xgba_expansion_native_trainer_battle(core,battle,"emerald",directory,device,resource,enabled);
+        core->setKeys(core,1u<<2); /* physical GBA SELECT */
+        for (unsigned i=0;i<3u;++i) core->runFrame(core);
+        core->setKeys(core,0u);
+    }
+    for (unsigned i=0;i<1800u;++i) {
+        core->runFrame(core);
+        for (unsigned j=0;j<16u;++j) v[j]=core->busRead32(core,flash+4u*j);
+        if ((writing && v[1]==5u) || (corrupt && v[1]==6u) ||
+            (!writing && !corrupt && v[15]==1u)) break;
+    }
+    if (v[0]!=0x58464c31u || device->failed_reads ||
+        (!enabled && (device->successful_reads || resource->reads || resource->lookups)))
+        fail("RHH Flash proof or authenticated provider counters invalid");
+    if (writing && (v[1]!=5u || v[2]!=0u || v[3]!=1u || v[4]!=1u || v[14]!=1u || v[15]))
+        fail("RHH original Flash write did not finish exactly once");
+    if (!writing && !corrupt &&
+        (v[1]!=3u || v[2]!=1u || v[3] || v[4] || v[14] || v[15]!=1u))
+        fail("RHH cold process did not reach the original playable Continue field");
+    if (corrupt && (v[1]!=6u || v[2]!=2u || v[4] || v[15] || device->successful_reads))
+        fail("RHH corrupt native Flash was not refused without a write");
+    if (!corrupt && (!v[6] || !v[11] || v[11]>6u))
+        fail("RHH Flash original layout or party witness missing");
+    if (!writing && !corrupt && enabled) {
+        char map[32], primary[32];
+        snprintf(map,sizeof(map),"rhh.m.%04x.",v[6]);
+        snprintf(primary,sizeof(primary),"rhh.p.%04x.",v[6]);
+        unsigned found_map=0, found_primary=0;
+        for (unsigned i=0;i<resource->extra_count;++i) {
+            const struct ExtraResourceFile *item=&resource->extra[i];
+            if (item->complete_reads) {
+                found_map |= !strncmp(item->id,map,strlen(map));
+                found_primary |= !strncmp(item->id,primary,strlen(primary));
+                printf("RHH_FLASH_RESOURCE id=%s reads=%u\n",item->id,item->complete_reads);
+            }
+        }
+        if (!found_map || !found_primary || device->successful_reads<2u)
+            fail("RHH cold field did not reacquire authenticated map and tileset pages");
+    }
+    printf("RHH_FLASH_WITNESS phase=%s",phase);
+    for (unsigned j=0;j<16u;++j) printf(" %08x",v[j]);
+    putchar('\n');
+}
 #endif

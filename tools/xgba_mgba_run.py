@@ -29,6 +29,7 @@ def launch(rom, manifest_path, resource_id, *, emulator, frames=600,
            r15_dir=None, r15_savefile=None, r15_phase=None, r15_save_probe=0,
            r16_emerald_dir=None, expansion_dir=None, expansion_target=None,
            expansion_overworld=False, expansion_trainer_battle=False,
+           expansion_flash_phase=None, expansion_flash_save=None, expansion_flash_probe=0,
            r17_emerald_map_dir=None,
            r18_dir=None, r18_savefile=None, r18_phase=None, r18_save_probe=0,
            r19_connected_dir=None, r19_route_offset=0, r19_route_length=0,
@@ -181,6 +182,18 @@ def launch(rom, manifest_path, resource_id, *, emulator, frames=600,
             cmd.append("--expansion-overworld")
         if expansion_trainer_battle:
             cmd.append("--expansion-trainer-battle")
+    if expansion_flash_phase is not None or expansion_flash_save is not None or expansion_flash_probe:
+        if (expansion_dir is None or expansion_target != "emerald" or not expansion_trainer_battle
+                or expansion_flash_phase not in ("write", "continue", "corrupt")
+                or expansion_flash_save is None or not 0x02000000 <= expansion_flash_probe <= 0x0203FFC0
+                or expansion_flash_probe & 3):
+            raise ValueError("RHH Flash mode requires an Emerald trainer fixture and bounded Flash proof")
+        flash = Path(expansion_flash_save).resolve()
+        if not flash.parent.is_dir() or flash.exists() == (expansion_flash_phase == "write"):
+            raise ValueError("RHH Flash write needs a fresh path; load phases need an existing file")
+        cmd.extend(["--expansion-flash-phase", expansion_flash_phase,
+                    "--expansion-flash-save", str(flash),
+                    "--expansion-flash-probe", hex(expansion_flash_probe)])
     if r16_emerald_dir is not None:
         directory=Path(r16_emerald_dir).resolve()
         if not directory.is_dir():

@@ -27,6 +27,7 @@ import xgba_expansion_pokemon_pages as pokemon_pages
 import xgba_resource_integration_smoke as r6
 import xgba_resource_sidecar as sidecar
 import xgba_mgba_run as launcher
+import xgba_expansion_flash_acceptance as flash
 import apply_core_patch
 import test_xgba_r7_mgba_core as r7
 
@@ -60,7 +61,9 @@ def verify_elf_probe(source: Path, target: str, trainer_battle: bool = False) ->
 
 def prove(source: Path, mgba: Path, target: str, output: Path, *,
           map_smoke: bool = False, overworld_play: bool = False,
-          trainer_battle: bool = False) -> dict:
+          trainer_battle: bool = False, flash_probe: bool = False) -> dict:
+    if flash_probe and (target != "emerald" or not trainer_battle):
+        raise ValueError("RHH Flash requires the Emerald trainer battle fixture")
     if map_smoke and overworld_play:
         raise ValueError("Overworld play and isolated map smoke cannot run together")
     if trainer_battle and (map_smoke or overworld_play):
@@ -77,6 +80,16 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
     if r7.run(["git", "-C", source, "status", "--porcelain"]).stdout.strip():
         raise AssertionError("Source adapter left the upstream repository dirty")
     rom, proof_address = verify_elf_probe(source, target, trainer_battle)
+    flash_address = 0
+    if flash_probe:
+        symbols = r7.run(["arm-none-eabi-nm", "-g", rom.with_suffix(".elf")]).stdout
+        matches = re.findall(r"^([0-9a-fA-F]{8})\s+[A-Za-z]\s+gXgbaExpansionFlashProof$",
+                             symbols, re.MULTILINE)
+        if len(matches) != 1:
+            raise AssertionError("Build Emerald with --trainer-battle --flash-probe")
+        flash_address = int(matches[0], 16)
+        if not 0x02000000 <= flash_address <= 0x0203FFC0 or flash_address & 3:
+            raise AssertionError("RHH Flash proof must be an aligned 64-byte EWRAM witness")
     game_bytes = rom.read_bytes()
     game_sha = hashlib.sha256(game_bytes).hexdigest()
     if PAGE_PAYLOAD in game_bytes:
@@ -193,22 +206,33 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
     pressure_tokens = {}
     churn_tokens = {}
     cache_tokens = {}
+    flash_results = {}
     for enabled in (True, False):
-        proc = launcher.launch(
-            rom, manifest, resource_id, emulator=executable,
-            frames=3600 if trainer_battle else 1200, probe_address=proof_address,
-            expansion_dir=output, expansion_target=target,
-            expansion_overworld=overworld_play,
-            expansion_trainer_battle=trainer_battle,
-            disabled=not enabled,
-            extra_resource_ids=tuple(entry["id"] for entry in page_entries))
+        def launch_phase(phase=None, private_save=None):
+            return launcher.launch(
+                rom, manifest, resource_id, emulator=executable,
+                frames=3600 if trainer_battle else 1200, probe_address=proof_address,
+                expansion_dir=output, expansion_target=target,
+                expansion_overworld=overworld_play,
+                expansion_trainer_battle=trainer_battle,
+                expansion_flash_phase=phase,
+                expansion_flash_save=private_save,
+                expansion_flash_probe=flash_address,
+                disabled=not enabled,
+                extra_resource_ids=tuple(entry["id"] for entry in page_entries))
+
+        if flash_probe:
+            log, observed_flash = flash.prove_phases(launch_phase, build, enabled=enabled)
+            flash_results["enabled" if enabled else "disabled"] = observed_flash
+        else:
+            log = launch_phase().stdout
         label = "enabled" if enabled else "disabled"
         if trainer_battle:
             expected = (f"PASS_XGBA_RHH_NATIVE_TRAINER_BATTLE "
                         f"target={target} enabled={int(enabled)}")
-            if expected not in proc.stdout or "lease_released=1" not in proc.stdout:
+            if expected not in log or "lease_released=1" not in log:
                 raise AssertionError(f"native {target} {label} trainer battle acceptance failed")
-            pokemon_line = next((line for line in proc.stdout.splitlines()
+            pokemon_line = next((line for line in log.splitlines()
                                  if line.startswith("PASS_XGBA_RHH_NATIVE_POKEMON_BATTLE "
                                                     f"target={target} enabled={int(enabled)} ")), "")
             if "lease_released=1" not in pokemon_line or "front_species=74 back_species=1 " not in pokemon_line:
@@ -216,7 +240,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
             pokemon_tokens[label] = {key: re.search(rf"\b{key}=(\S+)", pokemon_line).group(1)
                                      for key in ("front_hash", "back_hash", "front_source_hash",
                                                  "back_source_hash", "front_palette", "back_palette")}
-            lifecycle_line = next((line for line in proc.stdout.splitlines()
+            lifecycle_line = next((line for line in log.splitlines()
                                    if line.startswith("PASS_XGBA_RHH_NATIVE_BATTLE_EXIT_REENTRY "
                                                       f"target={target} enabled={int(enabled)} ")), "")
             for token in ("battles=2", "exits=1", "outcome=1", "opponent_damaged=1",
@@ -234,7 +258,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
             if any(lifecycle_tokens[label][key] != pokemon_tokens[label][key]
                    for key in ("front_hash", "back_hash", "front_palette", "back_palette")):
                 raise AssertionError(f"native {target} {label} reentry battle sprites differ from first battle")
-            pressure_line = next((line for line in proc.stdout.splitlines()
+            pressure_line = next((line for line in log.splitlines()
                                   if line.startswith("PASS_XGBA_RHH_NATIVE_BATTLE_ALLOCATOR_PRESSURE "
                                                      f"target={target} enabled={int(enabled)} ")), "")
             for token in ("battles=2", "exits=2", "outcome=1", "allocator_exhausted=1",
@@ -249,7 +273,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                     or pressure["dma_checks"] < 100
                     or pressure["actions"] <= int(re.search(r"\bactions=(\d+)", lifecycle_line).group(1))):
                 raise AssertionError(f"native {target} {label} allocator recovery or repeat battle invalid")
-            churn_line = next((line for line in proc.stdout.splitlines()
+            churn_line = next((line for line in log.splitlines()
                                if line.startswith("PASS_XGBA_RHH_NATIVE_BATTLE_MAP_CHURN "
                                                   f"target={target} enabled={int(enabled)} ")), "")
             for token in ("round_trips=4", "transitions=8", "cross_owner=0",
@@ -265,7 +289,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
             churn.update({key: re.search(rf"\b{key}=([0-9a-f]{{8}})", churn_line).group(1)
                           for key in ("route_hash", "town_hash")})
             churn_tokens[label] = churn
-            cache_line = next((line for line in proc.stdout.splitlines()
+            cache_line = next((line for line in log.splitlines()
                                if line.startswith("PASS_XGBA_RHH_NATIVE_BATTLE_CACHE_CHURN "
                                                   f"target={target} enabled={int(enabled)} ")), "")
             for token in ("battles=3", "exits=3", "outcome=1", "pressure_passes=2",
@@ -289,17 +313,17 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
         elif overworld_play:
             expected = (f"PASS_RHH_REAL_OVERWORLD_NATIVE "
                         f"target={target} enabled={int(enabled)}")
-            if expected not in proc.stdout:
+            if expected not in log:
                 raise AssertionError(f"native {target} {label} real player-controlled route acceptance failed")
         elif map_smoke:
             expected = (f"PASS_XGBA_RHH_NATIVE_REAL_FIELD_LOADER "
                         f"target={target} enabled={int(enabled)}")
-            if expected not in proc.stdout or "map_bytes=" not in proc.stdout:
+            if expected not in log or "map_bytes=" not in log:
                 raise AssertionError(f"native {target} {label} original field loader unverified")
         else:
             expected = (f"PASS_XGBA_RHH_EXPANSION_NATIVE_GUEST_MMIO "
                         f"target={target} enabled={int(enabled)}")
-            if expected not in proc.stdout or "page_intact_after_frames=1" not in proc.stdout:
+            if expected not in log or "page_intact_after_frames=1" not in log:
                 raise AssertionError(f"native {target} {label} protected-page proof not accepted")
         captures = ([output / f"rhh-{target}-trainer-battle-{'external' if enabled else 'fallback'}.png",
                      output / f"rhh-{target}-pokemon-battle-{'external' if enabled else 'fallback'}.png",
@@ -325,7 +349,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                     raise AssertionError("native screenshot is not real GBA LCD size")
                 if len(set(image.convert("RGB").getdata())) <= 8:
                     raise AssertionError(f"RHH LCD image blank or monochrome: {filename.name}")
-        outputs[label] = proc.stdout
+        outputs[label] = log
 
     if trainer_battle and pokemon_tokens["enabled"] != pokemon_tokens["disabled"]:
         raise AssertionError("enabled and disabled Pokemon battle sprites/palettes differ")
@@ -385,6 +409,10 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                        if overworld_play else
                        "native playable map transition/render, NPCs, battle sprites or Flash save"),
     }
+    if flash_probe:
+        report["native_flash_cold_continue_verified"] = True
+        report["native_flash_cold_continue"] = flash_results
+        report["not_proven"] = "FireRed/LeafGreen Flash or physical hardware"
     (output / f"{target}-proof.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     # Keep only public-compatible artifacts: exact proof and LCD images. The
@@ -406,11 +434,12 @@ def main() -> int:
     parser.add_argument("--map-smoke", action="store_true")
     parser.add_argument("--overworld-play", action="store_true")
     parser.add_argument("--trainer-battle", action="store_true")
+    parser.add_argument("--flash-probe", action="store_true")
     args = parser.parse_args()
     report = prove(args.source, args.mgba, args.target, args.output,
                    map_smoke=args.map_smoke,
                    overworld_play=args.overworld_play,
-                   trainer_battle=args.trainer_battle)
+                   trainer_battle=args.trainer_battle, flash_probe=args.flash_probe)
     print("PASS_XGBA_RHH_NATIVE_INTEGRATION",
           report["target"], report["upstream_sha"],
           report["native_mgba_sha"])

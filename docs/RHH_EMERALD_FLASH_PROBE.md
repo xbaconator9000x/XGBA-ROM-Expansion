@@ -1,7 +1,6 @@
 # RHH Emerald: opt-in native guest Flash probe
 
-This is the game-side component for the Flash cold-continuation milestone, not
-the complete acceptance. It is opt-in, Emerald-only, and requires the existing
+The native Flash check is opt-in, Emerald-only, and requires the existing
 three-battle native fixture. It does not change ordinary builds, the trainer
 fixture without this option, the queue, or the published proof schema.
 
@@ -52,8 +51,25 @@ the guest did not request a new write. A third process loaded a separate copy
 with the sector data checksums invalidated, preserving signatures. Original
 Emerald reported corrupt and left that copy and the valid save unchanged.
 
-Remaining milestone work: add a repeatable host acceptance path to the shared
-runner for fresh processes and explicit per-resource evidence after continue,
-then reproduce both provider modes and extend to FireRed and LeafGreen. The
-manual Emerald result does not update the shared CI gate or establish any
-physical hardware result. No game or save data is published.
+## Repeatable host acceptance
+
+With the pinned mGBA source checkout and the already built Flash-enabled
+Emerald fixture:
+
+```sh
+python3 tools/xgba_expansion_native_acceptance.py --source upstream \
+  --mgba upstream-mgba --target emerald --trainer-battle --flash-probe \
+  --output flash-proof
+python3 -m unittest discover -s tests -p 'test_xgba_expansion_flash_acceptance.py'
+```
+
+The native runner opens three independent emulator processes in each provider
+mode: real game write after the three battles, cold Continue without changing
+Flash, and corrupt-save refusal on a distinct copy. It compares layout, map,
+coordinates, party fingerprint, and field flags; provider-enabled cold boot
+must reacquire both map and primary tileset pages and report their resource
+IDs. Disabled mode must not read from the host provider. The save file is
+private and is removed on both success and failure. A positive acceptance
+report is only emitted after all phases complete, not after a source-level
+unit test or the map smoke workflow. This path does not establish FireRed,
+LeafGreen or hardware acceptance.

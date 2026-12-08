@@ -1,0 +1,78 @@
+"""Host orchestration tests. Synthetic witnesses here do not replace native acceptance."""
+from pathlib import Path
+from types import SimpleNamespace
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1] / "tools"))
+import xgba_expansion_flash_acceptance as flash
+
+
+def fake_image():
+    binary = bytearray(b"\xff" * flash.SAVE_BYTES)
+    for i in range(14):
+        base = i * flash.SECTOR_BYTES
+        binary[base + 0xFF8:base + 0xFFC] = flash.SECTOR_SIGNATURE
+    return bytes(binary)
+
+
+def fake_log(phase, *, x=11, external=True):
+    start = {"write": (5,0,1,1,0), "continue": (3,1,0,0,0),
+             "corrupt": (6,2,0,0,0)}[phase]
+    values = (0x58464C31,*start,10,0,9,x,1,1,42,3,
+              int(phase=="write"),int(phase=="continue"))
+    log = "RHH_FLASH_WITNESS phase=" + phase + " " + " ".join(f"{v:08x}" for v in values)
+    if phase=="continue" and external:
+        log += "\nRHH_FLASH_RESOURCE id=rhh.m.000a.00 reads=1"
+        log += "\nRHH_FLASH_RESOURCE id=rhh.p.000a.00 reads=1"
+    return SimpleNamespace(stdout=log)
+
+
+class HostFlashAcceptance(unittest.TestCase):
+    def test_only_sector_checksums_are_corrupted(self):
+        valid=fake_image()
+        invalid=flash.invalid_checksums(valid)
+        self.assertEqual([i for i,b in enumerate(valid) if b!=invalid[i]],
+                         [i*4096+0xFF6 for i in range(14)])
+        with self.assertRaises(AssertionError):
+            flash.invalid_checksums(bytes(flash.SAVE_BYTES))
+
+    def test_three_phases_keep_saves_private_and_require_restored_identity(self):
+        for enabled in (True,False):
+            with self.subTest(enabled=enabled), tempfile.TemporaryDirectory() as tmp:
+                calls=[]
+                def execute(phase,path):
+                    calls.append((phase,path))
+                    if phase=="write":
+                        self.assertFalse(path.exists())
+                        path.write_bytes(fake_image())
+                    elif phase=="continue":
+                        self.assertEqual(path.read_bytes(),fake_image())
+                    else:
+                        self.assertEqual(path.read_bytes(),flash.invalid_checksums(fake_image()))
+                    return fake_log(phase,external=enabled)
+                _, report=flash.prove_phases(execute,Path(tmp),enabled=enabled)
+                self.assertEqual([p for p,_ in calls],["write","continue","corrupt"])
+                self.assertEqual(calls[0][1],calls[1][1])
+                self.assertNotEqual(calls[0][1],calls[2][1])
+                self.assertEqual(report["cold_position"],[11,1])
+                self.assertEqual(report["corrupt_refused_unchanged"],True)
+                self.assertEqual(list(Path(tmp).iterdir()),[])
+
+    def test_bad_cold_coordinate_provider_or_file_mutation_fail(self):
+        for failure in ("coordinate","provider","mutated"):
+            with (self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp,
+                  self.assertRaises(AssertionError)):
+                def execute(phase,path):
+                    if phase=="write":path.write_bytes(fake_image())
+                    if failure=="mutated" and phase=="continue":path.write_bytes(bytes(flash.SAVE_BYTES))
+                    return fake_log(phase,x=12 if phase=="continue" and failure=="coordinate" else 11,
+                                    external=failure!="provider")
+                flash.prove_phases(execute,Path(tmp),enabled=True)
+
+    def test_duplicates_and_unfinished_write_rejected(self):
+        valid=fake_log("write").stdout
+        for msg in (valid+"\n"+valid,valid.replace("00000005","00000004",1)):
+            with self.assertRaises(AssertionError):
+                flash.witness(msg,"write")
