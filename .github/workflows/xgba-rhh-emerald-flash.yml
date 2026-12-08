@@ -23,11 +23,23 @@ jobs:
         with:
           persist-credentials: false
       - name: Install native build dependencies
+        timeout-minutes: 6
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            binutils-arm-none-eabi gcc-arm-none-eabi libnewlib-arm-none-eabi \
-            build-essential cmake ninja-build pkg-config libpng-dev python3-pil
+          export DEBIAN_FRONTEND=noninteractive
+          apt_options=(-o Acquire::Retries=1 -o Acquire::http::Timeout=15
+                       -o Acquire::https::Timeout=15 -o DPkg::Lock::Timeout=15)
+          for attempt in 1 2; do
+            if sudo timeout -k 5s 60s apt-get "${apt_options[@]}" update -qq \
+              && sudo timeout -k 5s 90s apt-get "${apt_options[@]}" install -y --no-install-recommends \
+                binutils-arm-none-eabi gcc-arm-none-eabi libnewlib-arm-none-eabi \
+                build-essential cmake ninja-build pkg-config libpng-dev python3-pil; then
+              exit 0
+            fi
+            echo "::warning::Native dependencies attempt $attempt failed or timed out"
+            if [[ "$attempt" == 1 ]]; then sleep 5; fi
+          done
+          echo '::error::Native dependency setup failed after two bounded attempts'
+          exit 1
       - name: Run focused Flash regression tests
         run: python3 -m unittest discover -s tests -p 'test_xgba_expansion_flash*.py' -v
       - name: Clone and verify the exact RHH and mGBA pins
