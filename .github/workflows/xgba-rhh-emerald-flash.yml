@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/xgba-rhh-emerald-flash.yml'
       - 'integration/expansion/xgba_expansion_flash_probe.inc'
+      - 'integration/mgba/xgba_expansion_native.h'
       - 'tools/xgba_expansion_flash_acceptance.py'
       - 'tests/test_xgba_expansion_flash*.py'
 

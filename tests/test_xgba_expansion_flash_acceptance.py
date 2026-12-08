@@ -76,3 +76,59 @@ class HostFlashAcceptance(unittest.TestCase):
         for msg in (valid+"\n"+valid,valid.replace("00000005","00000004",1)):
             with self.assertRaises(AssertionError):
                 flash.witness(msg,"write")
+
+    def test_compiled_corrupt_native_gate_counts_only_the_boot_probe(self):
+        import subprocess
+        root = Path(__file__).resolve().parents[1]
+        guest = (root / "integration/mgba/xgba_expansion_native.h").read_text()
+        name = "static int xgba_expansion_corrupt_flash_refused("
+        start = guest.index(name)
+        end = guest.index("\n}\n", start) + 3
+        test = """
+#include <assert.h>
+#include <stdint.h>
+struct XgbaGbaDevice { unsigned successful_reads, failed_reads; };
+struct ExtraResourceFile { unsigned complete_reads; };
+struct ResourceFile {
+    unsigned lookups, reads, extra_count;
+    struct ExtraResourceFile *extra;
+};
+""" + guest[start:end] + """
+int main(void) {
+    uint32_t v[16] = { [1] = 6, [2] = 2 };
+    struct XgbaGbaDevice device = {0};
+    struct ExtraResourceFile pages[1] = {{0}};
+    struct ResourceFile resource = { .extra_count = 1, .extra = pages };
+    assert(xgba_expansion_corrupt_flash_refused(v, &device, &resource, 0));
+    assert(!xgba_expansion_corrupt_flash_refused(v, &device, &resource, 1));
+    device.successful_reads = resource.lookups = resource.reads = 1;
+    assert(xgba_expansion_corrupt_flash_refused(v, &device, &resource, 1));
+    assert(!xgba_expansion_corrupt_flash_refused(v, &device, &resource, 0));
+    pages[0].complete_reads = 1;
+    assert(!xgba_expansion_corrupt_flash_refused(v, &device, &resource, 1));
+    pages[0].complete_reads = 0;
+    device.successful_reads++;
+    assert(!xgba_expansion_corrupt_flash_refused(v, &device, &resource, 1));
+    device.successful_reads--;
+    device.failed_reads = 1;
+    assert(!xgba_expansion_corrupt_flash_refused(v, &device, &resource, 1));
+    device.failed_reads = 0;
+    v[2] = 0;
+    assert(!xgba_expansion_corrupt_flash_refused(v, &device, &resource, 1));
+    v[2] = 2;
+    unsigned forbidden_fields[] = {3, 4, 14, 15};
+    for (unsigned i = 0; i < sizeof(forbidden_fields) / sizeof(*forbidden_fields); ++i) {
+        v[forbidden_fields[i]] = 1;
+        assert(!xgba_expansion_corrupt_flash_refused(v, &device, &resource, 1));
+        v[forbidden_fields[i]] = 0;
+    }
+    assert(xgba_expansion_corrupt_flash_refused(v, &device, &resource, 1));
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "corrupt.c"
+            executable = Path(tmp) / "corrupt"
+            source.write_text(test)
+            subprocess.run(["cc", "-std=c99", "-Wall", "-Wextra", "-Werror",
+                            str(source), "-o", str(executable)], check=True)
+            subprocess.run([str(executable)], check=True)

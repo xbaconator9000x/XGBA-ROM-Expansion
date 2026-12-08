@@ -1268,6 +1268,22 @@ static void xgba_expansion_native_trainer_battle(struct mCore *core,
                                            resource,enabled);
 }
 
+/* Even a refused corrupt save runs the authenticated synthetic boot-page
+ * probe before original Flash validation. No real game pages may be read. */
+static int xgba_expansion_corrupt_flash_refused(const uint32_t v[16],
+        const struct XgbaGbaDevice *device, const struct ResourceFile *resource, int enabled)
+{
+    const unsigned boot_reads = enabled ? 1u : 0u;
+    if (v[1] != 6u || v[2] != 2u || v[3] || v[4] || v[14] || v[15] ||
+        device->failed_reads || device->successful_reads != boot_reads ||
+        resource->lookups != boot_reads || resource->reads != boot_reads)
+        return 0;
+    for (unsigned i = 0; i < resource->extra_count; ++i)
+        if (resource->extra[i].complete_reads)
+            return 0;
+    return 1;
+}
+
 /* A single process executes exactly one phase. The Python harness compares
  * witnesses and the real 128 KiB file across independent processes. */
 static void xgba_expansion_native_flash(struct mCore *core,
@@ -1299,8 +1315,12 @@ static void xgba_expansion_native_flash(struct mCore *core,
     if (!writing && !corrupt &&
         (v[1]!=3u || v[2]!=1u || v[3] || v[4] || v[14] || v[15]!=1u))
         fail("RHH cold process did not reach the original playable Continue field");
-    if (corrupt && (v[1]!=6u || v[2]!=2u || v[4] || v[15] || device->successful_reads))
+    if (corrupt && !xgba_expansion_corrupt_flash_refused(v,device,resource,enabled)) {
+        fprintf(stderr,"RHH corrupt phase: state=%u load_result=%u write_result=%u writes=%u "
+                "battle=%u continued=%u reads=%u lookups=%u\n",v[1],v[2],v[3],v[4],
+                v[14],v[15],device->successful_reads,resource->lookups);
         fail("RHH corrupt native Flash was not refused without a write");
+    }
     if (!corrupt && (!v[6] || !v[11] || v[11]>6u))
         fail("RHH Flash original layout or party witness missing");
     if (!writing && !corrupt && enabled) {
