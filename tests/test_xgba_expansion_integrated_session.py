@@ -12,7 +12,8 @@ import xgba_expansion_native_acceptance as acc
 
 def good():
     flash = {"cold_layout": 3, "cold_map": [0, 9], "cold_field_flags": "0000abcd",
-             "cold_party_fingerprint": "00112233",
+             "cold_party_fingerprint": "00112233", "write_layout": 3, "write_map": [0, 9],
+             "write_field_flags": "0000abcd", "write_party_fingerprint": "00112233",
              "cold_provider_reads": {"rhh.m.0003.00": 2, "rhh.p.0003.00": 1}}
     off = dict(flash, cold_provider_reads={})
     entries = [{"id": "rhh.m.0003.00", "length": 4, "sha256": "a" * 64},
@@ -44,6 +45,15 @@ class IntegratedSessionTests(unittest.TestCase):
         self.reject(lambda a: a["page_entries"].append(dict(a["page_entries"][0])),
                     "duplicate")
         self.reject(lambda a: a.update(rebuilt_digest="0" * 64), "deterministic")
+
+    def test_allows_independent_modes_with_different_saved_progress(self):
+        args = good()
+        args["flash_results"]["disabled"].update(cold_field_flags="1", write_field_flags="1")
+        self.assertEqual(acc.verify_integrated_session(**args)["layout"], 3)
+
+    def test_rejects_saved_state_lost_across_cold_continue(self):
+        self.reject(lambda a: a["flash_results"]["enabled"].update(cold_field_flags="1"), "saved state")
+        self.reject(lambda a: a["flash_results"]["disabled"].update(cold_party_fingerprint="1"), "saved state")
 
     def test_rejects_map_id_drift_unrestored_source_and_publication(self):
         self.reject(lambda a: a["flash_results"]["disabled"].update(cold_layout=4), "map IDs")

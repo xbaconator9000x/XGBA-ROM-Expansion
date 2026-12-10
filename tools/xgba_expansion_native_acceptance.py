@@ -98,11 +98,16 @@ def verify_integrated_session(*, flash_results: dict, cache_tokens: dict,
         raise AssertionError("Integrated session published ROM, save or asset data: "
                              + ", ".join(sorted(published)))
     on, off = flash_results["enabled"], flash_results["disabled"]
-    if (not on["cold_layout"] or on["cold_layout"] != off["cold_layout"]
-            or on["cold_map"] != off["cold_map"]
-            or on["cold_field_flags"] != off["cold_field_flags"]
-            or on["cold_party_fingerprint"] != off["cold_party_fingerprint"]):
-        raise AssertionError("Original map IDs or saved state were not retained across modes")
+    for run in (on, off):
+        if (not run["cold_layout"] or run["cold_layout"] != run["write_layout"]
+                or run["cold_map"] != run["write_map"]
+                or run["cold_party_fingerprint"] != run["write_party_fingerprint"]
+                or run["cold_field_flags"] != run["write_field_flags"]):
+            raise AssertionError("Original map IDs or saved state were not retained across cold Continue")
+    # Independent battle runs may legitimately save different flags or party
+    # progress; each mode is pinned to its own save, but map IDs must match.
+    if on["cold_layout"] != off["cold_layout"] or on["cold_map"] != off["cold_map"]:
+        raise AssertionError("Original map IDs differ between provider and fallback modes")
     prefix = f"rhh.m.{on['cold_layout']:04x}."
     if not any(name.startswith(prefix) for name in on["cold_provider_reads"]):
         raise AssertionError("Cold continue did not read the retained original map from the provider")
