@@ -59,6 +59,60 @@ def verify_elf_probe(source: Path, target: str, trainer_battle: bool = False) ->
     return rom, address
 
 
+def provider_digest(entries) -> str:
+    """Order-independent digest of provider (id, length, sha256) identity."""
+    rows = sorted((e["id"], int(e["length"]), e["sha256"]) for e in entries)
+    if len({r[0] for r in rows}) != len(rows):
+        raise AssertionError("Provider manifest has duplicate resource ids")
+    return hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+
+
+def rebuild_provider_entries(source: Path, target: str, scratch: Path,
+                             layouts: list, png: str) -> list:
+    entries = []
+    for layout in layouts:
+        plan = map_pages.build(source, target, layout, scratch / "maps", primary_png=png)
+        entries += [{"id": n, "length": e.length, "sha256": e.sha256}
+                    for n, e in sidecar.load_manifest(plan["private_manifest"]).resources.items()]
+    for build, sub in ((trainer_pages.build, "trainers"), (pokemon_pages.build, "pokemon")):
+        seen = {x["id"] for x in entries}
+        entries += [{"id": n, "length": e.length, "sha256": e.sha256}
+                    for n, e in sidecar.load_manifest(build(source, target, scratch / sub)).resources.items()
+                    if n not in seen]
+    return entries
+
+
+def verify_integrated_session(*, flash_results: dict, cache_tokens: dict,
+                              churn_tokens: dict, page_entries: list,
+                              rebuilt_digest: str, source_clean_after: bool,
+                              published: list) -> dict:
+    """Fail closed unless every accumulated native stage agrees across modes."""
+    modes = {"enabled", "disabled"}
+    if set(flash_results) != modes or set(cache_tokens) != modes or set(churn_tokens) != modes:
+        raise AssertionError("Integrated session lacks enabled and disabled runs")
+    if provider_digest(page_entries) != rebuilt_digest:
+        raise AssertionError("Provider manifests are not deterministic across rebuilds")
+    if not source_clean_after:
+        raise AssertionError("Original source was not restored after the integrated session")
+    if published:
+        raise AssertionError("Integrated session published ROM, save or asset data: "
+                             + ", ".join(sorted(published)))
+    on, off = flash_results["enabled"], flash_results["disabled"]
+    if (not on["cold_layout"] or on["cold_layout"] != off["cold_layout"]
+            or on["cold_map"] != off["cold_map"]
+            or on["cold_field_flags"] != off["cold_field_flags"]
+            or on["cold_party_fingerprint"] != off["cold_party_fingerprint"]):
+        raise AssertionError("Original map IDs or saved state were not retained across modes")
+    prefix = f"rhh.m.{on['cold_layout']:04x}."
+    if not any(name.startswith(prefix) for name in on["cold_provider_reads"]):
+        raise AssertionError("Cold continue did not read the retained original map from the provider")
+    if (cache_tokens["enabled"]["town_hash"] != cache_tokens["disabled"]["town_hash"]
+            or churn_tokens["enabled"]["route_hash"] != churn_tokens["disabled"]["route_hash"]):
+        raise AssertionError("Original map grids differ between provider and fallback")
+    return {"layout": on["cold_layout"], "map": on["cold_map"],
+            "provider_digest": rebuilt_digest}
+
+
 def prove(source: Path, mgba: Path, target: str, output: Path, *,
           map_smoke: bool = False, overworld_play: bool = False,
           trainer_battle: bool = False, flash_probe: bool = False) -> dict:
@@ -441,6 +495,18 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
             raise AssertionError("Native Flash cold restart evidence incomplete")
         report["native_flash_cold_continue_verified"] = True
         report["native_flash_cold_restart_verified"] = True
+        rebuilt = rebuild_provider_entries(
+            source, target, output / "private-verify",
+            [first, "LAYOUT_ROUTE101" if target == "emerald" else "LAYOUT_ROUTE1"], png)
+        shutil.rmtree(output / "private-verify")
+        clean = not r7.run(["git", "-C", source, "status", "--porcelain"]).stdout.strip()
+        published = [f.name for f in output.iterdir() if f.is_file()
+                     and f.suffix in (".gba", ".sav", ".elf", ".ss0")]
+        report["native_integrated_session"] = verify_integrated_session(
+            flash_results=flash_results, cache_tokens=cache_tokens, churn_tokens=churn_tokens,
+            page_entries=page_entries, rebuilt_digest=provider_digest(rebuilt),
+            source_clean_after=clean, published=published)
+        report["native_integrated_session_verified"] = True
         report["native_flash_cold_continue"] = flash_results
         report["not_proven"] = "FireRed/LeafGreen physical hardware, other ROM hacks and pret/CFRU ABI"
     (output / f"{target}-proof.json").write_text(
@@ -449,6 +515,8 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
     # generated private-style sidecar and manifest remain transient.
     external.unlink()
     manifest.unlink()
+    if any(f.suffix in (".gba", ".sav", ".bin", ".elf", ".ss0") for f in output.iterdir()):
+        raise AssertionError("Acceptance output contains ROM, save or binary data")
     if map_smoke or overworld_play or trainer_battle:
         shutil.rmtree(output / "private-source")
     shutil.rmtree(build)
