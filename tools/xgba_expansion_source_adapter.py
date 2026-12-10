@@ -672,8 +672,11 @@ def patched_source(source: Path, target: str, *, map_smoke: bool = False,
         raise ExpansionDrift("native map smoke and playable overworld are mutually exclusive")
     if trainer_battle and (map_smoke or overworld_play):
         raise ExpansionDrift("native trainer battle is exclusive of map smoke and overworld play")
-    if flash_probe and (target != "emerald" or not trainer_battle):
-        raise ExpansionDrift("Flash probe requires Emerald and the trainer battle fixture")
+    if flash_probe and not trainer_battle:
+        raise ExpansionDrift("Flash probe requires the trainer battle fixture")
+    # Every native trainer battle fixture carries the original-save witness so
+    # accumulated acceptance can cold-restart from the same build on any target.
+    flash_probe = flash_probe or trainer_battle
     field_flow = overworld_play or trainer_battle
     report = validate_source(source, target)
     path = source / "src/main.c"
@@ -743,14 +746,14 @@ def main() -> int:
     p.add_argument("--trainer-battle", action="store_true",
                    help="opt-in original-engine trainer battle entered from the real overworld")
     p.add_argument("--flash-probe", action="store_true",
-                   help="opt-in Emerald-only guest Flash witness (requires --trainer-battle)")
+                   help="guest Flash witness; implied by --trainer-battle (requires it)")
     p.add_argument("--build", action="store_true",
                    help="build the temporary patched upstream source")
     p.add_argument("--require-tag", default=None,
                    help="fail closed unless HEAD carries this exact tag")
     args = p.parse_args()
-    if args.flash_probe and (args.target != "emerald" or not args.trainer_battle):
-        p.error("--flash-probe requires --target emerald and --trainer-battle")
+    if args.flash_probe and not args.trainer_battle:
+        p.error("--flash-probe requires --trainer-battle")
     source = args.source.resolve()
     report = validate_source(source, args.target)
     # Compiled adapters depend on exact RHH source anchors and structures.

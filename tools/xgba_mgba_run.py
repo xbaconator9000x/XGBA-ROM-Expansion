@@ -183,11 +183,12 @@ def launch(rom, manifest_path, resource_id, *, emulator, frames=600,
         if expansion_trainer_battle:
             cmd.append("--expansion-trainer-battle")
     if expansion_flash_phase is not None or expansion_flash_save is not None or expansion_flash_probe:
-        if (expansion_dir is None or expansion_target != "emerald" or not expansion_trainer_battle
+        if (expansion_dir is None or expansion_target not in ("emerald", "firered", "leafgreen")
+                or not expansion_trainer_battle
                 or expansion_flash_phase not in ("write", "continue", "corrupt")
                 or expansion_flash_save is None or not 0x02000000 <= expansion_flash_probe <= 0x0203FFC0
                 or expansion_flash_probe & 3):
-            raise ValueError("RHH Flash mode requires an Emerald trainer fixture and bounded Flash proof")
+            raise ValueError("RHH Flash mode requires an original-target trainer fixture and bounded Flash proof")
         flash = Path(expansion_flash_save).resolve()
         if not flash.parent.is_dir() or flash.exists() == (expansion_flash_phase == "write"):
             raise ValueError("RHH Flash write needs a fresh path; load phases need an existing file")

@@ -809,13 +809,14 @@ int main(int argc, char **argv)
     }
     if (expansion_flash_phase || expansion_flash_save || expansion_flash_probe) {
         if (!expansion_dir || !expansion_trainer_battle || expansion_overworld ||
-            !expansion_target || strcmp(expansion_target,"emerald") ||
+            !expansion_target || (strcmp(expansion_target,"emerald") &&
+             strcmp(expansion_target,"firered") && strcmp(expansion_target,"leafgreen")) ||
             !expansion_flash_phase || !expansion_flash_save ||
             expansion_flash_probe < 0x02000000u || expansion_flash_probe > 0x0203ffc0u ||
             (expansion_flash_probe & 3u) ||
             (strcmp(expansion_flash_phase,"write") && strcmp(expansion_flash_phase,"continue") &&
              strcmp(expansion_flash_phase,"corrupt")))
-            fail("RHH Flash mode requires an Emerald trainer fixture and bounded Flash proof");
+            fail("RHH Flash mode requires an original-target trainer fixture and bounded Flash proof");
         if (!mCoreLoadSaveFile(core,expansion_flash_save,false))
             fail("RHH could not attach the on-disk native Flash file");
     }
@@ -894,7 +895,7 @@ int main(int argc, char **argv)
     } else if (expansion_dir) {
         if (expansion_flash_phase)
             xgba_expansion_native_flash(core,(uint32_t)probe,(uint32_t)expansion_flash_probe,
-                                       expansion_flash_phase,expansion_dir,&device,&resource,enabled);
+                                       expansion_flash_phase,expansion_target,expansion_dir,&device,&resource,enabled);
         else if (expansion_trainer_battle)
             xgba_expansion_native_trainer_battle(core,(uint32_t)probe,expansion_target,
                                                  expansion_dir,&device,&resource,enabled);

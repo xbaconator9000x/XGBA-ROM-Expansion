@@ -1323,16 +1323,20 @@ static int xgba_expansion_corrupt_flash_refused(const uint32_t v[16],
 /* A single process executes exactly one phase. The Python harness compares
  * witnesses and the real 128 KiB file across independent processes. */
 static void xgba_expansion_native_flash(struct mCore *core,
-        uint32_t battle, uint32_t flash, const char *phase, const char *directory,
-        const struct XgbaGbaDevice *device, const struct ResourceFile *resource, int enabled)
+        uint32_t battle, uint32_t flash, const char *phase, const char *target,
+        const char *directory, const struct XgbaGbaDevice *device,
+        const struct ResourceFile *resource, int enabled)
 {
     const int writing = !strcmp(phase,"write"), corrupt = !strcmp(phase,"corrupt");
     uint32_t v[16];
+    if (!target || (strcmp(target,"emerald") && strcmp(target,"firered") &&
+                    strcmp(target,"leafgreen")))
+        fail("RHH Flash phase needs a known original target");
     if (writing) {
         if (core->busRead32(core,flash) != 0x58464c31u ||
             core->busRead32(core,flash+4u) != 2u || core->busRead32(core,flash+8u))
             fail("RHH Flash write requires a native empty-file boot");
-        xgba_expansion_native_trainer_battle(core,battle,"emerald",directory,device,resource,enabled);
+        xgba_expansion_native_trainer_battle(core,battle,target,directory,device,resource,enabled);
         core->setKeys(core,1u<<2); /* physical GBA SELECT */
         for (unsigned i=0;i<3u;++i) core->runFrame(core);
         core->setKeys(core,0u);
@@ -1342,6 +1346,22 @@ static void xgba_expansion_native_flash(struct mCore *core,
         for (unsigned j=0;j<16u;++j) v[j]=core->busRead32(core,flash+4u*j);
         if ((writing && v[1]==5u) || (corrupt && v[1]==6u) ||
             (!writing && !corrupt && v[15]==1u)) break;
+    }
+    if (!writing && !corrupt) {
+        /* Let the cold-restarted original field draw and reacquire pages, then
+         * capture its real LCD and require the witness to stay latched. */
+        for (unsigned i=0;i<60u;++i) core->runFrame(core);
+        for (unsigned j=0;j<16u;++j) v[j]=core->busRead32(core,flash+4u*j);
+        char path[1024];
+        if (snprintf(path,sizeof(path),"%s/rhh-%s-flash-cold-continue-%s.png",directory,
+                     target,enabled?"external":"fallback")>=(int)sizeof(path))
+            fail("RHH cold Continue screenshot path exceeds limit");
+        const void *pixels=NULL;
+        size_t stride=0u;
+        core->getPixels(core,&pixels,&stride);
+        if (!pixels || stride<240u)
+            fail("RHH cold Continue LCD framebuffer unattached");
+        save_native_frame(core,path);
     }
     if (v[0]!=0x58464c31u || device->failed_reads ||
         (!enabled && (device->successful_reads || resource->reads || resource->lookups)))

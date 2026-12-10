@@ -77,6 +77,27 @@ class HostFlashAcceptance(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 flash.witness(msg,"write")
 
+    def test_flag_hash_must_match_and_only_hashes_are_reported(self):
+        for phase in ("write","continue"):
+            with self.assertRaises(AssertionError):
+                flash.witness(fake_log(phase).stdout.replace("0000002a 00000003","0000002a 00000000"),phase)
+        with tempfile.TemporaryDirectory() as tmp:
+            def execute(phase,path):
+                if phase=="write":path.write_bytes(fake_image())
+                log=fake_log(phase).stdout
+                if phase=="continue":
+                    log=log.replace("0000002a 00000003","0000002a 00000004")
+                return SimpleNamespace(stdout=log)
+            with self.assertRaisesRegex(AssertionError,"changed"):
+                flash.prove_phases(execute,Path(tmp),enabled=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            def execute(phase,path):
+                if phase=="write":path.write_bytes(fake_image())
+                return fake_log(phase,external=False)
+            _,report=flash.prove_phases(execute,Path(tmp),enabled=False)
+            self.assertRegex(report["flash_sha256"],r"^[0-9a-f]{64}$")
+            self.assertEqual(report["cold_field_flags"],"00000003")
+
     def test_compiled_corrupt_native_gate_counts_only_the_boot_probe(self):
         import subprocess
         root = Path(__file__).resolve().parents[1]

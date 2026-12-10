@@ -62,8 +62,11 @@ def verify_elf_probe(source: Path, target: str, trainer_battle: bool = False) ->
 def prove(source: Path, mgba: Path, target: str, output: Path, *,
           map_smoke: bool = False, overworld_play: bool = False,
           trainer_battle: bool = False, flash_probe: bool = False) -> dict:
-    if flash_probe and (target != "emerald" or not trainer_battle):
-        raise ValueError("RHH Flash requires the Emerald trainer battle fixture")
+    if flash_probe and not trainer_battle:
+        raise ValueError("RHH Flash requires the trainer battle fixture")
+    # The trainer battle fixture always carries the original-save witness, so
+    # every accumulated native run ends with a private Flash cold restart.
+    flash_probe = flash_probe or trainer_battle
     if map_smoke and overworld_play:
         raise ValueError("Overworld play and isolated map smoke cannot run together")
     if trainer_battle and (map_smoke or overworld_play):
@@ -86,7 +89,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
         matches = re.findall(r"^([0-9a-fA-F]{8})\s+[A-Za-z]\s+gXgbaExpansionFlashProof$",
                              symbols, re.MULTILINE)
         if len(matches) != 1:
-            raise AssertionError("Build Emerald with --trainer-battle --flash-probe")
+            raise AssertionError("Build with --trainer-battle (which includes the Flash witness)")
         flash_address = int(matches[0], 16)
         if not 0x02000000 <= flash_address <= 0x0203FFC0 or flash_address & 3:
             raise AssertionError("RHH Flash proof must be an aligned 64-byte EWRAM witness")
@@ -347,7 +350,8 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                      output / f"rhh-{target}-battle-map-churn-town-{'external' if enabled else 'fallback'}.png",
                      output / f"rhh-{target}-battle-post-churn-trainer-{'external' if enabled else 'fallback'}.png",
                      output / f"rhh-{target}-battle-post-churn-pokemon-{'external' if enabled else 'fallback'}.png",
-                     output / f"rhh-{target}-battle-post-churn-exit-{'external' if enabled else 'fallback'}.png"]
+                     output / f"rhh-{target}-battle-post-churn-exit-{'external' if enabled else 'fallback'}.png",
+                     output / f"rhh-{target}-flash-cold-continue-{'external' if enabled else 'fallback'}.png"]
                     if trainer_battle else
                     [output / f"rhh-{target}-{'external' if enabled else 'fallback'}-{stage}.png"
                      for stage in ("00-initial-real-town","01-dpad-movement","02-after-north")]
@@ -362,7 +366,9 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                 if len(set(image.convert("RGB").getdata())) <= 8:
                     raise AssertionError(f"RHH LCD image blank or monochrome: {filename.name}")
         outputs[label] = log
-
+        if flash_probe:
+            flash_results[label]["cold_screenshot_sha256"] = hashlib.sha256(
+                captures[-1].read_bytes()).hexdigest()
     if trainer_battle and pokemon_tokens["enabled"] != pokemon_tokens["disabled"]:
         raise AssertionError("enabled and disabled Pokemon battle sprites/palettes differ")
     if trainer_battle and lifecycle_tokens["enabled"] != lifecycle_tokens["disabled"]:
@@ -424,9 +430,19 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                        "native playable map transition/render, NPCs, battle sprites or Flash save"),
     }
     if flash_probe:
+        flash_ok = (set(flash_results) == {"enabled", "disabled"}
+                    and all(r["phase_processes"] == 3 and r["write_requests"] == 1
+                            and r["valid_unchanged"] and r["corrupt_refused_unchanged"]
+                            and r["cold_screenshot_sha256"] and r["cold_field_flags"]
+                            for r in flash_results.values())
+                    and bool(flash_results["enabled"]["cold_provider_reads"])
+                    and not flash_results["disabled"]["cold_provider_reads"])
+        if not flash_ok:
+            raise AssertionError("Native Flash cold restart evidence incomplete")
         report["native_flash_cold_continue_verified"] = True
+        report["native_flash_cold_restart_verified"] = True
         report["native_flash_cold_continue"] = flash_results
-        report["not_proven"] = "FireRed/LeafGreen Flash or physical hardware"
+        report["not_proven"] = "FireRed/LeafGreen physical hardware, other ROM hacks and pret/CFRU ABI"
     (output / f"{target}-proof.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     # Keep only public-compatible artifacts: exact proof and LCD images. The

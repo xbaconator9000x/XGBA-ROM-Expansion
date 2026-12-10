@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import hashlib
 import re
 import tempfile
 
@@ -38,8 +39,8 @@ def witness(log: str, phase: str) -> tuple[int, ...]:
     }
     if fields[0] != 0x58464C31 or (*fields[1:5], *fields[14:16]) != expected[phase]:
         raise AssertionError(f"Original Flash {phase} status or write count mismatch")
-    if phase != "corrupt" and (not fields[6] or not 1 <= fields[11] <= 6):
-        raise AssertionError("Native Flash layout or party witness is missing")
+    if phase != "corrupt" and (not fields[6] or not fields[13] or not 1 <= fields[11] <= 6):
+        raise AssertionError("Native Flash layout, flag hash or party witness is missing")
     return fields
 
 
@@ -73,6 +74,7 @@ def prove_phases(execute, private_parent: Path, *, enabled: bool) -> tuple[str, 
             raise AssertionError("Rejected corrupt Flash was rewritten")
         return write_log, {
             "flash_bytes": SAVE_BYTES,
+            "flash_sha256": hashlib.sha256(valid).hexdigest(),
             "phase_processes": 3,
             "write_requests": write[4],
             "cold_layout": loaded[6],
@@ -81,7 +83,7 @@ def prove_phases(execute, private_parent: Path, *, enabled: bool) -> tuple[str, 
                               for x in loaded[9:11]],
             "cold_party_count": loaded[11],
             "cold_party_fingerprint": f"{loaded[12]:08x}",
-            "cold_field_flags": loaded[13],
+            "cold_field_flags": f"{loaded[13]:08x}",
             "cold_provider_reads": resources,
             "corrupt_refused_unchanged": True,
             "valid_unchanged": True,

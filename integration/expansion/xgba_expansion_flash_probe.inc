@@ -1,16 +1,14 @@
 /*
- * Opt-in Emerald native Flash witness. Use the original game-owned save and
- * continue callbacks; a later host acceptance phase must create two separate
- * mGBA processes and independently compare these observations.
+ * Opt-in native Flash witness for every RHH target. It uses the original
+ * game-owned save, load and continue callbacks; the host acceptance phase
+ * creates separate mGBA processes and independently compares observations.
  */
+#include "battle_pyramid.h"
 #include "event_data.h"
 #include "new_game.h"
+#include "overworld.h"
 #include "save.h"
-#include "constants/flags.h"
-
-#if !defined(EMERALD)
-#error "XGBA Flash probe is currently limited to the pinned Emerald build"
-#endif
+#include "constants/game_stat.h"
 
 #define XGBA_EXPANSION_FLASH_MAGIC 0x58464C31u /* XFL1 */
 
@@ -43,6 +41,20 @@ struct XgbaExpansionFlashProof {
 };
 EWRAM_DATA volatile struct XgbaExpansionFlashProof gXgbaExpansionFlashProof = {0};
 
+/* Hash of every saved flag and variable, not a hand-picked subset. */
+static u32 XgbaExpansionFlashDataHash(void)
+{
+    const u8 *flags = gSaveBlock1Ptr->flags;
+    const u8 *vars = (const u8 *)gSaveBlock1Ptr->vars;
+    u32 hash = 2166136261u;
+    u32 i;
+    for (i = 0; i < sizeof(gSaveBlock1Ptr->flags); ++i)
+        hash = (hash ^ flags[i]) * 16777619u;
+    for (i = 0; i < sizeof(gSaveBlock1Ptr->vars); ++i)
+        hash = (hash ^ vars[i]) * 16777619u;
+    return hash ? hash : 1u;
+}
+
 static void XgbaExpansionFlashSnapshot(void)
 {
     const u8 count = gPartiesCount[B_TRAINER_PLAYER];
@@ -66,10 +78,9 @@ static void XgbaExpansionFlashSnapshot(void)
         hash = (hash ^ GetMonData(&lead, MON_DATA_LEVEL)) * 16777619u;
     }
     gXgbaExpansionFlashProof.party_identity = hash;
-    /* Both real flag values are observed; the new-game script initializes
-     * the contest Poké Ball hidden, giving the witness a nonzero bit. */
-    gXgbaExpansionFlashProof.field_flags = (FlagGet(FLAG_SYS_POKEMON_GET) ? 1u : 0u)
-                                      | (FlagGet(FLAG_HIDE_CONTEST_POKE_BALL) ? 2u : 0u);
+    /* A cold process records the loaded flags before continue-time map scripts run. */
+    if (gXgbaExpansionFlashProof.state != XGBA_FLASH_CONTINUED)
+        gXgbaExpansionFlashProof.field_flags = XgbaExpansionFlashDataHash();
 }
 
 static void XgbaExpansionFlashBoot(void)
@@ -83,12 +94,17 @@ static void XgbaExpansionFlashBoot(void)
     gXgbaExpansionFlashProof.load_result = status;
     if (status == SAVE_STATUS_OK)
     {
+        gXgbaExpansionFlashProof.field_flags = XgbaExpansionFlashDataHash();
         gXgbaExpansionFlashProof.state = XGBA_FLASH_CONTINUED;
         SetMainCallback2(CB2_ContinueSavedGame);
     }
     else if (status == SAVE_STATUS_EMPTY)
     {
         gXgbaExpansionFlashProof.state = XGBA_FLASH_NEW_GAME;
+#if IS_FRLG
+        // The original intro terminates this name before new-game setup reads it.
+        gSaveBlock1Ptr->rivalName[0] = EOS;
+#endif
         SetMainCallback2(CB2_NewGame);
     }
     else
@@ -135,6 +151,9 @@ static bool8 XgbaExpansionFlashFieldTick(void)
     gMain.newKeys &= ~SELECT_BUTTON;
     XgbaExpansionFlashSnapshot();
     gXgbaExpansionFlashProof.post_battle = 1u;
+    // Same pre-write bookkeeping as the original start-menu SaveDoSaveCallback.
+    IncrementGameStat(GAME_STAT_SAVED_GAME);
+    PausePyramidChallenge();
     gXgbaExpansionFlashProof.state = XGBA_FLASH_WRITING;
     ++gXgbaExpansionFlashProof.write_requests;
     type = gDifferentSaveFile ? SAVE_OVERWRITE_DIFFERENT_FILE : SAVE_NORMAL;
