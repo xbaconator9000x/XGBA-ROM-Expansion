@@ -181,6 +181,12 @@ struct XgbaExpansionProof {
     volatile u32 resume_map_hash;
     volatile u32 resume_map_external;
     volatile u32 resume_map_generation;
+    /* Graphics staging leases: the heap block feeding an enqueued BG DMA is
+     * owned until the DMA manager reports completion. */
+    volatile u32 gfx_lease_granted;
+    volatile u32 gfx_lease_released;
+    volatile u32 gfx_lease_pending;      /* granted - released; zero when idle */
+    volatile u32 gfx_lease_refused;      /* both slots busy: original loader used */
 };
 
 /* Small metadata only. The 16KiB payload itself resides inside the
@@ -326,6 +332,19 @@ void XgbaExpansionResumedMapReport(u32 state, u32 layout, u32 bytes, u32 hash, u
     gXgbaExpansionProof.resume_map_external = external;
     gXgbaExpansionProof.resume_map_generation = XgbaExpansionPageGeneration();
     gXgbaExpansionProof.resume_map_state = state;
+}
+
+/* event: 1 granted, 2 released, 3 refused because no slot was free. */
+void XgbaExpansionGraphicsLeaseEvent(u32 event)
+{
+    if (event == 1u)
+        ++gXgbaExpansionProof.gfx_lease_granted;
+    else if (event == 2u)
+        ++gXgbaExpansionProof.gfx_lease_released;
+    else if (event == 3u)
+        ++gXgbaExpansionProof.gfx_lease_refused;
+    gXgbaExpansionProof.gfx_lease_pending = gXgbaExpansionProof.gfx_lease_granted
+        - gXgbaExpansionProof.gfx_lease_released;
 }
 
 /* Limit the extra map hashing to the native post-pressure acceptance path;

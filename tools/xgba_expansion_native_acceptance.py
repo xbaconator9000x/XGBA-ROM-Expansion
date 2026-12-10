@@ -54,7 +54,7 @@ def verify_elf_probe(source: Path, target: str, trainer_battle: bool = False) ->
             symbols, re.MULTILINE):
         raise AssertionError("RHH ROM was not built with --trainer-battle")
     address = int(matches[0], 16)
-    if not 0x02000000 <= address <= 0x02040000 - (524 if trainer_battle else 28):
+    if not 0x02000000 <= address <= 0x02040000 - (540 if trainer_battle else 28):
         raise AssertionError("RHH source-built EWRAM proof outside 256 KiB")
     return rom, address
 
@@ -206,6 +206,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
     pressure_tokens = {}
     churn_tokens = {}
     cache_tokens = {}
+    lifecycle_quiescent = {}
     flash_results = {}
     for enabled in (True, False):
         def launch_phase(phase=None, private_save=None):
@@ -310,6 +311,17 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                     or cache["town_hash"] != churn["town_hash"]):
                 raise AssertionError(f"native {target} {label} post-churn graphics/map identity mismatch")
             cache_tokens[label] = cache
+            quiet_line = next((line for line in log.splitlines()
+                               if line.startswith("PASS_XGBA_RHH_NATIVE_LIFECYCLE_QUIESCENT "
+                                                  f"target={target} enabled={int(enabled)} ")), "")
+            for token in ("gfx_pending=0", "page_resident=0", "lease_owner=0", "dma_dangling=0"):
+                if f" {token} " not in quiet_line:
+                    raise AssertionError(f"native {target} {label} lifecycle left outstanding resources: {token}")
+            gfx = {key: int(re.search(rf"\b{key}=(\d+)", quiet_line).group(1))
+                   for key in ("gfx_granted", "gfx_released", "gfx_refused")}
+            if gfx["gfx_granted"] != gfx["gfx_released"] or (not enabled and gfx["gfx_granted"]):
+                raise AssertionError(f"native {target} {label} graphics lease accounting invalid")
+            lifecycle_quiescent[label] = gfx
         elif overworld_play:
             expected = (f"PASS_RHH_REAL_OVERWORLD_NATIVE "
                         f"target={target} enabled={int(enabled)}")
@@ -403,6 +415,8 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
         "native_battle_map_churn": churn_tokens,
         "native_battle_cache_churn_verified": trainer_battle and len(cache_tokens) == 2,
         "native_battle_cache_churn": cache_tokens,
+        "native_lifecycle_quiescent_verified": trainer_battle and len(lifecycle_quiescent) == 2,
+        "native_lifecycle_quiescent": lifecycle_quiescent,
         "not_proven": ("native trainer and Pokemon graphics, three battles, two allocator recoveries and repeated map transitions; scripted NPC trainer flow and Flash cold restart still unproven"
                        if trainer_battle else
                        "scripted NPC interactions, battles and Flash cold restart"

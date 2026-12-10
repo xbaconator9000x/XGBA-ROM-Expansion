@@ -24,6 +24,7 @@ extern void XgbaExpansionMapSmokeReport(u32 layout, u32 mapUsed, u32 tilesUsed,
                                         u32 mapHash, u32 tilesHash,
                                         u32 mapBytes, u32 tilesBytes);
 extern void XgbaExpansionSourceTransfer(u32 kind, u32 bytes);
+extern void XgbaExpansionGraphicsLeaseEvent(u32 event);
 extern bool8 XgbaExpansionMapChurnActive(void);
 extern void XgbaExpansionMapChurnReport(u32 layout, u32 bytes, u32 hash, u32 external);
 extern void XgbaExpansionResumedMapReport(u32 state, u32 layout, u32 bytes, u32 hash, u32 external);
@@ -275,6 +276,7 @@ void XgbaExpansionGraphicsPoll(void)
         {
             Free(sXgbaGraphicsLeases[i].data);
             sXgbaGraphicsLeases[i].data = NULL;
+            XgbaExpansionGraphicsLeaseEvent(2u);
         }
     }
 }
@@ -314,7 +316,10 @@ static bool8 XgbaExpansionTryTilesetCopy(const struct Tileset *tileset,
         if (!sXgbaGraphicsLeases[slot].data)
             break;
     if (slot == XGBA_GRAPHICS_LEASES)
+    {
+        XgbaExpansionGraphicsLeaseEvent(3u);
         return FALSE; /* never overwrite a pending DMA source */
+    }
     staging = AllocUnchecked(total);
     if (!staging)
         return FALSE;
@@ -376,6 +381,7 @@ static bool8 XgbaExpansionTryTilesetCopy(const struct Tileset *tileset,
         return FALSE;
     }
     sXgbaGraphicsLeases[slot].data = staging;
+    XgbaExpansionGraphicsLeaseEvent(1u);
     if (tileset == sXgbaMapLayout->primaryTileset)
     {
         sXgbaSmokePrimaryUsed = TRUE;

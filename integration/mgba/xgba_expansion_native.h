@@ -19,7 +19,11 @@ enum {
     RHH_TRAINER_RESIDENT = 160,
     RHH_TRAINER_ATTEMPTS = 164,
     RHH_TRAINER_ATTEMPT_ID = 168,
-    RHH_TRAINER_PROOF_END = 524,
+    RHH_GFX_GRANTED = 524,
+    RHH_GFX_RELEASED = 528,
+    RHH_GFX_PENDING = 532,
+    RHH_GFX_REFUSED = 536,
+    RHH_TRAINER_PROOF_END = 540,
     RHH_PAGE_ADDRESS = 20,
     RHH_PAGE_RESIDENT = 40,
     RHH_PAGE_GENERATION = 36,
@@ -489,6 +493,15 @@ static void rhh_lifecycle_frame(struct mCore *core, uint32_t probe,
         fail("RHH lifecycle external page is not inside actual game EWRAM");
     core->setKeys(core,keys);
     core->runFrame(core);
+    /* Page generations only advance; a smaller value is a stale lease. */
+    static uint32_t last_generation;
+    const uint32_t generation=core->busRead32(core,probe+RHH_PAGE_GENERATION);
+    if (generation<last_generation)
+        fail("RHH page generation moved backwards (stale lease generation)");
+    last_generation=generation;
+    if (core->busRead32(core,probe+RHH_GFX_PENDING)!=
+        core->busRead32(core,probe+RHH_GFX_GRANTED)-core->busRead32(core,probe+RHH_GFX_RELEASED))
+        fail("RHH graphics lease accounting is inconsistent");
     /* A resident or owned lease legitimately feeds in-flight copies; only a
      * released lease may have no DMA source left on it. */
     if (!core->busRead32(core,probe+RHH_PAGE_RESIDENT) &&
@@ -549,11 +562,13 @@ static void rhh_lifecycle_idle(struct mCore *core, uint32_t probe,
 {
     for (unsigned i=0;i<30u &&
          (core->busRead32(core,probe+RHH_PAGE_RESIDENT) ||
-          core->busRead32(core,probe+RHH_LEASE_OWNER));++i)
+          core->busRead32(core,probe+RHH_LEASE_OWNER) ||
+          core->busRead32(core,probe+RHH_GFX_PENDING));++i)
         rhh_lifecycle_frame(core,probe,0u,dma_checks);
     if (core->busRead32(core,probe+RHH_PAGE_RESIDENT) ||
         core->busRead32(core,probe+RHH_LEASE_OWNER) ||
-        core->busRead32(core,probe+RHH_LEASE_CROSS)) {
+        core->busRead32(core,probe+RHH_LEASE_CROSS) ||
+        core->busRead32(core,probe+RHH_GFX_PENDING)) {
         rhh_lifecycle_dump(core,probe,what);
         fail("RHH field/battle page lease ownership violated between lifecycle phases");
     }
@@ -1174,6 +1189,26 @@ static void xgba_expansion_native_battle_lifecycle(struct mCore *core,
     #undef fail
 }
 
+/* Final lifecycle contract: after repeated battles and map transitions no
+ * page lease, graphics staging lease or DMA source remains outstanding. */
+static void xgba_expansion_native_outstanding(struct mCore *core, uint32_t probe,
+        const char *target, int enabled)
+{
+    #define RHH_RD(offset) core->busRead32(core,probe+(offset))
+    const uint32_t page=RHH_RD(RHH_PAGE_ADDRESS);
+    const uint32_t granted=RHH_RD(RHH_GFX_GRANTED);
+    if (RHH_RD(RHH_PAGE_RESIDENT) || RHH_RD(RHH_LEASE_OWNER) || RHH_RD(RHH_LEASE_CROSS) ||
+        RHH_RD(RHH_GFX_PENDING) || granted!=RHH_RD(RHH_GFX_RELEASED) ||
+        rhh_dma_hits_range(core,page,16384u) || (!enabled && granted))
+        fail("RHH lifecycle ended with an outstanding page lease, graphics lease or DMA");
+    printf("PASS_XGBA_RHH_NATIVE_LIFECYCLE_QUIESCENT target=%s enabled=%d "
+           "gfx_granted=%u gfx_released=%u gfx_pending=0 gfx_refused=%u "
+           "page_resident=0 lease_owner=0 dma_dangling=0 page_generation=%u\n",
+           target,enabled,granted,RHH_RD(RHH_GFX_RELEASED),RHH_RD(RHH_GFX_REFUSED),
+           RHH_RD(RHH_PAGE_GENERATION));
+    #undef RHH_RD
+}
+
 /* Native acceptance for the original RHH trainer battle graphics loader.
  * The guest alone reaches DecompressTrainerFrontPic; the host only observes
  * guest witnesses, provider counters and the real LCD. */
@@ -1266,6 +1301,7 @@ static void xgba_expansion_native_trainer_battle(struct mCore *core,
                                          resource,enabled);
     xgba_expansion_native_battle_lifecycle(core,probe,target,directory,device,
                                            resource,enabled);
+    xgba_expansion_native_outstanding(core,probe,target,enabled);
 }
 
 /* Even a refused corrupt save runs the authenticated synthetic boot-page

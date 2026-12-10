@@ -224,6 +224,31 @@ int main(void) {
                       acceptance)
         self.assertIn('cache_tokens["enabled"][key] != cache_tokens["disabled"][key]', acceptance)
 
+    def test_graphics_lease_accounting_and_quiescent_gate(self):
+        native = (ROOT / "integration/mgba/xgba_expansion_native.h").read_text()
+        probe = (ROOT / "integration/expansion/xgba_expansion_probe.inc").read_text()
+        field = (ROOT / "integration/expansion/xgba_expansion_fieldmap.inc").read_text()
+        acceptance = (ROOT / "tools/xgba_expansion_native_acceptance.py").read_text()
+        fields = re.findall(r"volatile u32 (\w+);", re.search(
+            r"struct XgbaExpansionProof \{(.*?)\n\};", probe, re.S).group(1))
+        for name in ("gfx_lease_granted", "gfx_lease_released", "gfx_lease_pending",
+                     "gfx_lease_refused"):
+            short = name.replace("_lease", "").upper()
+            offset = int(re.search("RHH_" + short + r" = (\d+)", native).group(1))
+            self.assertEqual(offset, 4 * fields.index(name))
+        end = int(re.search(r"RHH_TRAINER_PROOF_END = (\d+)", native).group(1))
+        self.assertEqual(end, 4 * len(fields))
+        self.assertIn(f"({end} if trainer_battle else 28)", acceptance)
+        self.assertEqual(field.count("XgbaExpansionGraphicsLeaseEvent(1u)"), 1)
+        self.assertEqual(field.count("XgbaExpansionGraphicsLeaseEvent(2u)"), 1)
+        self.assertEqual(field.count("XgbaExpansionGraphicsLeaseEvent(3u)"), 1)
+        for fragment in ("stale lease generation", "graphics lease accounting is inconsistent",
+                         "PASS_XGBA_RHH_NATIVE_LIFECYCLE_QUIESCENT",
+                         "xgba_expansion_native_outstanding(core,probe,target,enabled)"):
+            self.assertIn(fragment, native)
+        self.assertIn("gfx_pending=0", acceptance)
+        self.assertIn('"native_lifecycle_quiescent_verified"', acceptance)
+
 
 if __name__ == "__main__":
     unittest.main()
