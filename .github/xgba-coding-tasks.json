@@ -81,6 +81,13 @@
         "native_integrated_session_verified"
       ],
       "instruction": "Combine actual original overworld, trainer and Pokemon battles, battle exit, repeated resource swaps, Flash cold continue and fallback in a coherent native acceptance session on Emerald, FireRed and LeafGreen. Verify exact source identity, deterministic provider manifests, source restoration, no ROM/save/asset publication, and retained original map IDs. Add regression coverage for failed resource and corrupted provider paths. Keep proof fields from previous tasks and emit native_integrated_session_verified only after actual integration acceptance."
+    },
+    {
+      "title": "Playable native two-world round trip and cold persistence",
+      "proof": [
+        "native_two_world_round_trip_verified"
+      ],
+      "instruction": "Build the first end-to-end round-trip gameplay fixture. Use the pinned real game engine and native mGBA, starting on an original home map; navigate through the real Fly UI to an XGBA external-map destination, press A to interact with an NPC that awards a real bag item and sets a dedicated event flag, use the real Fly flow to return home, then use the game's save flow and select Continue in a fresh emulator process. Check map and player control at each transition, exactly one reward (no duplicate on reinteraction), the item and flag surviving cold Continue, native resource fetches and no outstanding leases. Use a small authored Rocket-themed fixture if original Team Rocket Edition inputs are unavailable; do not claim original Rocket scripts/assets or three-world compatibility. Use equivalent authored destinations for Emerald, FireRed and LeafGreen in the existing native matrix, with the same accumulated gate and a provider-disabled control that remains in native home gameplay and receives no external reward. Reuse existing mGBA runners and tooling; do not add a second CI workflow or weaken prior acceptance. Have tools/xgba_expansion_native_acceptance.py emit native_two_world_round_trip_verified=true only for that target after measured native inputs, map/LCD, item/flag, and fresh-process save evidence; add regression tests rejecting missing evidence. No direct writes to fake rewards, Fly transitions, saves or proof; no copyrighted assets, ROMs, saves or private packs in commits or artifacts."
     }
   ]
 }
