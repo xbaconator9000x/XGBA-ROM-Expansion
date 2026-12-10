@@ -2,11 +2,6 @@ name: XGBA Copilot continuous coding queue
 on:
   push:
     branches: [integration/expansion-frameworks-20261115]
-    paths:
-      - '.github/workflows/xgba-copilot-worker.yml'
-      - '.github/xgba-coding-state.json'
-      - 'tools/xgba_copilot_queue.py'
-      - '.github/workflows/xgba-queue-native-battle.yml'
   workflow_dispatch:
 
 permissions:
