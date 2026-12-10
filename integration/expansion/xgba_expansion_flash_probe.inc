@@ -71,9 +71,9 @@ static void XgbaExpansionFlashSnapshot(void)
         return;
     for (u8 i = 0; i < count; ++i)
     {
+        // Personality is RNG-derived per process, so identity is species and level.
         // GetMonData's API is non-const. Read an owned copy, not live party state.
         lead = party[i];
-        hash = (hash ^ GetMonData(&lead, MON_DATA_PERSONALITY)) * 16777619u;
         hash = (hash ^ GetMonData(&lead, MON_DATA_SPECIES)) * 16777619u;
         hash = (hash ^ GetMonData(&lead, MON_DATA_LEVEL)) * 16777619u;
     }
