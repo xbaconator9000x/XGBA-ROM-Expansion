@@ -37,6 +37,7 @@ struct ExtraResourceFile {
     uint64_t offset;
     uint64_t length;
     uint8_t digest[32];
+    unsigned complete_reads;
 };
 struct ResourceFile {
     const char *path;
@@ -116,6 +117,7 @@ static int file_read(void *context, const char *id, uint8_t *dst,
     struct ResourceFile *f = context;
     ++f->reads;
     uint64_t offset, length;
+    struct ExtraResourceFile *extra = NULL;
     if (!strcmp(id, f->id)) {
         offset = f->offset;
         length = f->length;
@@ -127,8 +129,9 @@ static int file_read(void *context, const char *id, uint8_t *dst,
         for(i=0;i<f->extra_count;++i)
             if(!strcmp(id,f->extra[i].id))break;
         if(i==f->extra_count)return 1;
-        offset=f->extra[i].offset;
-        length=f->extra[i].length;
+        extra=&f->extra[i];
+        offset=extra->offset;
+        length=extra->length;
     }
     if (length > cap || offset > INT64_MAX)
         return 1;
@@ -139,7 +142,8 @@ static int file_read(void *context, const char *id, uint8_t *dst,
     if (!bad)
         *actual = fread(dst, 1, (size_t)length, fp);
     bad |= ferror(fp);
-    fclose(fp);
+    if (fclose(fp)) bad = 1;
+    if (!bad && *actual == length && extra) ++extra->complete_reads;
     return bad ? 1 : 0;
 }
 
@@ -362,6 +366,8 @@ static void run_r10_real_firered_live_swap(struct mCore *core, uint32_t probe,
 #include "xgba_r14_nav.h"
 #include "xgba_r15_save.h"
 #include "xgba_r16_emerald.h"
+#include "xgba_expansion_native.h"
+#include "xgba_expansion_overworld_native.h"
 #include "xgba_r17_emerald_map.h"
 #include "xgba_r18_emerald_flash.h"
 #include "xgba_r19_connected_maps.h"
@@ -542,6 +548,10 @@ int main(int argc, char **argv)
     const char *r14_dir = NULL;
     const char *r15_dir = NULL;
     const char *r16_dir = NULL;
+    const char *expansion_dir = NULL;
+    const char *expansion_target = NULL;
+    int expansion_overworld = 0;
+    int expansion_trainer_battle = 0;
     const char *r24_dir = NULL;
     uint64_t r24_probe = 0;
     int r24_firered = 0;
@@ -563,6 +573,8 @@ int main(int argc, char **argv)
     uint64_t r19_battle1_offset = 0, r19_battle1_length = 0;
     uint64_t r19_route_offset = 0;
     uint64_t r19_route_length = 0;
+    const char *expansion_flash_phase = NULL, *expansion_flash_save = NULL;
+    uint64_t expansion_flash_probe = 0;
     const char *r18_savefile = NULL;
     const char *r18_phase = NULL;
     uint64_t r18_save_probe = 0;
@@ -607,6 +619,20 @@ int main(int argc, char **argv)
             r24_probe = parse_number(argv[i]);
         else if (!strcmp(argv[i], "--r16-emerald-dir") && ++i < argc && !r16_dir)
             r16_dir = argv[i];
+        else if (!strcmp(argv[i], "--expansion-dir") && ++i < argc && !expansion_dir)
+            expansion_dir = argv[i];
+        else if (!strcmp(argv[i], "--expansion-target") && ++i < argc && !expansion_target)
+            expansion_target = argv[i];
+        else if (!strcmp(argv[i], "--expansion-flash-phase") && ++i < argc && !expansion_flash_phase)
+            expansion_flash_phase = argv[i];
+        else if (!strcmp(argv[i], "--expansion-flash-save") && ++i < argc && !expansion_flash_save)
+            expansion_flash_save = argv[i];
+        else if (!strcmp(argv[i], "--expansion-flash-probe") && ++i < argc && !expansion_flash_probe)
+            expansion_flash_probe = parse_number(argv[i]);
+        else if (!strcmp(argv[i], "--expansion-overworld") && !expansion_overworld)
+            expansion_overworld = 1;
+        else if (!strcmp(argv[i], "--expansion-trainer-battle") && !expansion_trainer_battle)
+            expansion_trainer_battle = 1;
         else if (!strcmp(argv[i], "--r17-emerald-map-dir") && ++i < argc && !r17_dir)
             r17_dir = argv[i];
         else if (!strcmp(argv[i], "--r18-dir") && ++i < argc && !r18_dir)
@@ -675,6 +701,7 @@ int main(int argc, char **argv)
                 extra_capacity=grown;
             }
             struct ExtraResourceFile *extra=&extras[extra_count++];
+            extra->complete_reads=0u;
             const char *id=argv[++i];
             if(!*id || strlen(id)>128)
                 fail("extra resource identifier invalid");
@@ -754,9 +781,9 @@ int main(int argc, char **argv)
     struct mCore *core = GBACoreCreate();
     if (!core || !core->init(core))
         fail("mGBA core initialization failed");
-    mColor *video = (screenshot || r43_probe || scene_dir || r10_dir || r11_perf || r12_dir || r13_dir || r14_dir || r15_dir || r16_dir || r24_dir || r17_dir || r18_dir || r19_dir || r19_battle_dir || r28_dir || r30_dir)
+    mColor *video = (screenshot || r43_probe || scene_dir || r10_dir || r11_perf || r12_dir || r13_dir || r14_dir || r15_dir || r16_dir || expansion_dir || r24_dir || r17_dir || r18_dir || r19_dir || r19_battle_dir || r28_dir || r30_dir)
                    ? calloc(240u*160u, sizeof(mColor)) : NULL;
-    if ((screenshot || r43_probe || scene_dir || r10_dir || r11_perf || r12_dir || r13_dir || r14_dir || r15_dir || r16_dir || r24_dir || r17_dir || r18_dir || r19_dir || r19_battle_dir || r28_dir || r30_dir) && !video)
+    if ((screenshot || r43_probe || scene_dir || r10_dir || r11_perf || r12_dir || r13_dir || r14_dir || r15_dir || r16_dir || expansion_dir || r24_dir || r17_dir || r18_dir || r19_dir || r19_battle_dir || r28_dir || r30_dir) && !video)
         fail("cannot allocate GBA framebuffer");
     if (video)
         core->setVideoBuffer(core, video, 240);
@@ -780,12 +807,41 @@ int main(int argc, char **argv)
         if (!mCoreLoadSaveFile(core,r18_savefile,false))
             fail("R18 could not attach durable native mGBA Flash save file");
     }
+    if (expansion_flash_phase || expansion_flash_save || expansion_flash_probe) {
+        if (!expansion_dir || !expansion_trainer_battle || expansion_overworld ||
+            !expansion_target || (strcmp(expansion_target,"emerald") &&
+             strcmp(expansion_target,"firered") && strcmp(expansion_target,"leafgreen")) ||
+            !expansion_flash_phase || !expansion_flash_save ||
+            expansion_flash_probe < 0x02000000u || expansion_flash_probe > 0x0203ffc0u ||
+            (expansion_flash_probe & 3u) ||
+            (strcmp(expansion_flash_phase,"write") && strcmp(expansion_flash_phase,"continue") &&
+             strcmp(expansion_flash_phase,"corrupt")))
+            fail("RHH Flash mode requires an original-target trainer fixture and bounded Flash proof");
+        if (!mCoreLoadSaveFile(core,expansion_flash_save,false))
+            fail("RHH could not attach the on-disk native Flash file");
+    }
     core->reset(core);
     struct GBA *gba = (struct GBA *)core->board;
     if (!gba) fail("mGBA GBA board inaccessible");
     gba->xgbaDevice = &device; /* opt-in per emulator instance; no global */
     for (uint64_t frame=0; frame<frames; ++frame) {
+        if (expansion_flash_phase && strcmp(expansion_flash_phase,"write")) break;
         core->runFrame(core);
+        /* Expansion source proof uses a versioned layout; state at +8,
+         * unlike the old R16 Emerald-only boot probe with state at +4. */
+        if (expansion_overworld && probe &&
+            core->busRead32(core,(uint32_t)probe+RHH_LIVE_STATE)==1u &&
+            core->busRead32(core,(uint32_t)probe+RHH_LIVE_FRAMES)>35u)
+            break;
+        if (expansion_trainer_battle && probe &&
+            core->busRead32(core,(uint32_t)probe+RHH_BATTLE_FLOW)==2u &&
+            core->busRead32(core,(uint32_t)probe+RHH_BATTLE_SPRITE_ARRIVED) &&
+            core->busRead32(core,(uint32_t)probe+RHH_BATTLE_SPRITE_VISIBLE))
+            break;
+        if (expansion_dir && !expansion_overworld && !expansion_trainer_battle && probe &&
+            core->busRead32(core,(uint32_t)probe+
+                (resource.extra_count?44u:8u))==3u)
+            break;
         if (probe && core->busRead32(core, (uint32_t)probe+4) == 3u)
             break;
         if (r15_phase && !strcmp(r15_phase,"corrupt") && probe &&
@@ -803,6 +859,12 @@ int main(int argc, char **argv)
     if (r24_dir && (!r24_probe || r24_probe>UINT32_MAX ||
          r16_dir || r17_dir || r19_dir || r19_battle_dir))
         fail("R24 requires bounded original Emerald ELF proof and exclusive mode");
+    if (expansion_trainer_battle && (!expansion_dir || expansion_overworld))
+        fail("RHH trainer battle mode needs the exclusive expansion native proof");
+    if (expansion_dir && (!expansion_target || !probe || probe > UINT32_MAX ||
+         r16_dir || r17_dir || r18_dir || r19_dir || r19_battle_dir ||
+         r15_dir || r24_dir || r43_probe || r45_probe || r10_dir || r12_dir))
+        fail("RHH expanded game MMIO proof needs exclusive native mode and source target");
     if ((r10_dir && (r11_perf || r12_dir)) || (r11_perf && r12_dir))
         fail("R10/R11/R12 execution modes are mutually exclusive");
     if (r10_dir) {
@@ -830,6 +892,19 @@ int main(int argc, char **argv)
     } else if (r24_dir) {
         xgba_r24_boundary_run(core,r24_firered?0u:(uint32_t)probe,(uint32_t)r24_probe,
                               r24_dir,&device,&resource,enabled);
+    } else if (expansion_dir) {
+        if (expansion_flash_phase)
+            xgba_expansion_native_flash(core,(uint32_t)probe,(uint32_t)expansion_flash_probe,
+                                       expansion_flash_phase,expansion_target,expansion_dir,&device,&resource,enabled);
+        else if (expansion_trainer_battle)
+            xgba_expansion_native_trainer_battle(core,(uint32_t)probe,expansion_target,
+                                                 expansion_dir,&device,&resource,enabled);
+        else if (expansion_overworld)
+            xgba_expansion_native_overworld(core,(uint32_t)probe,expansion_target,
+                                            expansion_dir,&device,&resource,enabled);
+        else
+            xgba_expansion_native_run(core,(uint32_t)probe,expansion_target,
+                                      expansion_dir,&device,&resource,enabled);
     } else if (r16_dir) {
         xgba_r16_emerald_run(core,(uint32_t)probe,r16_dir,&device,&resource,enabled);
     } else if (r17_dir) {

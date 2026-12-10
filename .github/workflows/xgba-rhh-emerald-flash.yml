@@ -1,0 +1,86 @@
+name: XGBA RHH Emerald native Flash acceptance
+
+on:
+  push:
+    branches: [integration/expansion-frameworks-20261115]
+    paths:
+      - '.github/workflows/xgba-rhh-emerald-flash.yml'
+      - 'integration/expansion/xgba_expansion_flash_probe.inc'
+      - 'integration/mgba/xgba_expansion_native.h'
+      - 'tools/xgba_expansion_flash_acceptance.py'
+      - 'tests/test_xgba_expansion_flash*.py'
+
+permissions:
+  contents: read
+
+jobs:
+  emerald-flash:
+    if: github.repository == 'xbaconator9000x/XGBA-ROM-Expansion'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install native build dependencies
+        timeout-minutes: 6
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt_options=(-o Acquire::Retries=1 -o Acquire::http::Timeout=15
+                       -o Acquire::https::Timeout=15 -o DPkg::Lock::Timeout=15)
+          for attempt in 1 2; do
+            if sudo timeout -k 5s 60s apt-get "${apt_options[@]}" update -qq \
+              && sudo timeout -k 5s 90s apt-get "${apt_options[@]}" install -y --no-install-recommends \
+                binutils-arm-none-eabi gcc-arm-none-eabi libnewlib-arm-none-eabi \
+                build-essential cmake ninja-build pkg-config libpng-dev python3-pil; then
+              exit 0
+            fi
+            echo "::warning::Native dependencies attempt $attempt failed or timed out"
+            if [[ "$attempt" == 1 ]]; then sleep 5; fi
+          done
+          echo '::error::Native dependency setup failed after two bounded attempts'
+          exit 1
+      - name: Run focused Flash regression tests
+        run: python3 -m unittest discover -s tests -p 'test_xgba_expansion_flash*.py' -v
+      - name: Clone and verify the exact RHH and mGBA pins
+        run: |
+          git clone --depth 1 --recurse-submodules --branch expansion/1.17.2 \
+            https://github.com/rh-hideout/pokeemerald-expansion.git upstream
+          test "$(git -C upstream rev-parse HEAD)" = 79dd436920845ebc145577649de624f65298c209
+          git clone --quiet --filter=blob:none https://github.com/mgba-emu/mgba.git upstream-mgba
+          git -C upstream-mgba checkout --quiet --detach fd9dc5c2cbf234365068855851107e762fc6211b
+          test "$(git -C upstream-mgba rev-parse HEAD)" = fd9dc5c2cbf234365068855851107e762fc6211b
+      - name: Build the original Emerald Flash-capable trainer fixture
+        run: |
+          python3 tools/xgba_expansion_source_adapter.py --source upstream --target emerald \
+            --require-tag expansion/1.17.2 --build --trainer-battle --flash-probe
+          test -s upstream/pokeemerald.gba
+          test -s upstream/pokeemerald.elf
+          test -z "$(git -C upstream status --porcelain)"
+      - name: Native Flash write, cold Continue and corrupt refusal in both provider modes
+        run: |
+          python3 tools/xgba_expansion_native_acceptance.py --source upstream --mgba upstream-mgba \
+            --target emerald --output flash-evidence --trainer-battle --flash-probe
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          proof = json.loads(Path("flash-evidence/emerald-proof.json").read_text())
+          assert proof["target"] == "emerald"
+          assert proof["native_flash_cold_continue_verified"] is True
+          modes = proof["native_flash_cold_continue"]
+          assert set(modes) == {"enabled", "disabled"}, modes
+          for outcome in modes.values():
+              assert outcome["phase_processes"] == 3 and outcome["write_requests"] == 1
+              assert outcome["valid_unchanged"] is True and outcome["corrupt_refused_unchanged"] is True
+          assert modes["enabled"]["cold_provider_reads"] and not modes["disabled"]["cold_provider_reads"]
+          assert not list(Path("flash-evidence").rglob("*.sav"))
+          print("PASS_RHH_EMERALD_NATIVE_FLASH_BOTH_PROVIDER_MODES")
+          PY
+      - name: Publish only the Emerald JSON witness
+        uses: actions/upload-artifact@v4
+        with:
+          name: xgba-rhh-emerald-native-flash
+          path: flash-evidence/emerald-proof.json
+          retention-days: 7
+          if-no-files-found: error
