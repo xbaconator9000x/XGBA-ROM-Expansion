@@ -34,6 +34,8 @@ class AbiAssessment(unittest.TestCase):
         report = abi.assess(None, None, "firered")
         for key in ("pret_pokefirered", "cfru"):
             self.assertEqual(report[key]["status"], "unverified")
+            self.assertTrue(report[key]["evidence"])
+            self.assertTrue(report[key]["required_adaptations"])
         self.assertFalse(report["scope"]["physical_hardware_verified"])
 
     def test_pret_missing_anchors_is_incompatible_with_adaptations(self):

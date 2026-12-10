@@ -92,6 +92,20 @@ def _heap_checks(root: Path) -> tuple[list[dict], list[str]]:
 
 
 def assess_one(root: Path | None, expected: str, target: str) -> dict:
+    result = _assess_one(root, expected, target)
+    adaptations = list(result["required_abi_adaptations"])
+    if result["status"] == UNVERIFIED:
+        adaptations.append(f"Supply a positively identified {expected} source checkout "
+                           "and re-run; no ABI compatibility is claimed without it.")
+    elif result["status"] == COMPATIBLE:
+        adaptations.append("Static anchors only: build the upstream source with the XGBA "
+                           "hooks and pass the native emulation gates; physical hardware "
+                           "remains unverified.")
+    result["required_adaptations"] = adaptations
+    return result
+
+
+def _assess_one(root: Path | None, expected: str, target: str) -> dict:
     result = {"status": UNVERIFIED, "evidence": [], "required_abi_adaptations": [],
               "source_identified": False, "target": target,
               "built_from_upstream_source": False}
