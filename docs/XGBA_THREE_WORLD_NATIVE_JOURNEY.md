@@ -1,0 +1,62 @@
+# Three-world native XGBA journey
+
+This opt-in Emerald fixture is separate from the normal RHH and Burned Tower
+fixtures. It runs the three-world field transition in the actual game loop,
+not a standalone map viewer. It is not a three-game campaign release.
+
+## Verified route
+
+In pinned native mGBA, controller input selected Fly from Littleroot into the
+original Team Rocket Edition Burned Tower, interacted with the original
+exorcist, rejected its second reward claim, used Fly to reach Heart & Soul's
+original Goldenrod City, spoke to the original Youngster, and flew home.
+Native Start → Save and a fresh emulator Continue preserved exactly one
+Will-O-Wisp TM, the claim flag, and the native party bytes. Re-entering
+Burned Tower after restarting refused the duplicate gift, with unchanged
+Flash bytes. Pack-off native Fly refused before the first warp. There is no
+stock emulator or physical cartridge claim.
+
+The original Rocket intro, reward and repeat dialogue are fetched intact
+and displayed by stock native script commands. Its foreign item/flag
+effects are explicitly translated to a new TM51 and a fixture-specific
+Emerald flag; the donor dialogue still calls the item TM72. Goldenrod's
+original nine-byte talk script retains its original opcodes and text.
+It receives only a bounded pointer relocation into authenticated EWRAM.
+Both NPCs' graphic/palette resources are supplied by the external pack.
+The Fly map uses reserved fixture slots, not a final region-picker UI.
+
+## Why this is not just another map
+
+Rocket's room stores three background layers per metatile. Goldenrod stores
+two and selects their priorities via attributes, and uses a different
+primary palette split. The exporter normalizes both to the same three-layer
+runtime representation, preserves movement collision/elevation bits, and
+uses a single bounded staging buffer on native map entry. Until entry is
+committed, the outgoing room's art remains active.
+
+## Outstanding compatibility gates
+
+- The route verifies a real interaction in each foreign world, not all
+  NPCs, dialogue, original map exits, quests, callbacks or trainers.
+- The Goldenrod source identifies a primary tileset animation callback.
+  That callback, the other map events, and foreign field actions are
+  deliberately not executed; the imported map is drawn correctly at rest.
+- There is no imported trainer battle in this build. The source audit finds
+  14 directly identifiable single-trainer scripts on the two routes adjoining
+  Goldenrod. A connected-route battle must bind the original trainer roster,
+  appearance and independent defeat flag, not reinterpret the donor ID as
+  an Emerald trainer. Opening the stock Littleroot NPC conversation before
+  departure is also a separate acceptance step not yet asserted by this runner.
+- The private build uses about 95.6% of the normal GBA EWRAM link budget.
+  A larger campaign needs bounded resource leases and coexistence testing,
+  not resident buffers per map or world.
+
+## Private reproduction
+
+Use xgba_tre_scene_preflight.py and xgba_tre_room_port.py for the pinned
+Rocket source. Use xgba_hns_goldenrod_preflight.py for the pinned H&S source
+and its exact NPC/text payload. Build the Emerald fixture with
+xgba_three_world_fixture.py, then use xgba_tre_native_acceptance.py with the
+private pack inputs, unmodified ELF from that build, and pinned patched mGBA.
+The repo contains no donor ROMs, original dialogue, game graphics, saves or
+extracted runtime pages.

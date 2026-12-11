@@ -185,7 +185,7 @@ def launch(rom, manifest_path, resource_id, *, emulator, frames=600,
     if expansion_rocket:
         if (expansion_dir is None or expansion_target != "emerald" or not expansion_overworld
                 or expansion_trainer_battle or expansion_flash_phase is not None
-                or len(expansion_rocket) != 23 or len(set(expansion_rocket)) != 23
+                or len(expansion_rocket) not in (23, 24) or len(set(expansion_rocket)) != len(expansion_rocket)
                 or any(not 0x02000000 <= a <= 0x0203fffc or a & 3 for a in expansion_rocket)):
             raise ValueError("Rocket Fly proof needs all aligned native Emerald ELF witnesses")
         cmd.extend(["--expansion-rocket", ",".join(f"{a:08x}" for a in expansion_rocket)])

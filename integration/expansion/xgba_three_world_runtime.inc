@@ -1,0 +1,171 @@
+/*
+ * Three-world opt-in runtime: one reused foreign room buffer; neither
+ * source's original numeric map IDs are used as global destination IDs.
+ * Use after the authenticated page API, only in the disposable adapter.
+ */
+#include "script.h"
+#include "event_data.h"
+#include "XGBA_HNS_NPC_HEADER"
+
+static EWRAM_DATA u16 sTreGrid[58u*46u]={0};
+static EWRAM_DATA u16 sWorldBorder[4]={0};
+static EWRAM_DATA u16 sWorldLayers[512u*12u]={0};
+static EWRAM_DATA u16 sWorldColours[208]={0};
+static EWRAM_DATA ALIGNED(4) u16 sWorldNpc[1168]={0};
+static EWRAM_DATA ALIGNED(4) u8 sWorldHnsEvent[256]={0};
+static EWRAM_DATA ALIGNED(4) u8 sWorldTreDialogue[384]={0};
+static EWRAM_DATA ALIGNED(4) u8 sWorldTreTextCall[3][9]={{0}};
+static EWRAM_DATA u8 sWorld=0;
+static EWRAM_DATA u8 sWorldGroup=0;
+static EWRAM_DATA u8 sWorldMap=0;
+static EWRAM_DATA u8 sPendingWorld=0;
+static EWRAM_DATA u8 sPendingGroup=0;
+static EWRAM_DATA u8 sPendingMap=0;
+EWRAM_DATA volatile u32 gXgbaGoldenrodNpcWitness[2]={0,0};
+
+void XgbaThreeWorldObserveParty(void)
+{
+    const u8 count=gPlayerPartyCount;
+    const u8 *party=(const u8 *)gPlayerParty;
+    u32 hash=2166136261u;
+    if (!count || count > PARTY_SIZE || party==NULL) return;
+    for (u32 i=0;i<(u32)count*sizeof(struct Pokemon);i++)
+        hash=(hash^party[i])*16777619u;
+    gXgbaGoldenrodNpcWitness[1]=hash;
+}
+
+static bool8 TreRead(const char *id, void *dst, u32 size)
+{
+    const u8 *page;
+    if (XgbaExpansionPageAcquire(id,size)!=size)
+    {
+        XgbaExpansionPageRelease();
+        return FALSE;
+    }
+    page=XgbaExpansionPageData();
+    if (page && dst) CpuCopy16(page,dst,size);
+    XgbaExpansionPageRelease();
+    return page!=NULL;
+}
+
+const char *XgbaThreeWorldGridId(void)
+{
+    return sWorld==2 ? "hns.goldenrod.grid.00" : "tre.burned.map.00";
+}
+
+u32 XgbaThreeWorldGridLength(void)
+{
+    return sWorld==2 ? 5336u : 684u;
+}
+
+static bool8 XgbaThreeWorldActivate(u8 world,u8 group,u8 number)
+{
+    const u32 gold=world==2u;
+    const u32 limit=gold ? 512u : 64u;
+    u32 i;
+    sWorld=0;
+    if (world!=1u && world!=2u) return FALSE;
+    if (!TreRead(gold?"hns.goldenrod.grid.00":"tre.burned.map.00",sTreGrid,gold?5336u:684u)
+     || !TreRead(gold?"hns.goldenrod.border.00":"tre.burned.border.00",sWorldBorder,sizeof(sWorldBorder))
+     || !TreRead(gold?"hns.goldenrod.layers.00":"tre.burned.layers.00",sWorldLayers,limit*24u)
+     || !TreRead(gold?"hns.goldenrod.palette.00":"tre.burned.palette.00",sWorldColours,sizeof(sWorldColours))
+     || !TreRead(gold?"hns.goldenrod.npc.00":"tre.burned.npc.00",sWorldNpc,sizeof(sWorldNpc))
+     || !TreRead(gold?"hns.goldenrod.primary.00":"tre.burned.primary.00",NULL,16384u)
+     || !TreRead(gold?"hns.goldenrod.secondary.00":"tre.burned.secondary.00",NULL,16384u))
+        return FALSE;
+    for (i=0;i<(gold?2668u:342u);i++)
+        if ((sTreGrid[i]&0x3ffu)>=limit) return FALSE;
+    for (i=0;i<4u;i++)
+        if ((sWorldBorder[i]&0x3ffu)>=limit) return FALSE;
+    for (i=0;i<limit*12u;i++)
+        if ((sWorldLayers[i]>>12)>=13u) return FALSE;
+    if (gold && (!TreRead("hns.goldenrod.event.00",sWorldHnsEvent,256) ||
+           !XgbaHnsRelocateNpc(sWorldHnsEvent,256,(u32)(sWorldHnsEvent+41))))
+        return FALSE;
+    if (!gold)
+    {
+        if (!TreRead("tre.burned.dialogue.00",sWorldTreDialogue,384u)) return FALSE;
+        for (i=0;i<3u;i++)
+        {
+            u32 off=128u*i, pos=off;
+            u32 text=(u32)(sWorldTreDialogue+off);
+            while (pos<off+128u && sWorldTreDialogue[pos]!=0xffu) ++pos;
+            if (pos==off || pos==off+128u) return FALSE;
+            sWorldTreTextCall[i][0]=0x0fu; /* loadword 0, <authenticated EWRAM> */
+            sWorldTreTextCall[i][1]=0u;
+            for (u32 b=0;b<4u;b++) sWorldTreTextCall[i][2u+b]=(u8)(text>>(8u*b));
+            sWorldTreTextCall[i][6]=9u; /* callstd */
+            sWorldTreTextCall[i][7]=i==1u?4u:2u; /* original command types */
+            sWorldTreTextCall[i][8]=3u; /* return to the bounded native gift wrapper */
+        }
+    }
+    sWorldGroup=group;
+    sWorldMap=number;
+    sWorld=world;
+    return TRUE;
+}
+
+bool8 XgbaThreeWorldQueue(u8 world,u8 group,u8 number)
+{
+    const bool8 gold=world==2u;
+    sPendingWorld=0u;
+    if (world!=1u && !gold) return FALSE;
+    /* Check all assets; keep the currently visible room intact until warp. */
+    if (!TreRead(gold?"hns.goldenrod.grid.00":"tre.burned.map.00",NULL,gold?5336u:684u)
+     || !TreRead(gold?"hns.goldenrod.border.00":"tre.burned.border.00",NULL,8u)
+     || !TreRead(gold?"hns.goldenrod.layers.00":"tre.burned.layers.00",NULL,gold?12288u:1536u)
+     || !TreRead(gold?"hns.goldenrod.palette.00":"tre.burned.palette.00",NULL,416u)
+     || !TreRead(gold?"hns.goldenrod.npc.00":"tre.burned.npc.00",NULL,2336u)
+     || !TreRead(gold?"hns.goldenrod.primary.00":"tre.burned.primary.00",NULL,16384u)
+     || !TreRead(gold?"hns.goldenrod.secondary.00":"tre.burned.secondary.00",NULL,16384u)
+     || (gold && !TreRead("hns.goldenrod.event.00",NULL,256u))
+     || (!gold && !TreRead("tre.burned.dialogue.00",NULL,384u))) return FALSE;
+    sPendingWorld=world;
+    sPendingGroup=group;
+    sPendingMap=number;
+    return TRUE;
+}
+
+void XgbaThreeWorldBindDestination(u8 group,u8 number)
+{
+    extern u16 gObjectEventPic_RocketM[];
+    u8 world=sPendingWorld;
+    if (world && group==sPendingGroup && number==sPendingMap)
+    {
+        sPendingWorld=0u;
+        if (XgbaThreeWorldActivate(world,group,number))
+            CpuCopy16(sWorldNpc,gObjectEventPic_RocketM,2336);
+    }
+    else if (sWorldGroup!=group || sWorldMap!=number)
+        sWorld=0u;
+}
+
+const u16 *XgbaTreRoomBgWords(u8 group,u8 number,u16 metatile)
+{
+    if (!sWorld || group!=sWorldGroup || number!=sWorldMap ||
+            metatile>=(sWorld==2 ? 512u : 64u)) return NULL;
+    return sWorldLayers+metatile*12u;
+}
+const u16 *XgbaTreRoomGrid(void) { return sWorld?sTreGrid:NULL; }
+const u16 *XgbaTreRoomBorder(void) { return sWorld?sWorldBorder:NULL; }
+const u16 *XgbaTreRoomPalette(void) { return sWorld?sWorldColours:NULL; }
+const u16 *XgbaTreRoomNpcArt(void) { return sWorld?sWorldNpc:NULL; }
+
+void XgbaGoldenrodOriginalEvent(struct ScriptContext *ctx)
+{
+    if (sWorld!=2 || gSaveBlock1Ptr->location.mapGroup!=sWorldGroup ||
+        gSaveBlock1Ptr->location.mapNum!=sWorldMap || gSpecialVar_LastTalked!=1u)
+        return;
+    gXgbaGoldenrodNpcWitness[0]++;
+    ScriptJump(ctx,sWorldHnsEvent+XGBA_HNS_HEADER);
+}
+
+static void XgbaTreOriginalText(struct ScriptContext *ctx,u32 part)
+{
+    if (sWorld==1 && gSaveBlock1Ptr->location.mapGroup==sWorldGroup &&
+        gSaveBlock1Ptr->location.mapNum==sWorldMap && gSpecialVar_LastTalked==1u)
+        ScriptCall(ctx,sWorldTreTextCall[part]);
+}
+void XgbaTreOriginalIntro(struct ScriptContext *ctx) { XgbaTreOriginalText(ctx,0u); }
+void XgbaTreOriginalGift(struct ScriptContext *ctx) { XgbaTreOriginalText(ctx,1u); }
+void XgbaTreOriginalRepeat(struct ScriptContext *ctx) { XgbaTreOriginalText(ctx,2u); }

@@ -3,27 +3,38 @@ from pathlib import Path
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 ROOT=Path(__file__).resolve().parents[1]
 cli=argparse.ArgumentParser(description="Privately verify Burned Tower in native mGBA")
 cli.add_argument("--upstream",type=Path,required=True)
 cli.add_argument("--private-input",type=Path,required=True)
 cli.add_argument("--emulator",type=Path,required=True)
+cli.add_argument("--goldenrod",type=Path)
+cli.add_argument("--rocket-pages",type=Path)
+cli.add_argument("--rocket-preflight",type=Path)
 args=cli.parse_args()
+three=args.goldenrod is not None
+if three != bool(args.rocket_pages) or three != bool(args.rocket_preflight):
+ cli.error("Gold and Rocket provider inputs must be selected together")
 priv=args.private_input.resolve()
 
 import xgba_expansion_native_acceptance as a, xgba_resource_sidecar as s, xgba_mgba_run as launch
-rom=priv/'ported-private.gba'
+rom=priv/('three-world-private.gba' if three else 'ported-private.gba')
 ident=json.loads((priv/'emerald-identity.json').read_text())
 symbol=subprocess.check_output(['arm-none-eabi-nm','-g',rom.with_suffix('.elf')],text=True)
 probe=int([r.split()[0] for r in symbol.splitlines() if r.endswith(' gXgbaExpansionProof')][0],16)
 addresses=a.rocket_fly_addresses(symbol)
-resources=json.loads((priv/'port-pages.json').read_text())['pages']
+if three:
+ gold_witness=int([r.split()[0] for r in symbol.splitlines() if r.endswith(' gXgbaGoldenrodNpcWitness')][0],16)
+ addresses+= (gold_witness,)
+rocket_dir=args.rocket_pages.resolve() if three else priv
+resources=json.loads((rocket_dir/'port-pages.json').read_text())['pages']
 with (priv/'runtime-sidecar.bin').open('wb') as out:
  out.seek(a.RESOURCE_OFFSET)
  out.write(a.PAGE_PAYLOAD)
  delta=out.tell()
- out.write((priv/'port-private.bin').read_bytes())
+ out.write((rocket_dir/'port-private.bin').read_bytes())
 resources=[dict(x,offset=x['offset']+delta) for x in resources]
 # Stock home/route assets are still read by the existing expansion loader;
 # supply the exact upstream primary/secondary/map pages to keep the witness
@@ -44,11 +55,41 @@ for place in ('LAYOUT_LITTLEROOT_TOWN','LAYOUT_ROUTE101'):
         resources.append(dict(id=name,offset=offset,length=len(payload),sha256=desc.sha256))
 for k,name in [('m','map'),('p','primary'),('s','secondary')]:
  src=next(r for r in resources if r['id']==f'tre.burned.{name}.00')
- resources.append(dict(src,id=f"rhh.{k}.{ident['layout_id']:04x}.00"))
+ resources.append(dict(src,id=f"rhh.{k}.{ident.get('layout_id',ident.get('rocket_layout')):04x}.00"))
+if three:
+ from xgba_tre_room_port import read_exact_pages
+ original=read_exact_pages(args.rocket_preflight.resolve())
+ raw_dialogue=b""
+ for label in ("text-1.bin","text-2.bin","text-4.bin"):
+  b=original[label]
+  if not 2<=len(b)<=128 or b[-1]!=0xff or b.count(0xff)!=1:
+   raise ValueError("Source dialogue exceeds its verified staging block")
+  raw_dialogue+=b.ljust(128,b"\xff")
+ with (priv/'runtime-sidecar.bin').open('ab') as out:
+  offset=out.tell()
+  out.write(raw_dialogue)
+ resources.append(dict(id="tre.burned.dialogue.00",offset=offset,length=len(raw_dialogue),
+                       sha256=hashlib.sha256(raw_dialogue).hexdigest()))
+ gold=args.goldenrod.resolve()
+ for row in json.loads((gold/'private-manifest.json').read_text())['pages']:
+  p=gold/row['file']
+  if p.parent != gold or p.name != row['file']:
+   raise AssertionError("Unexpected Goldenrod host path")
+  data=p.read_bytes()
+  if len(data)!=row['length'] or hashlib.sha256(data).hexdigest()!=row['sha256']:
+   raise AssertionError("Goldenrod provider input broke its source identity")
+  with (priv/'runtime-sidecar.bin').open('ab') as out:
+   offset=out.tell()
+   out.write(data)
+  resources.append(dict(id=row['id'],offset=offset,length=len(data),sha256=row['sha256']))
+ for k,name in [('m','grid'),('p','primary'),('s','secondary')]:
+  original=next(e for e in resources if e['id']==f'hns.goldenrod.{name}.00')
+  resources.append(dict(original,id=f"rhh.{k}.{ident['goldenrod_layout']:04x}.00"))
 boot='expansion.emerald.bridge'
 manifest=priv/'runtime-sidecar.json'
 manifest.write_text(json.dumps(dict(format=s.FORMAT,version=s.VERSION,source_identity=dict(id='rhh-emerald-burned-tower',sha256=hashlib.sha256(rom.read_bytes()).hexdigest()),data_file='runtime-sidecar.bin',resources=[dict(id=boot,offset=a.RESOURCE_OFFSET,length=a.RESOURCE_SIZE,sha256=hashlib.sha256(a.PAGE_PAYLOAD).hexdigest())]+resources)))
 emulator=args.emulator.resolve()
+party_saved=None
 try:
  for stage in ('positive','cold','negative'):
   save=priv/'runtime-private.sav'
@@ -60,6 +101,17 @@ try:
             "negative": "PASS_XGBA_ROCKET_FLY_FIRST_LEG target=emerald enabled=0"}[stage]
   if marker not in r.stdout:
    raise AssertionError(f"{stage} did not produce the expected native witness")
+  if three and stage == 'positive' and 'PASS_XGBA_THREE_WORLD_ROUTE' not in r.stdout:
+   raise AssertionError("No three-world Fly and original Goldenrod dialogue witness")
+  if three and stage in ('positive','cold'):
+   label='SAVED' if stage=='positive' else 'COLD'
+   m=re.search(r'^XGBA_THREE_WORLD_PARTY_'+label+r' ([0-9a-f]{8})$',r.stdout,re.M)
+   if not m or m[1]=='00000000':
+    raise AssertionError("Missing real party witness")
+   if stage=='positive':
+    party_saved=m[1]
+   elif m[1]!=party_saved:
+    raise AssertionError("Party bytes differ after fresh native Continue")
   if stage == 'cold':
    if "PASS_XGBA_TRE_COLD_REVISIT" not in r.stdout:
     raise AssertionError("No duplicate-refusal evidence on the cold revisit")

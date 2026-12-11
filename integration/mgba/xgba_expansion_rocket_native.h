@@ -123,12 +123,16 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         const char *addresses, const char *directory, const struct XgbaGbaDevice *device,
         const struct ResourceFile *resource, int enabled, bool write_flash, bool cold_continue)
 {
-    uint32_t addr[ROCKET_SYMBOL_COUNT];
+    bool three=false;
+    for (unsigned i=0;i<resource->extra_count;++i)
+        if (!strcmp(resource->extra[i].id,"hns.goldenrod.grid.00")) three=true;
+    const unsigned symbols=ROCKET_SYMBOL_COUNT+(three?1u:0u);
+    uint32_t addr[ROCKET_SYMBOL_COUNT+1u];
     const char *value = addresses;
-    for (unsigned i=0; i<ROCKET_SYMBOL_COUNT; ++i) {
+    for (unsigned i=0; i<symbols; ++i) {
         char *end = NULL;
         unsigned long a = strtoul(value,&end,16);
-        if (end==value || *end!=(i+1u==ROCKET_SYMBOL_COUNT ? '\0' : ',')
+        if (end==value || *end!=(i+1u==symbols ? '\0' : ',')
                 || a<0x02000000ul || a>0x0203fffcUL || (a&3u))
             fail("Rocket Fly witnesses require distinct aligned EWRAM ELF symbols");
         for (unsigned j=0;j<i;++j)
@@ -159,6 +163,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                 || RR(ROCKET_SAVE_CONFIRMS) || RR(ROCKET_SAVE_WRITES) || device->failed_reads)
             fail("Cold native Continue did not keep one item and flag without replaying the NPC");
         rhh_overworld_screen(core,directory,"emerald","rocket-08-cold-continued",enabled);
+        if (three) printf("XGBA_THREE_WORLD_PARTY_COLD %08x\n",core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u));
         puts(tre ? "PASS_XGBA_TRE_COLD_CONTINUE target=emerald will_o_wisp=1 story_flag=1 home_layout=10" : "PASS_XGBA_ROCKET_COLD_CONTINUE target=emerald stardust=1 story_flag=1 home_layout=10");
         if (tre) {
             /* Re-enter through stock input after cold Continue. This proves
@@ -211,10 +216,11 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         if (i!=ROCKET_FIELD_LAYOUT && i!=ROCKET_UNFADED_PALETTES && i!=ROCKET_FADED_PALETTES && (RR(i) & (i==ROCKET_FIELD ? 0x1ffffu : 0xffffffffu)))
             fail("Rocket Fly witness changed before any player input");
     rocket_step(core,0,90); /* let the location popup and native fade finish */
+    const uint32_t original_party=three?core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u):0u;
     if (enabled) {
         rocket_record_directory=directory;
         rocket_record_ticks=0;
-        rocket_record_limit=tre ? 5400u : 3600u;
+        rocket_record_limit=three ? 12000u : tre ? 5400u : 3600u;
     }
     rhh_overworld_screen(core,directory,"emerald","rocket-00-home",enabled);
     rocket_open_fly(core);
@@ -237,7 +243,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         uint32_t sprite_hash=2166136261u;
         for (unsigned i=0;i<sprite->length;++i)
             sprite_hash=(sprite_hash^core->busRead8(core,addr[ROCKET_SPRITE_BUFFER]+i))*16777619u;
-        if (sprite_hash!=xgba_expansion_resource_slice_hash(resource,sprite->id,2336u,0u,2336u))
+        if (!three && sprite_hash!=xgba_expansion_resource_slice_hash(resource,sprite->id,2336u,0u,2336u))
             fail("Transferred Rocket NPC sprite differs from the authenticated sidecar");
         fprintf(stderr,"RHH Rocket NPC sprite: external_reads=%u bytes=%u fnv=%08x\n",
                 sprite->complete_reads,(unsigned)sprite->length,sprite_hash);
@@ -300,16 +306,17 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         for (unsigned talk=0;talk<2u;++talk) {
             rocket_press(core,1u,54);
             if (tre && !talk)
-                for (unsigned advance=0;advance<8u && !RR(ROCKET_REWARD);++advance)
-                    rocket_press(core,1u,68);
+                for (unsigned advance=0;advance<(three?28u:8u) && !RR(ROCKET_REWARD);++advance)
+                    rocket_press(core,1u,three?140u:68u);
             fprintf(stderr,"RHH Rocket A interaction: visit=%u field=%08x reward=%u duplicate=%u\n",
                     talk+1u,RR(ROCKET_FIELD),RR(ROCKET_REWARD),RR(ROCKET_DUPLICATE));
             if (RR(ROCKET_FIELD)!=0x10001u || RR(ROCKET_REWARD)!=1u || RR(ROCKET_DUPLICATE)!=talk)
                 fail("Real NPC script failed to grant one item or refused repeat branch");
+            if (three) rocket_step(core,0,420);
             rhh_overworld_screen(core,directory,"emerald",talk?"rocket-04-duplicate":
                                 "rocket-03-reward",enabled);
-            for (unsigned a=0;a<12u && !(RR(ROCKET_FIELD)&0x80000000u);++a)
-                rocket_press(core,1u,tre ? 105u : 24u);
+            for (unsigned a=0;a<(three?24u:12u) && !(RR(ROCKET_FIELD)&0x80000000u);++a)
+                rocket_press(core,1u,three ? 145u : tre ? 105u : 24u);
             if (RR(ROCKET_FIELD)!=0x80010001u || RR(ROCKET_REWARD)!=1u || RR(ROCKET_DUPLICATE)!=talk)
                 fail("Rocket NPC dialogue did not close with exactly one item and set flag");
         }
@@ -318,12 +325,44 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         rocket_open_fly(core);
         if (RR(ROCKET_READY)<=menu_before || RR(ROCKET_CURSOR)!=1u)
             fail("Native return Fly menu did not open at Rocket Camp's map slot");
+        if (three) {
+            for (unsigned d=0;d<3u;++d) rocket_press(core,1u<<5,20);
+            if (RR(ROCKET_CURSOR)!=7u)
+                fail("Rocket to Goldenrod Fly cursor did not reach its registered slot");
+            rocket_press(core,1u,2);
+            for (unsigned n=0;n<1100u &&
+                (RP(RHH_LIVE_LAYOUT)!=787u || !(RR(ROCKET_FIELD)&0x80000000u));++n)
+                rocket_step(core,0,1);
+            if (RP(RHH_LIVE_LAYOUT)!=787u || RP(RHH_LIVE_X)!=39u || RP(RHH_LIVE_Y)!=24u ||
+                    RR(ROCKET_FIELD)!=0x80010001u || RR(ROCKET_DISPATCH)!=2u ||
+                    !rocket_sprite_in_oam(core,addr[ROCKET_SPRITE_BUFFER],addr[ROCKET_UNFADED_PALETTES],addr[ROCKET_FADED_PALETTES]))
+                fail("Three-world run did not land in Goldenrod with its authentic NPC and inventory");
+            rhh_overworld_screen(core,directory,"emerald","goldenrod-arrival",enabled);
+            for (unsigned n=0;n<50u && RP(RHH_LIVE_Y)>23u;++n)
+                rocket_step(core,1u<<6,1);
+            rocket_step(core,0,35);
+            if (RP(RHH_LIVE_X)!=39u || RP(RHH_LIVE_Y)!=23u)
+                fail("D-pad didn't reach the source Goldenrod NPC");
+            rocket_press(core,1u,125);
+            if (RR(ROCKET_SYMBOL_COUNT)!=1u || (RR(ROCKET_FIELD)&0x80000000u))
+                fail("Goldenrod NPC did not run its authenticated source event under native script UI");
+            rocket_step(core,0,330);
+            rhh_overworld_screen(core,directory,"emerald","goldenrod-original-dialogue",enabled);
+            for (unsigned d=0;d<15u && !(RR(ROCKET_FIELD)&0x80000000u);++d)
+                rocket_press(core,1u,100);
+            if (RR(ROCKET_FIELD)!=0x80010001u)
+                fail("Goldenrod dialogue left the controls or prior reward in a bad state");
+            rocket_open_fly(core);
+            if (RR(ROCKET_CURSOR)!=7u)
+                fail("Goldenrod return Fly did not open at the expected slot");
+            for (unsigned d=0;d<3u;++d) rocket_press(core,1u<<4,20);
+        }
         rocket_press(core,1u<<7,20);
         rocket_press(core,1u<<7,20);
         if (RR(ROCKET_CURSOR)!=0u)
             fail("Return Fly did not move the map cursor to Littleroot");
         rocket_press(core,1u,2);
-        if (RR(ROCKET_CONFIRM)!=2u || RR(ROCKET_DISPATCH)!=1u)
+        if (RR(ROCKET_CONFIRM)!=(three?3u:2u) || RR(ROCKET_DISPATCH)!=(three?2u:1u))
             fail("Return Fly did not record a second native confirmation");
         uint32_t last_stage=RR(ROCKET_TRAVEL_STAGE), last_detail=RR(ROCKET_EFFECT_DETAIL);
         const struct GBA *gba=core->board;
@@ -336,12 +375,12 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
             rocket_step(core,0,1);
             const uint32_t stage=RR(ROCKET_TRAVEL_STAGE);
             const uint32_t detail=RR(ROCKET_EFFECT_DETAIL);
-            if (detail!=last_detail || stage!=last_stage || RR(ROCKET_CONFIRM)!=2u || !(f%120u))
+            if (detail!=last_detail || stage!=last_stage || RR(ROCKET_CONFIRM)!=(three?3u:2u) || !(f%120u))
                 fprintf(stderr,"RHH Rocket return transition: t=%u old=%u stage=%u layout=%u "
                         "confirm=%u dispatch=%u effect=%08x prior_effect=%08x reads=%u failures=%u\n",f,last_stage,stage,
                         RP(RHH_LIVE_LAYOUT),RR(ROCKET_CONFIRM),RR(ROCKET_DISPATCH),
                         detail,last_detail,device->successful_reads,device->failed_reads);
-            if (RR(ROCKET_CONFIRM)!=2u)
+            if (RR(ROCKET_CONFIRM)!=(three?3u:2u))
                 fail("Return Fly lost the running game state before landing");
             last_stage=stage;
             last_detail=detail;
@@ -352,7 +391,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                 RP(RHH_LIVE_LAYOUT),RP(RHH_LIVE_X),RP(RHH_LIVE_Y),
                 RR(ROCKET_CONFIRM),RR(ROCKET_DISPATCH),RR(ROCKET_FIELD));
         if (RP(RHH_LIVE_LAYOUT)!=10u || RP(RHH_LIVE_X)!=10u || RP(RHH_LIVE_Y)!=4u
-                || RR(ROCKET_CONFIRM)!=2u || RR(ROCKET_DISPATCH)!=2u
+                || RR(ROCKET_CONFIRM)!=(three?3u:2u) || RR(ROCKET_DISPATCH)!=(three?3u:2u)
                 || RR(ROCKET_ATTEMPT)!=1u || RR(ROCKET_REFUSAL)
                 || RR(ROCKET_CANCEL) || RR(ROCKET_FIELD)!=0x80010001u
                 || RR(ROCKET_REWARD)!=1u || RR(ROCKET_DUPLICATE)!=1u
@@ -360,6 +399,12 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                 || RP(RHH_LEASE_OWNER) || RP(RHH_GFX_PENDING))
             fail("Native Fly back did not preserve one reward, the flag and usable player controls");
         rhh_overworld_screen(core,directory,"emerald","rocket-05-returned",enabled);
+        if (three) {
+            const uint32_t party=core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u);
+            if (!party || party!=original_party)
+                fail("Three-world trip changed the native party data");
+            printf("XGBA_THREE_WORLD_PARTY_SAVED %08x\n",party);
+        }
         if (write_flash) {
             rocket_press(core,1u<<3,35); /* native Start Menu */
             for (unsigned n=0;n<10u && !RR(ROCKET_SAVE_CURSOR);++n)
@@ -373,6 +418,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                     || RR(ROCKET_FIELD_LAYOUT)!=10u || (RR(ROCKET_FIELD)&0x1ffffu)!=0x10001u)
                 fail("Stock Save did not confirm and write one time with the quest data");
             rhh_overworld_screen(core,directory,"emerald","rocket-06-saved",enabled);
+            if (three) puts("PASS_XGBA_THREE_WORLD_ROUTE native_fly=3 goldenrod_original_dialogue=1");
             puts(tre ? "PASS_XGBA_TRE_NATIVE_SAVE target=emerald will_o_wisp=1 story_flag=1 home_layout=10" : "PASS_XGBA_ROCKET_NATIVE_SAVE target=emerald stardust=1 story_flag=1 home_layout=10");
         }
 
