@@ -167,6 +167,29 @@ def overlay(source: Path, target: str):
             directory.rmdir()
 
 
+def fly_prerequisites(original: str) -> str:
+    """Seed only a starter, move and badges before the stock field UI runs."""
+    from xgba_expansion_source_adapter import _one
+
+    text = _one(original, '#include "constants/layouts.h"',
+                '#include "constants/layouts.h"\n#include "constants/moves.h"',
+                "Rocket Camp Fly move constants")
+    return _one(text, "    WarpIntoMap();\n    XgbaExpansionLiveStage(4u);", """    /* Fixture only: enable the real Start -> Pokemon -> Fly menus.
+     * Do not select a menu entry, dispatch a warp, or seed any reward. */
+    if (!IS_FRLG)
+        ScriptGiveMon(SPECIES_TAILLOW, 5, ITEM_NONE);
+    if (gPlayerPartyCount == 1)
+    {
+        SetMonMoveSlot(&gPlayerParty[0], MOVE_FLY, 1);
+        FlagSet(FLAG_SYS_POKEMON_GET);
+        FlagSet(IS_FRLG ? FLAG_BADGE03_GET : FLAG_BADGE06_GET);
+        FlagSet(IS_FRLG ? FLAG_WORLD_MAP_PALLET_TOWN : FLAG_VISITED_LITTLEROOT_TOWN);
+        FlagSet(IS_FRLG ? FLAG_WORLD_MAP_VIRIDIAN_CITY : FLAG_VISITED_OLDALE_TOWN);
+    }
+    WarpIntoMap();
+    XgbaExpansionLiveStage(4u);""", "Rocket Camp playable new-game prerequisites")
+
+
 def fly_routes(original: str, camp: Camp) -> str:
     """Install the camp only in the real Fly menu and native warp dispatch."""
     from xgba_expansion_source_adapter import _one
@@ -178,6 +201,9 @@ def fly_routes(original: str, camp: Camp) -> str:
 
 EWRAM_DATA volatile u32 gXgbaRocketCampMenuAttempts = 0;
 EWRAM_DATA volatile u32 gXgbaRocketCampMenuRefusals = 0;
+EWRAM_DATA volatile u32 gXgbaRocketFlyMenuFrames = 0;
+EWRAM_DATA volatile u32 gXgbaRocketFlyCursorSection = 0;
+EWRAM_DATA volatile u32 gXgbaRocketFlyMenuCancels = 0;
 
 static bool32 XgbaRocketMenuIsCamp(u16 section)
 {{
@@ -202,6 +228,17 @@ static bool32 XgbaRocketCampPageAvailable(void)
     # A missing provider refuses selection; the player remains on the Fly
     # screen and can leave with the original B-button path.
     text = _one(original, anchor, declarations + "\n" + anchor, "Rocket Camp Fly menu")
+    ready = "        switch (DoRegionMapInputCallback())"
+    text = _one(text, anchor + "\n    if (sFlyMap->state == 0)\n    {\n" + ready,
+                anchor + """
+    if (sFlyMap->state == 0)
+    {
+        gXgbaRocketFlyMenuFrames++;
+        gXgbaRocketFlyCursorSection = sFlyMap->regionMap.mapSecId;
+""" + ready, "Rocket Camp ready Fly menu cursor")
+    cancel = "        case MAP_INPUT_B_BUTTON:\n"
+    text = _one(text, cancel, cancel + "            gXgbaRocketFlyMenuCancels++;\n",
+                "Rocket Camp native Fly cancellation")
     a = "        case MAP_INPUT_A_BUTTON:\n            if (sFlyMap->regionMap.mapSecType"
     text = _one(text, a, """        case MAP_INPUT_A_BUTTON:
             if (XgbaRocketMenuIsCamp(sFlyMap->regionMap.mapSecId))

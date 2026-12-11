@@ -78,6 +78,8 @@ class RocketFixtureTests(unittest.TestCase):
                                      ["OldaleTown", "XgbaRocketCamp"])
                     source = (
                         "static void CB_HandleFlyMapInput(void)\n{\n"
+                        "    if (sFlyMap->state == 0)\n    {\n"
+                        "        switch (DoRegionMapInputCallback())\n"
                         "        case MAP_INPUT_A_BUTTON:\n"
                         "            if (sFlyMap->regionMap.mapSecType == CAN_FLY) { }\n"
                         "        case MAP_INPUT_B_BUTTON:\n"
@@ -86,6 +88,9 @@ class RocketFixtureTests(unittest.TestCase):
                     )
                     patched = fixture.fly_routes(source, camp)
                     self.assertIn("XgbaExpansionPageRelease();", patched)
+                    self.assertIn("gXgbaRocketFlyMenuFrames++;", patched)
+                    self.assertIn("gXgbaRocketFlyCursorSection = sFlyMap->regionMap.mapSecId;", patched)
+                    self.assertIn("MAP_INPUT_B_BUTTON:\n            gXgbaRocketFlyMenuCancels++;", patched)
                     self.assertIn("gXgbaRocketCampMenuRefusals++;\n                    break;", patched)
                     self.assertIn("ReturnToFieldFromFlyMapSelect();", patched)
                     self.assertIn('XgbaExpansionPageAcquire("rhh.m.0002.00", 392u)', patched)
@@ -95,6 +100,24 @@ class RocketFixtureTests(unittest.TestCase):
             self.assertEqual({p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()},
                              originals)
 
+
+    def test_fly_prerequisites_only_touch_the_native_new_game_path(self):
+        original = (
+            '#include "constants/layouts.h"\n'
+            "    WarpIntoMap();\n    XgbaExpansionLiveStage(4u);\n"
+            "    WarpIntoMap();\n    OtherTransition();\n"
+        )
+        seeded = fixture.fly_prerequisites(original)
+        self.assertIn("SetMonMoveSlot(&gPlayerParty[0], MOVE_FLY, 1);", seeded)
+        self.assertIn("FLAG_BADGE03_GET : FLAG_BADGE06_GET", seeded)
+        self.assertIn("FLAG_WORLD_MAP_VIRIDIAN_CITY : FLAG_VISITED_OLDALE_TOWN", seeded)
+        self.assertEqual(seeded.count("WarpIntoMap();"), 2)
+        self.assertIn("WarpIntoMap();\n    OtherTransition();", seeded)
+        self.assertNotIn(fixture.ITEM, seeded)
+        self.assertNotIn(fixture.FLAG, seeded)
+        self.assertNotIn("SetWarpDestination", seeded)
+        with self.assertRaisesRegex(RuntimeError, "playable new-game prerequisites"):
+            fixture.fly_prerequisites(original.replace("4u", "7u"))
 
     def test_private_page_does_not_overwrite_original_entries(self):
         with tempfile.TemporaryDirectory() as tmp:
