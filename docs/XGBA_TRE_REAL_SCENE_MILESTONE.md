@@ -64,7 +64,9 @@ claim flag. The J&J project is not involved.
   equivalent stock Emerald commands; it is not a foreign script interpreter.
 - Interacting again takes the repeat branch without increasing the count.
   Stock Fly home, Save, and a new mGBA process's title-screen Continue leave
-  exactly one Will-O-Wisp TM and the isolated claim flag.
+  exactly one Will-O-Wisp TM and the isolated claim flag. A second Fly trip
+  after that cold Continue took the no-reward branch again without rewriting
+  a byte of the original Flash save.
 - Pack off: the Fly selection refuses before warp. The player cancels and
   regains control in Littleroot without a reward or claim flag.
 - Only this scene is wired up. No full campaign import, public ROM, Flash,

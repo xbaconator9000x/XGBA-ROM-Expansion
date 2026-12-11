@@ -160,6 +160,31 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
             fail("Cold native Continue did not keep one item and flag without replaying the NPC");
         rhh_overworld_screen(core,directory,"emerald","rocket-08-cold-continued",enabled);
         puts(tre ? "PASS_XGBA_TRE_COLD_CONTINUE target=emerald will_o_wisp=1 story_flag=1 home_layout=10" : "PASS_XGBA_ROCKET_COLD_CONTINUE target=emerald stardust=1 story_flag=1 home_layout=10");
+        if (tre) {
+            /* Re-enter through stock input after cold Continue. This proves
+             * the actual repeat refusal survives restart, not just flag bits. */
+            rocket_step(core,0,90);
+            rocket_open_fly(core);
+            if (RR(ROCKET_CURSOR)!=0u)
+                fail("Cold Burned Tower fixture did not reopen Fly at Littleroot");
+            rocket_press(core,1u<<6,20);
+            rocket_press(core,1u<<6,20);
+            if (RR(ROCKET_CURSOR)!=1u)
+                fail("Cold Burned Tower Fly cursor did not reach the external slot");
+            rocket_press(core,1u,2);
+            for (unsigned n=0;n<1500u &&
+                    (RR(ROCKET_FIELD_LAYOUT)!=786u || !(RR(ROCKET_FIELD)&0x80000000u));++n)
+                rocket_step(core,0,1);
+            if (RR(ROCKET_FIELD_LAYOUT)!=786u || RR(ROCKET_FIELD)!=0x80010001u)
+                fail("Cold re-entry did not reach the real room with its claim and item intact");
+            rocket_step(core,1u<<6,12);
+            rocket_step(core,0,40);
+            rocket_press(core,1u,85);
+            if (RR(ROCKET_REWARD) || RR(ROCKET_DUPLICATE)!=1u ||
+                    (RR(ROCKET_FIELD)&0x1ffffu)!=0x10001u || device->failed_reads)
+                fail("Burned Tower cold revisit did not refuse a duplicate reward");
+            puts("PASS_XGBA_TRE_COLD_REVISIT will_o_wisp=1 duplicate_refusal=1");
+        }
         return;
     }
     const struct ExtraResourceFile *camp=NULL, *sprite=NULL;

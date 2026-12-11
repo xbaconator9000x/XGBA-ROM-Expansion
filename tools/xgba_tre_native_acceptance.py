@@ -53,12 +53,18 @@ try:
  for stage in ('positive','cold','negative'):
   save=priv/'runtime-private.sav'
   if stage=='positive':save.write_bytes(b'\xff'*0x20000)
+  digest_before = hashlib.sha256(save.read_bytes()).hexdigest() if stage=='cold' else None
   r=launch.launch(rom,manifest,boot,emulator=emulator,frames=1200,probe_address=probe,expansion_dir=priv,expansion_target='emerald',expansion_overworld=True,
            expansion_rocket=addresses,rocket_flash=save if stage!='negative' else None,rocket_continue=stage=='cold',disabled=stage=='negative',extra_resource_ids=tuple(x['id'] for x in resources))
   marker = {"positive": "PASS_XGBA_TRE_NATIVE_SAVE", "cold": "PASS_XGBA_TRE_COLD_CONTINUE",
             "negative": "PASS_XGBA_ROCKET_FLY_FIRST_LEG target=emerald enabled=0"}[stage]
   if marker not in r.stdout:
    raise AssertionError(f"{stage} did not produce the expected native witness")
+  if stage == 'cold':
+   if "PASS_XGBA_TRE_COLD_REVISIT" not in r.stdout:
+    raise AssertionError("No duplicate-refusal evidence on the cold revisit")
+   if hashlib.sha256(save.read_bytes()).hexdigest() != digest_before:
+    raise AssertionError("Cold revisit unexpectedly rewrote the Flash save")
   print(stage, marker, flush=True)
 finally:
  (priv/'runtime-private.sav').unlink(missing_ok=True)
