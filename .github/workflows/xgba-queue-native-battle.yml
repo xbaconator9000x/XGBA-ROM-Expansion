@@ -81,9 +81,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify host tests and install the original ARM toolchain
         run: |
-          python3 -m unittest discover -s tests -p 'test_xgba_expansion*.py'
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends binutils-arm-none-eabi gcc-arm-none-eabi libnewlib-arm-none-eabi build-essential cmake ninja-build pkg-config libpng-dev python3-pil
+          /usr/bin/python3 -m unittest discover -s tests -p 'test_xgba_expansion*.py'
       - name: Clone the exact RHH and mGBA releases used by the native queue
         run: |
           git clone --depth 1 --recurse-submodules --branch expansion/1.17.2 https://github.com/rh-hideout/pokeemerald-expansion.git upstream
@@ -93,11 +93,11 @@ jobs:
           test "$(git -C upstream-mgba rev-parse HEAD)" = fd9dc5c2cbf234365068855851107e762fc6211b
       - name: Build the ROM containing the opt-in Rocket Camp, then verify source restoration
         run: |
-          python3 tools/xgba_expansion_source_adapter.py --source upstream --target "${{ matrix.target }}" --require-tag expansion/1.17.2 --build --overworld-play --fly-ui-witness --rocket-fixture
+          /usr/bin/python3 tools/xgba_expansion_source_adapter.py --source upstream --target "${{ matrix.target }}" --require-tag expansion/1.17.2 --build --overworld-play --fly-ui-witness --rocket-fixture
           test -z "$(git -C upstream status --porcelain)"
       - name: Boot the fixture ROM and run native home-map movement in both provider modes
         run: |
-          python3 tools/xgba_expansion_native_acceptance.py --source upstream --mgba upstream-mgba --target "${{ matrix.target }}" --output native-rocket-boot-evidence --overworld-play --rocket-fixture
+          /usr/bin/python3 tools/xgba_expansion_native_acceptance.py --source upstream --mgba upstream-mgba --target "${{ matrix.target }}" --output native-rocket-boot-evidence --overworld-play --rocket-fixture
           test -z "$(git -C upstream status --porcelain)"
           test ! -e native-rocket-boot-evidence/xgba-private-test-sidecar.bin
           test ! -e native-rocket-boot-evidence/xgba-private-test-manifest.json
