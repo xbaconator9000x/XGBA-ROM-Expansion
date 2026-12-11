@@ -109,3 +109,28 @@ class RocketFixtureTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "replace an existing"):
                 fixture.append_private_page(sidecar, camp, [entry])
             self.assertEqual(sidecar.read_bytes(), b"existing" + page)
+
+
+    def test_frlg_requires_and_uses_a_separate_unused_persistent_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            groups, layouts, event = self.install_source(root)
+            group = "gMapGroup_TownsAndRoutes_Frlg"
+            groups.write_text(json.dumps({"group_order": [group], group: ["ViridianCity_Frlg"]}))
+            (root / "data/maps/OldaleTown").rename(root / "data/maps/ViridianCity_Frlg")
+            data = json.loads(layouts.read_text())
+            data["layouts"][0].update(id="LAYOUT_VIRIDIAN_CITY", layout_version="frlg")
+            layouts.write_text(json.dumps(data))
+            event.write_text('\t.include "data/maps/ViridianCity_Frlg/scripts.inc"\n')
+            fr_flags = root / "include/constants/flags_frlg.h"
+            fr_flags.write_text("#define FLAG_FOUND_BOTH_VERMILION_GYM_SWITCHES 0x264\n")
+            with self.assertRaisesRegex(ValueError, "flag no longer free"):
+                with fixture.overlay(root, "firered"):
+                    self.fail("Used Emerald's occupied FRLG reward flag")
+            with fr_flags.open("a") as flags:
+                flags.write("#define FLAG_UNUSED_0x4A7 0x4A7 // Unused Flag\n")
+            for target in ("firered", "leafgreen"):
+                with fixture.overlay(root, target) as camp:
+                    script = (root / f"data/maps/{camp.name}/scripts.inc").read_text()
+                    self.assertIn(f"setflag {fixture.FRLG_FLAG}", script)
+                    self.assertNotIn(fixture.FLAG, script)

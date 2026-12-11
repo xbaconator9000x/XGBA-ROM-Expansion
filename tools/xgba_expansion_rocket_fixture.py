@@ -19,7 +19,8 @@ from xgba_expansion_map_pages import LAYOUT_VERSION, safe_source_path, source_la
 WIDTH = HEIGHT = 14
 LANDING = (7, 9)
 NPC = (7, 5)
-FLAG = "FLAG_UNUSED_0x264"  # Non-temp, non-daily slot in the pinned source.
+FLAG = "FLAG_UNUSED_0x264"  # Emerald only; 0x264 is occupied in FRLG.
+FRLG_FLAG = "FLAG_UNUSED_0x4A7"
 ITEM = "ITEM_STARDUST"
 SCRIPT = f"""XgbaRocketCamp_Reward::
     lock
@@ -91,8 +92,10 @@ def overlay(source: Path, target: str):
     group_path = safe_source_path(source, "data/maps/map_groups.json")
     layouts_path = safe_source_path(source, "data/layouts/layouts.json")
     event_path = safe_source_path(source, "data/event_scripts.s")
-    flags = safe_source_path(source, "include/constants/flags.h").read_text()
-    if not re.search(rf"^#define {FLAG}\s+0x264\s*// Unused Flag", flags, re.M):
+    flag_file = "flags_frlg.h" if frlg else "flags.h"
+    flag_name, flag_id = (FRLG_FLAG, "4A7") if frlg else (FLAG, "264")
+    flags = safe_source_path(source, f"include/constants/{flag_file}").read_text()
+    if not re.search(rf"^#define {flag_name}\s+0x{flag_id}\s*// Unused Flag", flags, re.M):
         raise ValueError("Dedicated persistent fixture flag no longer free")
     # RHH mapjson groups may rewrite this tracked file during make.
     heal_path = safe_source_path(source, "src/data/heal_locations.json")
@@ -147,7 +150,7 @@ def overlay(source: Path, target: str):
             directory.mkdir()
             created.append(directory)
         (map_dir / "map.json").write_text(json.dumps(header, indent=2) + "\n")
-        (map_dir / "scripts.inc").write_text(f"{name}_MapScripts::\n    .byte 0\n\n" + SCRIPT)
+        (map_dir / "scripts.inc").write_text(f"{name}_MapScripts::\n    .byte 0\n\n" + SCRIPT.replace(FLAG, flag_name))
         (layout_dir / "map.bin").write_bytes(_grid(grass, path, external=False))
         group_path.write_text(json.dumps(groups, indent=2) + "\n")
         layouts_path.write_text(json.dumps(layouts, indent=2) + "\n")
