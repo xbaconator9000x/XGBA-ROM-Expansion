@@ -21,6 +21,21 @@ PALETTE = PIC-32
 PORTRAIT_SHA = "2216c50e8556bb8b114bf37258ec2e002d5f85098f764cf35904efbdeae68659"
 
 
+def verified_roster(rom):
+    if rom.digest != SOURCE_HASH:
+        raise ValueError("Need the exact Team Rocket Edition donor")
+    desc=0x50e9b8+48*TRAINER
+    data=checked(rom,desc,48)
+    if data[15:22]!=bytes.fromhex("cdbbc4bbbeff00") or data[28]!=4 or data[14]!=165:
+        raise ValueError("Original Sajadi trainer record changed")
+    roster=checked(rom,pointer(rom,desc,144),144)
+    for i, (sp,lv) in enumerate(ROSTER):
+        entry=roster[36*i:36*(i+1)]
+        if struct.unpack_from("<H",entry,20)[0]!=sp or entry[26]!=lv or any(entry[12:20]+entry[22:26]):
+            raise ValueError("Unsupported original move/item/species data")
+    return roster
+
+
 def pack(source, decoder):
     rom = BinaryMapDiscovery(source)
     if rom.digest != SOURCE_HASH:
@@ -41,15 +56,7 @@ def pack(source, decoder):
         e=raw.index(255)
         if e==0:raise ValueError("Missing original battle dialogue")
         dialogue.append(raw[:e+1].ljust(128,b"\xff"))
-    desc=0x50e9b8+48*TRAINER
-    data=checked(rom,desc,48)
-    if data[15:22]!=bytes.fromhex("cdbbc4bbbeff00") or data[28]!=4 or data[14]!=165:
-        raise ValueError("Original Sajadi trainer record changed")
-    roster=checked(rom,pointer(rom,desc,144),144)
-    for i, (sp,lv) in enumerate(ROSTER):
-        entry=roster[36*i:36*(i+1)]
-        if struct.unpack_from("<H",entry,20)[0]!=sp or entry[26]!=lv or any(entry[12:20]+entry[22:26]):
-            raise ValueError("Unsupported original move/item/species data")
+    verified_roster(rom)
     data_at=pointer(rom,DONOR_GFX_TABLE+4*0x175,36)
     _,tag,_,size,w,h=struct.unpack("<6H",checked(rom,data_at,12))
     if (tag,size,w,h)!=(0x1133,256,16,32):

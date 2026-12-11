@@ -9,6 +9,12 @@
 #include "constants/flags.h"
 #include "constants/opponents.h"
 #include "battle_setup.h"
+#ifdef XGBA_MIXED_KIM
+#include "battle.h"
+#include "data.h"
+#include "event_object_movement.h"
+#include "constants/event_objects.h"
+#endif
 #endif
 #include "XGBA_HNS_NPC_HEADER"
 

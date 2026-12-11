@@ -50,23 +50,26 @@ def runtime_rows(rows, field_slots=1):
         raise ValueError("Unsupported count of field art slots")
     if len({(r["world"], r["local"]) for r in rows}) != len(rows):
         raise ValueError("Duplicate local object in the same import room")
-    if len({(r["world"], r.get("slot", 0)) for r in rows}) != len(rows):
+    external = [r for r in rows if not r.get("stock_field")]
+    if len({(r["world"], r.get("slot", 0)) for r in external}) != len(external):
         raise ValueError("Duplicate field art slot in the same import room")
     if any(len({r[k] for r in rows})!=len(rows) for k in ("engine","prefix")):
         raise ValueError("Imported trainers must use distinct native flags and namespaces")
     for r in rows:
         if not 0<r["world"]<=255 or not 0<r["local"]<=255 or not 0<r["source"]<=65535:
             raise ValueError("Out-of-range imported trainer identity")
-        if not 0 <= r.get("slot", 0) < field_slots:
+        if not r.get("stock_field") and not 0 <= r.get("slot", 0) < field_slots:
             raise ValueError("Unallocated field art slot")
         if not re.fullmatch(r"[a-z0-9]+(?:\.[a-z0-9]+)+",r["prefix"]):
             raise ValueError("Invalid imported trainer resource namespace")
-    return "".join(
-        f'    {{ {r["world"]}, {r["local"]}, {r.get("slot", 0)}, {r["engine"]}, {r["pic"]}, '
-        f'{int(r["indoor"])}, {r["source"]}, "{r["prefix"]}.field.00", '
-        f'"{r["prefix"]}.text.00", "{r["prefix"]}.portrait.00" }},\n'
-        for r in rows
-    )
+    def row(r):
+        prefix = r["prefix"]
+        field = "NULL" if r.get("stock_field") else f'"{prefix}.field.00"'
+        return (f'    {{ {r["world"]}, {r["local"]}, {r.get("slot", 0)}, {r["engine"]}, {r["pic"]}, '
+                f'{int(r["indoor"])}, {r["source"]}, {field}, '
+                f'"{prefix}.text.00", "{prefix}.portrait.00" }},\n')
+    return "".join(map(row, rows))
+
 
 
 ENTRY = """
@@ -189,7 +192,23 @@ def lead(text):
         SetMonMoveSlot(&gPlayerParty[0], MOVE_FLY, 1);""","Battle-ready native Fly lead")
 
 
-def changes(src,camp,bryan=False,kim=False):
+MIXED_KIM_ENTRY = (
+    KIM_ENTRY[:KIM_ENTRY.index("        .party =")]
+    + """        .party = &gXgbaMixedKimParty,
+    },
+""")
+
+def mixed_move_observer(text):
+    anchor = "    PrepareStringBattle(STRINGID_USEDMOVE, gBattlerAttacker);"
+    index = text.index("static void Cmd_printattackstring(void)\n{")
+    tail = text[index:].replace(anchor, """    extern void XgbaMixedObserveMove(void);
+    XgbaMixedObserveMove();
+""" + anchor, 1)
+    if tail == text[index:]:
+        raise ValueError("Missing battle attack text hook")
+    return text[:index] + tail
+
+def changes(src,camp,bryan=False,kim=False,mixed=False):
     out={
       src/"data/maps"/camp.name/"map.json":map_event,
       src/"include/constants/opponents.h":lambda s:_one(s,"#define TRAINERS_COUNT_EMERALD     855",
@@ -199,15 +218,23 @@ def changes(src,camp,bryan=False,kim=False):
                  if kim else "#define TRAINERS_COUNT_EMERALD     857")
              if bryan else "#define TRAINERS_COUNT_EMERALD     856"),"Isolated native trainer IDs"),
       src/"include/constants/event_objects.h":lambda s:_one(s,"    NUM_OBJ_EVENT_GFX",
-         "    OBJ_EVENT_GFX_XGBA_SAJADI,\n"+("    OBJ_EVENT_GFX_XGBA_KIM,\n" if kim else "")+"    NUM_OBJ_EVENT_GFX","Isolated field graphics ID"),
+         "    OBJ_EVENT_GFX_XGBA_SAJADI,\n"+("    OBJ_EVENT_GFX_XGBA_KIM,\n" if kim and not mixed else "")+"    NUM_OBJ_EVENT_GFX","Isolated field graphics ID"),
       src/"include/constants/trainers.h":lambda s:_one(s,"    TRAINER_CLASS_COUNT,",
          "    TRAINER_CLASS_XGBA_FIREBREATHER,\n    TRAINER_CLASS_COUNT,","Isolated source class"),
       src/"src/battle_main.c":lambda s:_one(s,'    [TRAINER_CLASS_KINDLER] = { _("KINDLER"), 8 },',
          '    [TRAINER_CLASS_KINDLER] = { _("KINDLER"), 8 },\n    [TRAINER_CLASS_XGBA_FIREBREATHER] = { _("FIREBREATHER"), 8 },',"Retain source class name"),
-      src/"src/data.c":lambda s:_one(s,'#include "data/trainers.h"','#include "data/trainers.h"\n'+ENTRY+(BRYAN_ENTRY if bryan else '')+(KIM_ENTRY if kim else ''),"Compile private trainer fixture entry"),
+      src/"src/data.c":lambda s:_one(s,'#include "data/trainers.h"','#include "data/trainers.h"\n'+ENTRY+(BRYAN_ENTRY if bryan else '')+((MIXED_KIM_ENTRY if mixed else KIM_ENTRY) if kim else ''),"Compile private trainer fixture entry"),
       src/"src/battle_gfx_sfx_util.c":portrait,
       src/"src/battle_setup.c":environment,
     }
     for name in ROCKET_SPRITE_DECLARATIONS:
-        out[src/"src/data/object_events"/name]=lambda s,n=name:field_graphics(s,n,kim)
+        out[src/"src/data/object_events"/name]=lambda s,n=name:field_graphics(s,n,kim and not mixed)
+    if mixed:
+        p=src/"src/data.c"
+        add_entry=out[p]
+        anchor="const struct Trainer gTrainers[DIFFICULTY_COUNT][TRAINERS_COUNT] ="
+        out[p]=lambda s:_one(add_entry(s),anchor,
+            "EWRAM_DATA struct TrainerMon gXgbaMixedKimParty = {0};\n"+anchor,
+            "Allocate one mutable mixed trainer party member")
+        out[src/"src/battle_script_commands.c"] = mixed_move_observer
     return out

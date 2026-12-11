@@ -16,7 +16,17 @@ extern u16 gObjectEventPic_XgbaImportedTrainer2[];
 #endif
 EWRAM_DATA ALIGNED(4) u8 gXgbaImportedTrainerText[256] = {0};
 /* One portrait counter and one native defeat flag witness per row. */
-EWRAM_DATA volatile u32 gXgbaImportedTrainerWitness[2u*ARRAY_COUNT(sImportedTrainers)] = {0};
+#ifdef XGBA_MIXED_KIM
+#define XGBA_MIXED_WITNESS_WORDS 1u
+#else
+#define XGBA_MIXED_WITNESS_WORDS 0u
+#endif
+EWRAM_DATA volatile u32 gXgbaImportedTrainerWitness[2u*ARRAY_COUNT(sImportedTrainers)+XGBA_MIXED_WITNESS_WORDS] = {0};
+#ifdef XGBA_MIXED_KIM
+extern struct TrainerMon gXgbaMixedKimParty;
+#define MIXED_WITNESS gXgbaImportedTrainerWitness[2u*ARRAY_COUNT(sImportedTrainers)]
+static const char sMixedPartyPage[]="hns.route35.kim.party.00";
+#endif
 
 static bool8 XgbaImportedTrainerInCurrentRoom(void)
 {
@@ -60,9 +70,16 @@ static bool8 XgbaImportedTrainerLoad(u8 world,bool8 preflight)
         const struct XgbaImportedTrainer *t=sImportedTrainers+i;
         if (t->world!=world)
             continue;
-        void *field=XgbaImportedTrainerFieldSlot(t->slot);
-        if (!field || !TreRead(t->field,preflight ? NULL : field,2336u))
+        if (t->field)
+        {
+            void *field=XgbaImportedTrainerFieldSlot(t->slot);
+            if (!field || !TreRead(t->field,preflight ? NULL : field,2336u))
+                return FALSE;
+        }
+#ifdef XGBA_MIXED_KIM
+        if (preflight && t->nativeId==TRAINER_XGBA_KIM && !TreRead(sMixedPartyPage,NULL,36u))
             return FALSE;
+#endif
         if (preflight && (!TreRead(t->text,NULL,256u) || !TreRead(t->portrait,NULL,2080u)))
             return FALSE;
     }
@@ -112,6 +129,37 @@ void XgbaImportedTrainerPrepare(struct ScriptContext *ctx)
             && gXgbaImportedTrainerText[128]!=0xffu && gXgbaImportedTrainerText[255]==0xffu;
 }
 
+#ifdef XGBA_MIXED_KIM
+static bool8 XgbaMixedLoadKimParty(u8 local)
+{
+    ALIGNED(2) u8 raw[36];
+    const u8 object=GetObjectEventIdByLocalIdAndMap(local,sWorldMap,sWorldGroup);
+    if (object>=OBJECT_EVENTS_COUNT || !gObjectEvents[object].active ||
+        gObjectEvents[object].graphicsId!=OBJ_EVENT_GFX_PICNICKER ||
+        gObjectEvents[object].spriteId>=MAX_SPRITES || !gSprites[gObjectEvents[object].spriteId].inUse)
+        return FALSE;
+    if (!TreRead(sMixedPartyPage,raw,sizeof(raw)) || (raw[20] | (raw[21]<<8))!=219u || raw[26]!=73u)
+        return FALSE;
+    /* Decode only the pinned donor's Magcargo record, not arbitrary struct layouts.
+     * Species/level from TRE; engine and move deliberately from Emerald. */
+    gXgbaMixedKimParty=(struct TrainerMon){
+        .species=SPECIES_MAGCARGO, .lvl=raw[26], .iv=0x3fffffff,
+        .gender=TRAINER_MON_RANDOM_GENDER, .moves={MOVE_PROTECT},
+    };
+    MIXED_WITNESS|=3u;
+    return TRUE;
+}
+
+void XgbaMixedObserveMove(void)
+{
+    if (TRAINER_BATTLE_PARAM.opponentA==TRAINER_XGBA_KIM &&
+        GetBattlerSide(gBattlerAttacker)==B_SIDE_OPPONENT &&
+        gBattleMons[gBattlerAttacker].species==SPECIES_MAGCARGO &&
+        gBattleMons[gBattlerAttacker].level==73u && gCurrentMove==MOVE_PROTECT)
+        MIXED_WITNESS|=4u;
+}
+#endif
+
 void XgbaImportedTrainerStart(struct ScriptContext *ctx)
 {
     const struct XgbaImportedTrainer *t=XgbaImportedTrainerForObject(gSpecialVar_LastTalked);
@@ -121,6 +169,13 @@ void XgbaImportedTrainerStart(struct ScriptContext *ctx)
         gSpecialVar_Result=FALSE;
         return;
     }
+#ifdef XGBA_MIXED_KIM
+    if (t->nativeId==TRAINER_XGBA_KIM && !XgbaMixedLoadKimParty(t->object))
+    {
+        gSpecialVar_Result=FALSE;
+        return;
+    }
+#endif
     InitTrainerBattleParameter();
     TRAINER_BATTLE_PARAM.opponentA=t->nativeId;
     TRAINER_BATTLE_PARAM.objEventLocalIdA=t->object;

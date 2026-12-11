@@ -16,6 +16,7 @@ cli.add_argument("--sajadi",type=Path)
 cli.add_argument("--route35",type=Path)
 cli.add_argument("--bryan",type=Path)
 cli.add_argument("--kim",type=Path)
+cli.add_argument("--mixed",action="store_true")
 cli.add_argument("--rocket-pages",type=Path)
 cli.add_argument("--rocket-preflight",type=Path)
 cli.add_argument("--signoff",choices=("loss","missing"))
@@ -43,6 +44,14 @@ if bool(args.bryan)!=bool(ident.get("bryan")):
  cli.error("Bryan requires matching private pages and native fixture")
 if bool(args.kim)!=bool(ident.get("kim")) or (args.kim and not args.bryan):
  cli.error("Kim requires matching private pages and the same-map fixture")
+if args.mixed != bool(ident.get("mixed")) or (args.mixed and not args.kim):
+ cli.error("Mixed Kim mode requires the matching native fixture")
+if args.mixed:
+ from xgba_tre_scene_preflight import SOURCE_HASH
+ mix_manifest=json.loads((args.kim/'private-manifest.json').read_text())
+ if mix_manifest.get("rocket_source_sha256") != SOURCE_HASH or {r["id"].rsplit(".",2)[-2] for r in mix_manifest["pages"]} != {"text","portrait","party"}:
+  cli.error("Expected the three mixed pages, with stock Emerald field art and a verified TRE party")
+ os.environ["XGBA_NATIVE_MIXED_KIM"]="1"
 if args.kim:
  os.environ["XGBA_NATIVE_KIM"]="1"
 if args.bryan:
@@ -189,6 +198,11 @@ try:
    key="PASS_XGBA_NATIVE_KIM" if stage=="positive" else "PASS_XGBA_NATIVE_KIM_COLD"
    line=next((line for line in r.stdout.splitlines() if line.startswith(key+" ")),None)
    if not line: raise AssertionError("Missing Kim's distinct native battle witness")
+   print(line,flush=True)
+  if args.mixed and stage=="positive":
+   key="PASS_XGBA_MIXED_TRAINER"
+   line=next((line for line in r.stdout.splitlines() if line.startswith(key+" ")),None)
+   if not line: raise AssertionError("Missing native mixed-art and move proof")
    print(line,flush=True)
   if args.route35 and stage=="positive":
    key="PASS_XGBA_NATIVE_ROUTE35"

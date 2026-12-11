@@ -326,6 +326,11 @@ static void rocket_johto_circuit(struct mCore *core,uint32_t probe,const char *d
             const unsigned from_kim[][3]={{1u<<4,13,39},{1u<<7,13,40},{1u<<7,13,47}};
             rocket_sajadi_walk(core,probe,789u,to_kim,sizeof(to_kim)/sizeof(*to_kim));
             rocket_imported_battle(core,probe,directory,1,witness+16u,heap,resource,2u);
+            if (getenv("XGBA_NATIVE_MIXED_KIM")) {
+                if (core->busRead32(core,witness+24u)!=7u)
+                    fail("Mixed trainer did not use live Emerald field art, TRE Magcargo or Emerald Protect");
+                puts("PASS_XGBA_MIXED_TRAINER emerald_field=1 hns_portrait=1 tre_magcargo_level=73 emerald_protect_used=1");
+            }
             if (core->busRead32(core,witness+4u)!=1u || core->busRead32(core,witness+8u) ||
                 core->busRead32(core,witness+12u) || core->busRead32(core,witness+20u)!=1u)
                 fail("Defeating Kim affected Bryan or Sajadi");

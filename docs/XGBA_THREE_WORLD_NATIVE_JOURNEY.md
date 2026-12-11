@@ -177,3 +177,35 @@ free heap measured during battle: the smallest observed block was 2,892
 bytes during Kim's battle and 8,252 bytes during Bryan's and Sajadi's.
 These measurements are for this scripted playthrough; they are not a
 capacity guarantee for more NPCs, other battles, or untested routes.
+
+## Mixed-source trainer proof
+
+Use `--kim --mixed` alongside `--sajadi --route35 --bryan` to build
+the opt-in mixed-source fixture. It switches only Kim to:
+
+- **Emerald:** native Picnicker overworld graphics and the native Protect move.
+- **Heart & Soul:** authenticated Kim battle portrait and dialogue pages.
+- **Team Rocket Edition 3.06:** the authenticated 36-byte roster record for
+  Sajadi's level 73 Magcargo, from which the adapter decodes species and level
+  at runtime. Emerald instantiates the Pokémon and supplies its artwork and
+  battle rules. It does not copy the donor moveset or import arbitrary species.
+
+Generate the private pages with
+`tools/xgba_hns_kim_preflight.py <hns> <decoder> <out> --rocket <tre>`.
+Use `--kim <out> --mixed` for native acceptance. The mixed manifest has
+no field page for Kim; her live object uses Emerald's built-in graphic,
+so Kim needs no second external field-art buffer. The acceptance asserts
+Kim's live overworld object, a byte-for-byte H&S portrait and palette
+match in video memory, and Emerald's battle script announcing Protect
+from the opponent's level 73 Magcargo. The route also retains the normal
+save/restart and independent trainer flag checks.
+
+This is a bounded compatibility fixture, not a generic cross-game
+Pokémon interpreter. The repository ships code and validation only; the
+original games and extracted files remain private.
+
+In the native check, the build linked 245,472 bytes of EWRAM (93.64%),
+2,296 bytes less than the two-external-field-slot fixture. The least free
+heap sampled during the mixed fight was 9,756 bytes. This is a different
+encounter from the Tentacruel fixture, so the heap readings are not a
+controlled memory comparison.

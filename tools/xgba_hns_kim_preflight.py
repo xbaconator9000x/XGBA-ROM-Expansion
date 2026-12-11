@@ -13,6 +13,7 @@ from xgba_hns_goldenrod_preflight import BinaryMapDiscovery, SOURCE, MAP_TABLE, 
 from xgba_hns_route35_preflight import ROUTE
 from xgba_hns_trainer_gate import TRAINER_TABLE, TRAINER_RECORD, MON_RECORD, scan
 from xgba_tre_scene_preflight import smol_extent
+from xgba_tre_sajadi_preflight import SOURCE_HASH as ROCKET_HASH, verified_roster
 
 PREFIX = "hns.route35.kim"
 TRAINER = 321
@@ -72,8 +73,11 @@ def extract(source, decoder):
         dialogue.extend(text[:end + 1].ljust(128, b"\xff"))
     return dict(field=bytes(graphics), text=bytes(dialogue), portrait=portrait + palette), root
 
-def save(source, decoder, out):
+def save(source, decoder, out, rocket=None):
     pages, root = extract(source, decoder)
+    if rocket is not None:
+        del pages["field"] # Stock Emerald Picnicker; no external field page.
+        pages["party"] = verified_roster(BinaryMapDiscovery(rocket))[36:72]
     out.mkdir(parents=True, exist_ok=False)
     manifest = []
     for kind, data in pages.items():
@@ -82,11 +86,13 @@ def save(source, decoder, out):
         manifest.append(dict(id=f"{PREFIX}.{kind}.00", file=fname,
                              length=len(data), sha256=hashlib.sha256(data).hexdigest()))
     (out/"private-manifest.json").write_text(json.dumps(dict(source_sha256=SOURCE.rom_sha256,
-        source_map=ROUTE, trainer=TRAINER, audit=root, pages=manifest), indent=2) + "\n")
+        source_map=ROUTE, trainer=TRAINER, audit=root, pages=manifest,
+        rocket_source_sha256=ROCKET_HASH if rocket is not None else None), indent=2) + "\n")
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("source", "decoder", "out"):
         p.add_argument(name, type=Path)
+    p.add_argument("--rocket",type=Path,help="Use Sajadi’s original Magcargo roster record, not H&S Kim’s party")
     args = p.parse_args()
-    save(args.source, args.decoder.resolve(), args.out)
+    save(args.source, args.decoder.resolve(), args.out, args.rocket)
