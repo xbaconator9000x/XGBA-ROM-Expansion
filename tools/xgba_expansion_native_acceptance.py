@@ -121,7 +121,8 @@ def verify_integrated_session(*, flash_results: dict, cache_tokens: dict,
 ROCKET_FLY_WITNESSES = (
     "gXgbaRocketFlyMenuFrames", "gXgbaRocketFlyCursorSection", "gXgbaRocketCampMenuAttempts",
     "gXgbaRocketCampMenuRefusals", "gXgbaFlyMenuConfirms", "gXgbaFlyWarpDispatches",
-    "gXgbaRocketFlyMenuCancels",
+    "gXgbaRocketFlyMenuCancels", "gXgbaRocketFieldState",
+    "gXgbaRocketRewardBranches", "gXgbaRocketDuplicateBranches",
 )
 
 
@@ -310,6 +311,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
     lifecycle_quiescent = {}
     flash_results = {}
     rocket_fly_results = {}
+    rocket_return = ""
     for enabled in (True, False):
         def launch_phase(phase=None, private_save=None, *, fly=False):
             return launcher.launch(
@@ -339,6 +341,13 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                 raise AssertionError(f"Missing measured Rocket Fly trip in {label} mode")
             rocket_fly_results[label] = line.removeprefix(marker)
             print(line, flush=True)
+            if enabled:
+                returned = "PASS_XGBA_ROCKET_NPC_AND_RETURN target=emerald "
+                result = next((ln for ln in fly_log.splitlines() if ln.startswith(returned)), "")
+                if not result:
+                    raise AssertionError("Missing real NPC reward and return flight in Emerald")
+                rocket_return = result.removeprefix(returned)
+                print(result, flush=True)
         if trainer_battle:
             expected = (f"PASS_XGBA_RHH_NATIVE_TRAINER_BATTLE "
                         f"target={target} enabled={int(enabled)}")
@@ -468,6 +477,9 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
             mode = "external" if enabled else "fallback"
             captures.extend(output / f"rhh-emerald-{mode}-rocket-{name}.png"
                             for name in ("00-home", "01-fly-menu", "02-result"))
+            if enabled:
+                captures.extend(output / f"rhh-emerald-external-rocket-{name}.png"
+                                for name in ("03-reward", "04-duplicate", "05-returned"))
         from PIL import Image
         for filename in captures:
             if not filename.is_file() or filename.stat().st_size <= 64:
@@ -498,6 +510,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
     report = {
         "rocket_fixture_build_boot_smoke": rocket_fixture,
         "rocket_fly_first_leg": rocket_fly_results,
+        "rocket_npc_and_return_before_save": rocket_return,
         "framework": "rh-hideout/pokeemerald-expansion",
         "release_tag": adapter.VALIDATED_RELEASE,
         "upstream_sha": upstream_sha,

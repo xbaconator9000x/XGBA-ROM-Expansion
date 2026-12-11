@@ -815,14 +815,15 @@ def main() -> int:
                             trainer_battle=args.trainer_battle, flash_probe=args.flash_probe,
                             fly_ui_witness=args.fly_ui_witness):
             if args.rocket_fixture:
-                from xgba_expansion_rocket_fixture import fly_prerequisites, fly_routes, overlay
+                from xgba_expansion_rocket_fixture import (fly_prerequisites, fly_routes, overlay,
+                                                               rocket_observers)
                 with overlay(source, args.target) as camp:
                     fly_path = source / "src/region_map.c"
                     witnessed = fly_path.read_text(encoding="utf-8")
                     routed = fly_routes(witnessed, camp)
                     field_path = source / "src/overworld.c"
                     field_before = field_path.read_text(encoding="utf-8")
-                    seeded = fly_prerequisites(field_before)
+                    seeded = rocket_observers(fly_prerequisites(field_before), args.target)
                     try:
                         field_path.write_text(seeded, encoding="utf-8")
                         fly_path.write_text(routed, encoding="utf-8")

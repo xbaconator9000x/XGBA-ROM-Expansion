@@ -29,11 +29,13 @@ SCRIPT = f"""XgbaRocketCamp_Reward::
     additem {ITEM}, 1
     goto_if_eq VAR_RESULT, FALSE, XgbaRocketCamp_Full
     setflag {FLAG}
+    callnative XgbaRocketObserveReward
     msgbox XgbaRocketCamp_Text_Reward
     release
     end
 
 XgbaRocketCamp_Already::
+    callnative XgbaRocketObserveDuplicate
     msgbox XgbaRocketCamp_Text_Already
     release
     end
@@ -188,6 +190,42 @@ def fly_prerequisites(original: str) -> str:
     }
     WarpIntoMap();
     XgbaExpansionLiveStage(4u);""", "Rocket Camp playable new-game prerequisites")
+
+
+def rocket_observers(original: str, target: str) -> str:
+    """Record the stock bag, flag, controls and NPC branch without changing them."""
+    from xgba_expansion_source_adapter import _one
+
+    flag = FRLG_FLAG if LAYOUT_VERSION[target] == "frlg" else FLAG
+    anchor = "void CB2_Overworld(void)\n{"
+    text = _one(original, anchor, f"""EWRAM_DATA volatile u32 gXgbaRocketFieldState = 0;
+EWRAM_DATA volatile u32 gXgbaRocketRewardBranches = 0;
+EWRAM_DATA volatile u32 gXgbaRocketDuplicateBranches = 0;
+
+void XgbaRocketObserveReward(struct ScriptContext *ctx)
+{{
+    (void)ctx;
+    gXgbaRocketRewardBranches++;
+}}
+
+void XgbaRocketObserveDuplicate(struct ScriptContext *ctx)
+{{
+    (void)ctx;
+    gXgbaRocketDuplicateBranches++;
+}}
+
+static void XgbaRocketObserveField(void)
+{{
+    gXgbaRocketFieldState = CountTotalItemQuantityInBag({ITEM})
+        | (FlagGet({flag}) ? 0x10000u : 0u)
+        | ((!ArePlayerFieldControlsLocked() && !ScriptContext_IsEnabled()
+            && !gPaletteFade.active) ? 0x80000000u : 0u);
+}}
+
+""" + anchor, "Rocket Camp read-only field witness")
+    return _one(text, "    XgbaExpansionGraphicsPoll();",
+                "    XgbaExpansionGraphicsPoll();\n    XgbaRocketObserveField();",
+                "Rocket Camp field witness tick")
 
 
 def fly_routes(original: str, camp: Camp) -> str:

@@ -34,6 +34,8 @@ class RocketFixtureTests(unittest.TestCase):
         self.assertLess(check, give)
         self.assertLess(give, gate)
         self.assertLess(gate, flag)
+        self.assertLess(flag, script.index("callnative XgbaRocketObserveReward"))
+        self.assertIn("XgbaRocketCamp_Already::\n    callnative XgbaRocketObserveDuplicate", script)
         self.assertEqual(script.count("additem "), 1)
         self.assertEqual(script.count("setflag "), 1)
 
@@ -119,6 +121,17 @@ class RocketFixtureTests(unittest.TestCase):
         self.assertNotIn("SetWarpDestination", seeded)
         with self.assertRaisesRegex(RuntimeError, "playable new-game prerequisites"):
             fixture.fly_prerequisites(original.replace("4u", "7u"))
+
+    def test_observers_read_game_state_and_do_not_modify_story_or_inventory(self):
+        field = "void CB2_Overworld(void)\n{\n    XgbaExpansionGraphicsPoll();\n}"
+        for target, flag in (("emerald", fixture.FLAG), ("firered", fixture.FRLG_FLAG),
+                             ("leafgreen", fixture.FRLG_FLAG)):
+            observed = fixture.rocket_observers(field, target)
+            self.assertIn(f"FlagGet({flag})", observed)
+            self.assertIn("CountTotalItemQuantityInBag(ITEM_STARDUST)", observed)
+            self.assertIn("!ArePlayerFieldControlsLocked()", observed)
+            self.assertNotIn("FlagSet(", observed)
+            self.assertNotIn("AddBagItem(", observed)
 
     def test_native_tileset_aliases_are_new_exact_camp_resources(self):
         camp = fixture.Camp("XgbaRocketCamp", 786, 0, 57, bytes(392))

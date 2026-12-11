@@ -1,10 +1,11 @@
-/* Emerald-only first leg. All inputs use mGBA's real keys; guest RAM is read
- * only. This is deliberately not the NPC/reward/Flash acceptance gate. */
+/* Emerald-only Fly and NPC loop. All inputs use real mGBA keys and host
+ * reads of witnesses. Native save and fresh-process Continue are separate. */
 #ifndef XGBA_EXPANSION_ROCKET_NATIVE_H
 #define XGBA_EXPANSION_ROCKET_NATIVE_H
 
 enum { ROCKET_READY, ROCKET_CURSOR, ROCKET_ATTEMPT, ROCKET_REFUSAL,
-       ROCKET_CONFIRM, ROCKET_DISPATCH, ROCKET_CANCEL, ROCKET_SYMBOL_COUNT };
+       ROCKET_CONFIRM, ROCKET_DISPATCH, ROCKET_CANCEL, ROCKET_FIELD,
+       ROCKET_REWARD, ROCKET_DUPLICATE, ROCKET_SYMBOL_COUNT };
 
 static void rocket_step(struct mCore *core, uint32_t keys, unsigned frames)
 {
@@ -17,6 +18,15 @@ static void rocket_press(struct mCore *core, uint32_t keys, unsigned settled)
 {
     rocket_step(core, keys, 2);
     rocket_step(core, 0, settled);
+}
+
+static void rocket_open_fly(struct mCore *core)
+{
+    rocket_press(core,1u<<3,30); /* Start */
+    rocket_press(core,1u,90);    /* Pokemon */
+    rocket_press(core,1u,20);    /* First party member */
+    rocket_press(core,1u<<7,12); /* Summary -> Fly */
+    rocket_press(core,1u,100);
 }
 
 static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
@@ -48,15 +58,11 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
     if (RP(RHH_LIVE_STATE)!=1u || RP(RHH_LIVE_LAYOUT)!=10u)
         fail("Rocket Fly test did not boot at Emerald home");
     for (unsigned i=0;i<ROCKET_SYMBOL_COUNT;++i)
-        if (RR(i))
+        if (RR(i) & (i==ROCKET_FIELD ? 0x1ffffu : 0xffffffffu))
             fail("Rocket Fly witness changed before any player input");
     rocket_step(core,0,90); /* let the location popup and native fade finish */
     rhh_overworld_screen(core,directory,"emerald","rocket-00-home",enabled);
-    rocket_press(core,1u<<3,30); /* Start */
-    rocket_press(core,1u,90);    /* Pokemon */
-    rocket_press(core,1u,20);    /* first party member */
-    rocket_press(core,1u<<7,12); /* Summary -> Fly */
-    rocket_press(core,1u,100);
+    rocket_open_fly(core);
     fprintf(stderr,"RHH Rocket Fly menu: ready=%u cursor=%u live_layout=%u\n",
             RR(ROCKET_READY),RR(ROCKET_CURSOR),RP(RHH_LIVE_LAYOUT));
     if (RR(ROCKET_READY)<3u || RR(ROCKET_CURSOR)!=0u)
@@ -107,6 +113,67 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
            "attempts=%u refusals=%u confirms=%u dispatches=%u cancels=%u layout=%u camp_reads=%u\n",
            enabled,RR(ROCKET_ATTEMPT),RR(ROCKET_REFUSAL),RR(ROCKET_CONFIRM),
            RR(ROCKET_DISPATCH),RR(ROCKET_CANCEL),RP(RHH_LIVE_LAYOUT),camp->complete_reads);
+    if (!enabled && (RR(ROCKET_FIELD)!=0x80000000u || RR(ROCKET_REWARD) || RR(ROCKET_DUPLICATE)))
+        fail("Provider-off cancellation must leave controls unlocked, reward and flag untouched");
+    if (enabled) {
+        for (unsigned f=0;f<240u && !(RR(ROCKET_FIELD)&0x80000000u);++f)
+            rocket_step(core,0,1);
+        if (RR(ROCKET_FIELD)!=0x80000000u || RR(ROCKET_REWARD) || RR(ROCKET_DUPLICATE))
+            fail("Initial Rocket landing must leave controls unlocked with no reward");
+
+        /* A real path north from the landing to face the only NPC. Hold the
+         * key only up to the expected row to avoid double-stepping. */
+        for (unsigned f=0;f<180u && RP(RHH_LIVE_Y)>6u;++f)
+            rocket_step(core,1u<<6,1);
+        rocket_step(core,0,32);
+        fprintf(stderr,"RHH Rocket NPC approach: x=%u y=%u field=%08x\n",
+                RP(RHH_LIVE_X),RP(RHH_LIVE_Y),RR(ROCKET_FIELD));
+        if (RP(RHH_LIVE_X)!=7u || RP(RHH_LIVE_Y)!=6u || RR(ROCKET_FIELD)!=0x80000000u)
+            fail("Physical D-pad did not reach the tile facing the Rocket NPC");
+
+        for (unsigned talk=0;talk<2u;++talk) {
+            rocket_press(core,1u,54);
+            fprintf(stderr,"RHH Rocket A interaction: visit=%u field=%08x reward=%u duplicate=%u\n",
+                    talk+1u,RR(ROCKET_FIELD),RR(ROCKET_REWARD),RR(ROCKET_DUPLICATE));
+            if (RR(ROCKET_FIELD)!=0x10001u || RR(ROCKET_REWARD)!=1u || RR(ROCKET_DUPLICATE)!=talk)
+                fail("Real NPC script failed to grant one item or refused repeat branch");
+            rhh_overworld_screen(core,directory,"emerald",talk?"rocket-04-duplicate":
+                                "rocket-03-reward",enabled);
+            for (unsigned a=0;a<12u && !(RR(ROCKET_FIELD)&0x80000000u);++a)
+                rocket_press(core,1u,24);
+            if (RR(ROCKET_FIELD)!=0x80010001u || RR(ROCKET_REWARD)!=1u || RR(ROCKET_DUPLICATE)!=talk)
+                fail("Rocket NPC dialogue did not close with exactly one Stardust and set flag");
+        }
+
+        const uint32_t menu_before=RR(ROCKET_READY);
+        rocket_open_fly(core);
+        if (RR(ROCKET_READY)<=menu_before || RR(ROCKET_CURSOR)!=1u)
+            fail("Native return Fly menu did not open at Rocket Camp's map slot");
+        rocket_press(core,1u<<7,20);
+        rocket_press(core,1u<<7,20);
+        if (RR(ROCKET_CURSOR)!=0u)
+            fail("Return Fly did not move the map cursor to Littleroot");
+        rocket_press(core,1u,2);
+        for (unsigned f=0;f<900u && (RP(RHH_LIVE_LAYOUT)!=10u
+                || !(RR(ROCKET_FIELD)&0x80000000u));++f)
+            rocket_step(core,0,1);
+        rocket_step(core,0,64);
+        fprintf(stderr,"RHH Rocket return: layout=%u x=%u y=%u confirmations=%u dispatches=%u field=%08x\n",
+                RP(RHH_LIVE_LAYOUT),RP(RHH_LIVE_X),RP(RHH_LIVE_Y),
+                RR(ROCKET_CONFIRM),RR(ROCKET_DISPATCH),RR(ROCKET_FIELD));
+        if (RP(RHH_LIVE_LAYOUT)!=10u || RP(RHH_LIVE_X)!=10u || RP(RHH_LIVE_Y)!=4u
+                || RR(ROCKET_CONFIRM)!=2u || RR(ROCKET_DISPATCH)!=2u
+                || RR(ROCKET_ATTEMPT)!=1u || RR(ROCKET_REFUSAL)
+                || RR(ROCKET_CANCEL) || RR(ROCKET_FIELD)!=0x80010001u
+                || RR(ROCKET_REWARD)!=1u || RR(ROCKET_DUPLICATE)!=1u
+                || device->failed_reads || RP(RHH_PAGE_RESIDENT)
+                || RP(RHH_LEASE_OWNER) || RP(RHH_GFX_PENDING))
+            fail("Native Fly back did not preserve one reward, the flag and usable player controls");
+        rhh_overworld_screen(core,directory,"emerald","rocket-05-returned",enabled);
+        printf("PASS_XGBA_ROCKET_NPC_AND_RETURN target=emerald "
+               "reward_branches=1 duplicate_branches=1 stardust=1 story_flag=1 home_layout=%u "
+               "controls_unlocked=1 save_tested=0\n",RP(RHH_LIVE_LAYOUT));
+    }
     #undef RP
     #undef RR
 }
