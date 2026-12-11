@@ -126,7 +126,7 @@ ROCKET_FLY_WITNESSES = (
     "gXgbaRocketFlyEffectDetail", "gXgbaRocketReloadObject", "gXgbaRocketReloadPointer",
     "gObjectEventPic_RocketM", "gXgbaRocketSaveCursor", "gXgbaRocketSaveConfirms",
     "gXgbaRocketSaveWrites", "gXgbaRocketContinueMenu", "gXgbaRocketContinueSelected",
-    "gXgbaRocketFieldLayout", "gPlttBufferUnfaded",
+    "gXgbaRocketFieldLayout", "gPlttBufferUnfaded", "gPlttBufferFaded",
 )
 
 
