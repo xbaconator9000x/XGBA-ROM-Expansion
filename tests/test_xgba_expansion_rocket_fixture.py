@@ -4,6 +4,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import xgba_expansion_rocket_fixture as fixture
@@ -118,6 +119,22 @@ class RocketFixtureTests(unittest.TestCase):
         self.assertNotIn("SetWarpDestination", seeded)
         with self.assertRaisesRegex(RuntimeError, "playable new-game prerequisites"):
             fixture.fly_prerequisites(original.replace("4u", "7u"))
+
+    def test_native_tileset_aliases_are_new_exact_camp_resources(self):
+        camp = fixture.Camp("XgbaRocketCamp", 786, 0, 57, bytes(392))
+        row = {"primary_tileset": "gTileset_General", "secondary_tileset": "gTileset_Petalburg"}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+                fixture, "source_layout", return_value=(11, row, b"")), patch.object(
+                    fixture, "indexed_gba_tiles", side_effect=[b"a"*16384, b"b"*1024]*2):
+            p = Path(tmp)/"private.bin"
+            p.write_bytes(camp.page)
+            rows = fixture.append_emerald_fixture_tilesets(Path(tmp), p, camp, [{"id": camp.resource_id}])
+            self.assertEqual([(r["id"],r["offset"],r["length"]) for r in rows],
+                             [("rhh.p.0312.00",392,16384), ("rhh.s.0312.00",16776,1024)])
+            self.assertEqual(p.read_bytes(), camp.page + b"a"*16384 + b"b"*1024)
+            with self.assertRaisesRegex(ValueError,"replace existing pages"):
+                fixture.append_emerald_fixture_tilesets(Path(tmp), p, camp, rows)
+            self.assertEqual(len(p.read_bytes()),17800)
 
     def test_private_page_does_not_overwrite_original_entries(self):
         with tempfile.TemporaryDirectory() as tmp:

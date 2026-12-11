@@ -232,7 +232,8 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                                          "length": entry.length,
                                          "sha256": entry.sha256})
     if rocket_fixture:
-        from xgba_expansion_rocket_fixture import append_private_page, overlay
+        from xgba_expansion_rocket_fixture import (append_emerald_fixture_tilesets,
+                                                    append_private_page, overlay)
         symbols = r7.run(["arm-none-eabi-nm", "-g", rom.with_suffix(".elf")]).stdout
         if not any(line.endswith(" gXgbaRocketCampMenuAttempts") for line in symbols.splitlines()):
             raise AssertionError("ROM not built with the Rocket Camp Fly route")
@@ -240,6 +241,8 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
             if camp.page in game_bytes:
                 raise AssertionError("Authored Rocket Camp page must come from the sidecar")
             page_entries.append(append_private_page(external, camp, page_entries))
+            if rocket_fly_leg:
+                page_entries.extend(append_emerald_fixture_tilesets(source, external, camp, page_entries))
     # Supply authentic trainer pages for both native field-loader and playable
     # navigation acceptance. They remain separate from the original map pages;
     # the host provider can serve both through the existing 16-KiB lease.

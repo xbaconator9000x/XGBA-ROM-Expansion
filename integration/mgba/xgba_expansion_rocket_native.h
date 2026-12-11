@@ -76,6 +76,11 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         for (unsigned f=0;f<900u && RP(RHH_LIVE_LAYOUT)!=786u;++f)
             rocket_step(core,0,1);
         rocket_step(core,0,80);
+        fprintf(stderr,"RHH Rocket arrival: dispatch=%u cancelled=%u layout=%u coordinates=(%u,%u) "
+                "camp_reads=%u failed_reads=%u missing_pages=%u hash_rejections=%u\n",
+                RR(ROCKET_DISPATCH),RR(ROCKET_CANCEL),RP(RHH_LIVE_LAYOUT),
+                RP(RHH_LIVE_X),RP(RHH_LIVE_Y),camp->complete_reads,device->failed_reads,
+                device->provider_not_found,device->provider_bad_sha256);
         if (RR(ROCKET_DISPATCH)!=1u || RR(ROCKET_CANCEL) || RP(RHH_LIVE_LAYOUT)!=786u
                 || RP(RHH_LIVE_X)!=7u || RP(RHH_LIVE_Y)!=9u || camp->complete_reads<2u
                 || device->failed_reads)

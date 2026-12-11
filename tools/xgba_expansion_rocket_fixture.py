@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 import struct
 
-from xgba_expansion_map_pages import LAYOUT_VERSION, safe_source_path, source_layout
+from xgba_expansion_map_pages import LAYOUT_VERSION, PAGE, indexed_gba_tiles, safe_source_path, source_layout
 
 WIDTH = HEIGHT = 14
 LANDING = (7, 9)
@@ -278,3 +278,29 @@ def append_private_page(sidecar: Path, camp: Camp, entries: list[dict]) -> dict:
         data.write(camp.page)
     return {"id": camp.resource_id, "offset": offset, "length": len(camp.page),
             "sha256": camp.page_sha256}
+
+
+def append_emerald_fixture_tilesets(source: Path, sidecar: Path, camp: Camp,
+                                   entries: list[dict]) -> list[dict]:
+    """Register the real tilesets that the native destination loader requests."""
+    _, template, _ = source_layout(source, "emerald", "LAYOUT_OLDALE_TOWN")
+    if (template.get("primary_tileset"), template.get("secondary_tileset")) != (
+            "gTileset_General", "gTileset_Petalburg"):
+        raise ValueError("Pinned Rocket Camp tileset sources drifted")
+    packs = [
+        ("p", indexed_gba_tiles(source, "data/tilesets/primary/general/tiles.png", 512)),
+        ("s", indexed_gba_tiles(source, "data/tilesets/secondary/petalburg/tiles.png",
+                                512, allow_partial=True)),
+    ]
+    pending = [(f"rhh.{kind}.{camp.layout_id:04x}.{i // PAGE:02x}", data[i:i+PAGE])
+               for kind, data in packs for i in range(0, len(data), PAGE)]
+    if not pending or any(rid in {entry["id"] for entry in entries} for rid, _ in pending):
+        raise ValueError("Rocket Camp tileset references are missing or would replace existing pages")
+    results = []
+    with sidecar.open("ab") as out:
+        for rid, chunk in pending:
+            pos = out.tell()
+            out.write(chunk)
+            results.append({"id": rid, "offset": pos, "length": len(chunk),
+                            "sha256": hashlib.sha256(chunk).hexdigest()})
+    return results
