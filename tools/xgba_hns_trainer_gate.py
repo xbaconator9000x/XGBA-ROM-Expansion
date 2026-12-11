@@ -6,11 +6,17 @@ the next compatibility gate, not a battle implementation.
 """
 from __future__ import annotations
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import struct
 
 from xgba_hns_goldenrod_preflight import SOURCE, MAP_TABLE, BinaryMapDiscovery, checked
+
+TRAINER_TABLE=0x4C9CA4
+TRAINER_RECORD=52
+MON_RECORD=36
+BRYAN_ID=31
 
 
 def single_trainer_head(raw, resolve, text_reader):
@@ -23,6 +29,31 @@ def single_trainer_head(raw, resolve, text_reader):
     if not a or not b or a[-1]!=255 or b[-1]!=255:
         raise ValueError("H&S trainer dialogue did not terminate in its allowed window")
     return trainer
+
+
+def decode_bryan(rom, roots):
+    hit, = [r for r in roots if r["map"]==[0,17] and r["source_object"]==2
+            and tuple(r["xy"])==(18,41) and r["source_trainer_id"]==BRYAN_ID]
+    record=checked(rom,TRAINER_TABLE+BRYAN_ID*TRAINER_RECORD,TRAINER_RECORD)
+    count=record[19]
+    if (count,record[7:13],record[6])!=(3,bytes.fromhex("bcccd3bbc8ff"),4):
+        raise ValueError("Original Route35 trainer record identity changed")
+    pointer=rom.pointer(struct.unpack_from("<I",record,36)[0],count*MON_RECORD)
+    if pointer is None:
+        raise ValueError("Original Route35 trainer party pointer invalid")
+    original=checked(rom,pointer,count*MON_RECORD)
+    party=[]
+    for i in range(count):
+        m=original[i*MON_RECORD:(i+1)*MON_RECORD]
+        default_moves=not any(words for words in struct.unpack_from("<4H",m,12))
+        party.append(dict(source_species=struct.unpack_from("<H",m,20)[0],
+                          level=m[26],source_held_item=struct.unpack_from("<H",m,22)[0],
+                          source_uses_default_moves=default_moves))
+    if [(m["source_species"],m["level"]) for m in party]!=[(198,23),(16,16),(17,18)]:
+        raise ValueError("Original Route35 trainer party is not the checked roster")
+    return dict(source_root=hit,source_trainer_header_sha256=hashlib.sha256(record).hexdigest(),
+                source_roster_sha256=hashlib.sha256(original).hexdigest(),party=party,
+                source_battle_portrait_id=record[6],native_battle_verified=False)
 
 
 def scan(path):
@@ -54,6 +85,7 @@ def scan(path):
             if original_id:
                 result["candidates"].append(dict(map=[route["group"],route["map"]],source_object=record[0],
                      xy=struct.unpack_from("<hh",record,4),source_trainer_id=original_id,script_offset=root))
+    result["selected_battle"]=decode_bryan(rom,result["candidates"])
     result["not_yet_bound"]=["original trainer party and tactics", "original battle graphics",
         "native trainer defeat flag", "native two-way crossing with the attached route"]
     return result
