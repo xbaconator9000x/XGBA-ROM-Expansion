@@ -1,6 +1,6 @@
 """Opt-in source overlay and private map page for the authored Rocket Camp.
 
-Uses stock tile IDs and NPC graphics at build time. No commercial source
+Uses stock tile IDs and separately packaged Emerald NPC graphics. No commercial source
 assets or game output are stored in this repository. No original map IDs
 are reassigned. The fixture does not manipulate saves or give host rewards.
 """
@@ -22,6 +22,8 @@ NPC = (7, 5)
 FLAG = "FLAG_UNUSED_0x264"  # Emerald only; 0x264 is occupied in FRLG.
 FRLG_FLAG = "FLAG_UNUSED_0x4A7"
 ITEM = "ITEM_STARDUST"
+ROCKET_SPRITE_ID = "rhh.ow.0114"
+ROCKET_SPRITE_BYTES = 9 * 256
 SCRIPT = f"""XgbaRocketCamp_Reward::
     lock
     faceplayer
@@ -103,7 +105,12 @@ def expose_rocket_graphics(text: str, filename: str) -> str:
         raise ValueError(f"Rocket sprite record is not in the pinned FRLG guard: {filename}")
     # Retain the exact pre-existing sprite, frames, graphics info and lookup entry,
     # but move each before its FRLG-only region so Emerald can render the NPC.
-    return text[:start] + m.group() + "\n" + text[start:m.start()] + text[m.end():]
+    record = m.group()
+    if filename == "object_event_graphics.h":
+        # Only buffer space exists in the Emerald ROM. Original frame metadata
+        # points at it but the actual pixels must arrive from the provider.
+        record = f"EWRAM_DATA ALIGNED(4) u16 gObjectEventPic_RocketM[{ROCKET_SPRITE_BYTES // 2}] = {{0}};\n"
+    return text[:start] + record + "\n" + text[start:m.start()] + text[m.end():]
 
 
 @contextmanager
@@ -359,12 +366,35 @@ static bool32 XgbaRocketMenuIsHome(u16 section)
     return section == (IS_FRLG ? MAPSEC_PALLET_TOWN : MAPSEC_LITTLEROOT_TOWN);
 }}
 
+#if !IS_FRLG
+extern u16 gObjectEventPic_RocketM[];
+static bool32 XgbaRocketLoadSprite(void)
+{{
+    const u32 bytes = {ROCKET_SPRITE_BYTES}u;
+    u32 acquired = XgbaExpansionPageAcquire("{ROCKET_SPRITE_ID}", bytes);
+    const u8 *page = XgbaExpansionPageData();
+    if (acquired != bytes || XgbaExpansionPageResidentBytes() != bytes || !page)
+    {{
+        XgbaExpansionPageRelease();
+        return FALSE;
+    }}
+    for (u32 i = 0; i < bytes; ++i)
+        ((u8 *)gObjectEventPic_RocketM)[i] = page[i];
+    XgbaExpansionPageRelease();
+    return TRUE;
+}}
+#endif
+
 static bool32 XgbaRocketCampPageAvailable(void)
 {{
     bool32 available = XgbaExpansionPageAcquire("{camp.resource_id}", {len(camp.page)}u)
                        == {len(camp.page)}u;
     XgbaExpansionPageRelease();
+#if !IS_FRLG
+    return available && XgbaRocketLoadSprite();
+#else
     return available;
+#endif
 }}
 """
     anchor = "static void CB_HandleFlyMapInput(void)\n{"
@@ -422,6 +452,42 @@ def append_private_page(sidecar: Path, camp: Camp, entries: list[dict]) -> dict:
         data.write(camp.page)
     return {"id": camp.resource_id, "offset": offset, "length": len(camp.page),
             "sha256": camp.page_sha256}
+
+
+def rocket_sprite_payload(source: Path) -> bytes:
+    """Encode 9 native 16x32 frames, each in GBA row-major tile order."""
+    from PIL import Image
+    path = safe_source_path(source, "graphics/object_events/pics/people/rocket_m.png")
+    with Image.open(path) as image:
+        if image.mode != "P" or image.size != (144, 32):
+            raise ValueError("Pinned Rocket overworld sheet no longer has 9 indexed 16x32 frames")
+        pixels = image.load()
+        out = bytearray()
+        for frame in range(9):
+            for tile_y in range(0, 32, 8):
+                for tile_x in range(frame * 16, frame * 16 + 16, 8):
+                    for dy in range(8):
+                        for dx in range(0, 8, 2):
+                            lo, hi = pixels[tile_x + dx, tile_y + dy], pixels[tile_x + dx + 1, tile_y + dy]
+                            if lo > 15 or hi > 15:
+                                raise ValueError("Rocket overworld sprite uses a palette index outside 4bpp")
+                            out.append(lo | (hi << 4))
+    if len(out) != ROCKET_SPRITE_BYTES or not any(out):
+        raise ValueError("Rocket overworld sprite is incomplete")
+    return bytes(out)
+
+
+def append_rocket_sprite(source: Path, sidecar: Path, entries: list[dict], game_bytes: bytes) -> dict:
+    if any(entry["id"] == ROCKET_SPRITE_ID for entry in entries):
+        raise ValueError("Rocket sprite resource is already in the sidecar")
+    body = rocket_sprite_payload(source)
+    if body in game_bytes:
+        raise ValueError("Rocket overworld sprite payload must not be embedded in Emerald")
+    with sidecar.open("ab") as data:
+        offset = data.tell()
+        data.write(body)
+    return {"id": ROCKET_SPRITE_ID, "offset": offset, "length": len(body),
+            "sha256": hashlib.sha256(body).hexdigest()}
 
 
 def append_emerald_fixture_tilesets(source: Path, sidecar: Path, camp: Camp,

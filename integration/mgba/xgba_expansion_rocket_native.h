@@ -5,7 +5,7 @@
 
 enum { ROCKET_READY, ROCKET_CURSOR, ROCKET_ATTEMPT, ROCKET_REFUSAL,
        ROCKET_CONFIRM, ROCKET_DISPATCH, ROCKET_CANCEL, ROCKET_FIELD,
-       ROCKET_REWARD, ROCKET_DUPLICATE, ROCKET_TRAVEL_STAGE, ROCKET_EFFECT_DETAIL, ROCKET_RELOAD_OBJECT, ROCKET_RELOAD_POINTER, ROCKET_SYMBOL_COUNT };
+       ROCKET_REWARD, ROCKET_DUPLICATE, ROCKET_TRAVEL_STAGE, ROCKET_EFFECT_DETAIL, ROCKET_RELOAD_OBJECT, ROCKET_RELOAD_POINTER, ROCKET_SPRITE_BUFFER, ROCKET_SYMBOL_COUNT };
 
 /* Only enabled gameplay is recorded here. Each PNG is the actual LCD sampled
  * every five emulated frames, in chronological order, never a composited shot. */
@@ -72,6 +72,30 @@ static void rocket_fault_log(struct mLogger *logger, int category,
             trace->core->busRead32(trace->core,trace->reload_pointer),detail);
 }
 
+/* Match an active native OBJ's tile bytes against one complete 16x32 frame.
+ * No guest status flag can substitute for the actual upload to sprite VRAM. */
+static bool rocket_sprite_in_oam(struct mCore *core, uint32_t buffer)
+{
+    for (unsigned i=0;i<128u;++i) {
+        uint32_t oam=0x07000000u+8u*i;
+        uint16_t attr0=core->busRead16(core,oam);
+        uint16_t attr1=core->busRead16(core,oam+2u);
+        if ((attr0&0x0300u)==0x0200u || (attr0>>14)!=2u || (attr1>>14)!=2u)
+            continue;
+        const uint32_t tile=core->busRead16(core,oam+4u)&0x03ffu;
+        if (tile>1016u) continue;
+        for (unsigned frame=0;frame<9u;++frame) {
+            unsigned b=0;
+            for (;b<256u;++b)
+                if (core->busRead8(core,0x06010000u+32u*tile+b)
+                        !=core->busRead8(core,buffer+256u*frame+b))
+                    break;
+            if (b==256u) return true;
+        }
+    }
+    return false;
+}
+
 static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         const char *addresses, const char *directory, const struct XgbaGbaDevice *device,
         const struct ResourceFile *resource, int enabled)
@@ -90,12 +114,21 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         addr[i]=(uint32_t)a;
         if (*end) value=end+1;
     }
-    const struct ExtraResourceFile *camp=NULL;
-    for (unsigned i=0;i<resource->extra_count;++i)
+    const struct ExtraResourceFile *camp=NULL, *sprite=NULL;
+    for (unsigned i=0;i<resource->extra_count;++i) {
         if (!strcmp(resource->extra[i].id,"rhh.m.0312.00"))
             camp=&resource->extra[i];
+        if (!strcmp(resource->extra[i].id,"rhh.ow.0114"))
+            sprite=&resource->extra[i];
+    }
     if (!camp || camp->length!=392u || camp->complete_reads)
         fail("Rocket Camp page missing or read before the Fly test");
+    if (!sprite || sprite->length!=2304u || sprite->complete_reads
+            || addr[ROCKET_SPRITE_BUFFER] > 0x02040000u - sprite->length)
+        fail("Rocket NPC sprite must come from the authenticated sidecar");
+    for (unsigned i=0;i<sprite->length;++i)
+        if (core->busRead8(core,addr[ROCKET_SPRITE_BUFFER]+i)!=0u)
+            fail("Rocket NPC sprite buffer must start empty");
     #define RR(i) core->busRead32(core,addr[(i)])
     #define RP(i) core->busRead32(core,probe+(i))
     if (RP(RHH_LIVE_STATE)!=1u || RP(RHH_LIVE_LAYOUT)!=10u)
@@ -124,8 +157,15 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         fail("Rocket test did not record exactly one physical A attempt");
     if (enabled) {
         if (RR(ROCKET_REFUSAL) || RR(ROCKET_CONFIRM)!=1u || RR(ROCKET_DISPATCH)
-                || camp->complete_reads!=1u)
+                || camp->complete_reads!=1u || sprite->complete_reads!=1u)
             fail("Rocket Fly preflight must precede native warp and fetch exactly once");
+        uint32_t sprite_hash=2166136261u;
+        for (unsigned i=0;i<sprite->length;++i)
+            sprite_hash=(sprite_hash^core->busRead8(core,addr[ROCKET_SPRITE_BUFFER]+i))*16777619u;
+        if (sprite_hash!=xgba_expansion_resource_slice_hash(resource,sprite->id,2304u,0u,2304u))
+            fail("Transferred Rocket NPC sprite differs from the authenticated sidecar");
+        fprintf(stderr,"RHH Rocket NPC sprite: external_reads=%u bytes=%u fnv=%08x\n",
+                sprite->complete_reads,(unsigned)sprite->length,sprite_hash);
         for (unsigned f=0;f<900u && RP(RHH_LIVE_LAYOUT)!=786u;++f)
             rocket_step(core,0,1);
         rocket_step(core,0,80);
@@ -140,7 +180,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
             fail("Rocket Fly arrival lacks native landing and a separate authenticated field read");
     } else {
         if (RR(ROCKET_REFUSAL)!=1u || RR(ROCKET_CONFIRM) || RR(ROCKET_DISPATCH)
-                || camp->complete_reads || device->successful_reads || device->failed_reads)
+                || camp->complete_reads || sprite->complete_reads || device->successful_reads || device->failed_reads)
             fail("Rocket Fly provider-off run did not refuse travel without a provider read");
         const uint32_t field_frames=RP(RHH_LIVE_FRAMES), menu_frames=RR(ROCKET_READY);
         rocket_step(core,0,16);
@@ -177,6 +217,10 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                 RP(RHH_LIVE_X),RP(RHH_LIVE_Y),RR(ROCKET_FIELD));
         if (RP(RHH_LIVE_X)!=7u || RP(RHH_LIVE_Y)!=6u || RR(ROCKET_FIELD)!=0x80000000u)
             fail("Physical D-pad did not reach the tile facing the Rocket NPC");
+        if (!rocket_sprite_in_oam(core,addr[ROCKET_SPRITE_BUFFER]))
+            fail("Active 16x32 Rocket NPC OBJ lacks its external artwork in native VRAM");
+        fprintf(stderr,"RHH Rocket NPC object: external_sprite_in_vram=1\n");
+
 
         for (unsigned talk=0;talk<2u;++talk) {
             rocket_press(core,1u,54);

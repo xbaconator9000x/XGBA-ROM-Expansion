@@ -11,6 +11,28 @@ import xgba_expansion_rocket_fixture as fixture
 
 
 class RocketFixtureTests(unittest.TestCase):
+    def test_sprite_sidecar_frames_are_ordered_and_bytes_must_not_exist_in_rom(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            png = root / "graphics/object_events/pics/people/rocket_m.png"
+            png.parent.mkdir(parents=True)
+            image = Image.new("P", (144, 32))
+            image.putpalette([i for i in range(16) for _ in range(3)])
+            for frame in range(9):
+                image.paste(frame + 1, (16 * frame, 0, 16 * (frame + 1), 32))
+            image.save(png)
+            body = fixture.rocket_sprite_payload(root)
+            self.assertEqual(body, b"".join(bytes([(i + 1) * 17]) * 256 for i in range(9)))
+            pack = root / "private.bin"
+            pack.write_bytes(b"map")
+            with self.assertRaisesRegex(ValueError, "must not be embedded"):
+                fixture.append_rocket_sprite(root, pack, [], b"prefix" + body)
+            info = fixture.append_rocket_sprite(root, pack, [], b"clean rom")
+            self.assertEqual(info["id"], "rhh.ow.0114")
+            self.assertEqual(info["offset"], 3)
+            self.assertEqual(pack.read_bytes(), b"map" + body)
+
     def test_external_page_preserves_passable_coordinates_and_blocked_border(self):
         for grass, path in ((1, 4), (13, 1)):
             off = fixture._grid(grass, path, external=False)
@@ -86,6 +108,10 @@ class RocketFixtureTests(unittest.TestCase):
                     self.assertEqual(header["connections"], [])
                     for filename, pattern in fixture.ROCKET_SPRITE_DECLARATIONS.items():
                         patched_sprite = (root / "src/data/object_events" / filename).read_text()
+                        if filename == "object_event_graphics.h":
+                            self.assertIn("gObjectEventPic_RocketM[1152] = {0}", patched_sprite)
+                            self.assertNotIn("gObjectEventPic_RocketM[]", patched_sprite)
+                            continue
                         records = list(fixture.re.finditer(pattern, patched_sprite, fixture.re.M))
                         self.assertEqual(len(records), 1)
                         self.assertLess(records[0].start(), patched_sprite.index("#if IS_FRLG"))
