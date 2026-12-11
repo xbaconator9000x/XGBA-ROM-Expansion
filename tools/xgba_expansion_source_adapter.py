@@ -780,6 +780,8 @@ def main() -> int:
                    help="guest Flash witness; implied by --trainer-battle (requires it)")
     p.add_argument("--fly-ui-witness", action="store_true",
                    help="record real Fly menu confirmation and warp dispatch (requires trainer battle)")
+    p.add_argument("--rocket-fixture", action="store_true",
+                   help="build the opt-in authored Rocket Camp source overlay")
     p.add_argument("--build", action="store_true",
                    help="build the temporary patched upstream source")
     p.add_argument("--require-tag", default=None,
@@ -789,6 +791,8 @@ def main() -> int:
         p.error("--flash-probe requires --trainer-battle")
     if args.fly_ui_witness and not args.trainer_battle:
         p.error("--fly-ui-witness requires --trainer-battle")
+    if args.rocket_fixture and not (args.build and args.fly_ui_witness):
+        p.error("--rocket-fixture requires --build and --fly-ui-witness")
     source = args.source.resolve()
     report = validate_source(source, args.target)
     # Compiled adapters depend on exact RHH source anchors and structures.
@@ -810,7 +814,23 @@ def main() -> int:
                             overworld_play=args.overworld_play,
                             trainer_battle=args.trainer_battle, flash_probe=args.flash_probe,
                             fly_ui_witness=args.fly_ui_witness):
-            subprocess.run(["make", args.target, "-j2"], cwd=source, check=True)
+            if args.rocket_fixture:
+                from xgba_expansion_rocket_fixture import fly_routes, overlay
+                with overlay(source, args.target) as camp:
+                    fly_path = source / "src/region_map.c"
+                    witnessed = fly_path.read_text(encoding="utf-8")
+                    routed = fly_routes(witnessed, camp)
+                    try:
+                        fly_path.write_text(routed, encoding="utf-8")
+                        subprocess.run(["make", args.target, "-j2"], cwd=source, check=True)
+                    finally:
+                        fly_path.write_text(witnessed, encoding="utf-8")
+                    report["rocket_fixture"] = {"layout_id": camp.layout_id,
+                                                "map_id": [camp.map_group, camp.map_number],
+                                                "resource_id": camp.resource_id,
+                                                "map_sha256": camp.page_sha256}
+            else:
+                subprocess.run(["make", args.target, "-j2"], cwd=source, check=True)
         report["source_build_passed"] = True
     else:
         report["source_build_passed"] = False

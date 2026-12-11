@@ -1,0 +1,111 @@
+from pathlib import Path
+import json
+import struct
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import xgba_expansion_rocket_fixture as fixture
+
+
+class RocketFixtureTests(unittest.TestCase):
+    def test_external_page_preserves_passable_coordinates_and_blocked_border(self):
+        for grass, path in ((1, 4), (13, 1)):
+            off = fixture._grid(grass, path, external=False)
+            on = fixture._grid(grass, path, external=True)
+            self.assertEqual(len(on), 14 * 14 * 2)
+            self.assertNotEqual(on, off)
+            cells = lambda raw: [n for n, in struct.iter_unpack("<H", raw)]
+            off, on = cells(off), cells(on)
+            for base, ext in zip(off, on):
+                self.assertEqual(base & 0xFC00, ext & 0xFC00)
+            for x, y in (fixture.LANDING, fixture.NPC):
+                self.assertEqual(on[y * 14 + x] & 0xFC00, 0x3000)
+            self.assertEqual(on[0] & 0xFC00, 0x3400)
+
+    def test_persistent_flag_is_written_only_after_native_additem_success(self):
+        script = fixture.SCRIPT
+        check = script.index(f"goto_if_set {fixture.FLAG}")
+        give = script.index(f"additem {fixture.ITEM}, 1")
+        gate = script.index("goto_if_eq VAR_RESULT, FALSE")
+        flag = script.index(f"setflag {fixture.FLAG}")
+        self.assertLess(check, give)
+        self.assertLess(give, gate)
+        self.assertLess(gate, flag)
+        self.assertEqual(script.count("additem "), 1)
+        self.assertEqual(script.count("setflag "), 1)
+
+    def install_source(self, root):
+        def file(name, data):
+            p = root / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data if isinstance(data, bytes) else data.encode())
+            return p
+        group = "gMapGroup_TownsAndRoutes"
+        groups = file("data/maps/map_groups.json", json.dumps({
+            "group_order": [group], group: ["OldaleTown"],
+        }))
+        layouts = file("data/layouts/layouts.json", json.dumps({
+            "layouts": [{"id": "LAYOUT_OLDALE_TOWN", "name": "OldaleTown_Layout",
+                         "width": 1, "height": 1, "layout_version": "emerald",
+                         "border_filepath": "data/layouts/OldaleTown/border.bin",
+                         "blockdata_filepath": "data/layouts/OldaleTown/map.bin"}],
+        }))
+        event = file("data/event_scripts.s", '\t.include "data/maps/OldaleTown/scripts.inc"\n')
+        file("data/maps/OldaleTown/map.json", json.dumps({
+            "id": "MAP_OLDALE_TOWN", "name": "OldaleTown", "connections": ["unchanged"],
+        }))
+        file("data/layouts/OldaleTown/border.bin", bytes(8))
+        file("data/layouts/OldaleTown/map.bin", bytes(2))
+        file("src/data/heal_locations.json", "{}")
+        file("include/constants/flags.h", "#define FLAG_UNUSED_0x264  0x264 // Unused Flag\n")
+        return (groups, layouts, event)
+
+    def test_appends_ids_and_restores_source_even_when_the_build_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = self.install_source(root)
+            originals = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+            with self.assertRaisesRegex(RuntimeError, "build died"):
+                with fixture.overlay(root, "emerald") as camp:
+                    self.assertEqual((camp.map_group, camp.map_number), (0, 1))
+                    self.assertEqual(camp.resource_id, "rhh.m.0002.00")
+                    header = json.loads((root / "data/maps/XgbaRocketCamp/map.json").read_text())
+                    self.assertEqual(header["object_events"][0]["script"], "XgbaRocketCamp_Reward")
+                    self.assertEqual(header["connections"], [])
+                    self.assertEqual(json.loads(files[0].read_bytes())["gMapGroup_TownsAndRoutes"],
+                                     ["OldaleTown", "XgbaRocketCamp"])
+                    source = (
+                        "static void CB_HandleFlyMapInput(void)\n{\n"
+                        "        case MAP_INPUT_A_BUTTON:\n"
+                        "            if (sFlyMap->regionMap.mapSecType == CAN_FLY) { }\n"
+                        "        case MAP_INPUT_B_BUTTON:\n"
+                        "                SetFlyDestination(tempRegionMap);\n"
+                        "                ReturnToFieldFromFlyMapSelect();\n}\n"
+                    )
+                    patched = fixture.fly_routes(source, camp)
+                    self.assertIn("XgbaExpansionPageRelease();", patched)
+                    self.assertIn("gXgbaRocketCampMenuRefusals++;\n                    break;", patched)
+                    self.assertIn("ReturnToFieldFromFlyMapSelect();", patched)
+                    self.assertIn('XgbaExpansionPageAcquire("rhh.m.0002.00", 392u)', patched)
+                    self.assertIn("MAP_NUM(MAP_XGBA_ROCKET_CAMP), WARP_ID_NONE, 7, 9", patched)
+                    (root / "src/data/heal_locations.json").write_text("generated")
+                    raise RuntimeError("build died")
+            self.assertEqual({p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()},
+                             originals)
+
+
+    def test_private_page_does_not_overwrite_original_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sidecar = Path(tmp) / "private.bin"
+            sidecar.write_bytes(b"existing")
+            page = fixture._grid(1, 4, external=True)
+            camp = fixture.Camp("Camp", 2, 0, 1, page)
+            entry = fixture.append_private_page(sidecar, camp, [])
+            self.assertEqual(entry["offset"], 8)
+            self.assertEqual(entry["sha256"], camp.page_sha256)
+            self.assertEqual(sidecar.read_bytes(), b"existing" + page)
+            with self.assertRaisesRegex(ValueError, "replace an existing"):
+                fixture.append_private_page(sidecar, camp, [entry])
+            self.assertEqual(sidecar.read_bytes(), b"existing" + page)

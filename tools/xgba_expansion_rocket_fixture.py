@@ -1,0 +1,240 @@
+"""Opt-in source overlay and private map page for the authored Rocket Camp.
+
+Uses stock tile IDs and NPC graphics at build time. No commercial source
+assets or game output are stored in this repository. No original map IDs
+are reassigned. The fixture does not manipulate saves or give host rewards.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import dataclass
+import hashlib
+import json
+from pathlib import Path
+import re
+import struct
+
+from xgba_expansion_map_pages import LAYOUT_VERSION, safe_source_path, source_layout
+
+WIDTH = HEIGHT = 14
+LANDING = (7, 9)
+NPC = (7, 5)
+FLAG = "FLAG_UNUSED_0x264"  # Non-temp, non-daily slot in the pinned source.
+ITEM = "ITEM_STARDUST"
+SCRIPT = f"""XgbaRocketCamp_Reward::
+    lock
+    faceplayer
+    goto_if_set {FLAG}, XgbaRocketCamp_Already
+    additem {ITEM}, 1
+    goto_if_eq VAR_RESULT, FALSE, XgbaRocketCamp_Full
+    setflag {FLAG}
+    msgbox XgbaRocketCamp_Text_Reward
+    release
+    end
+
+XgbaRocketCamp_Already::
+    msgbox XgbaRocketCamp_Text_Already
+    release
+    end
+
+XgbaRocketCamp_Full::
+    msgbox XgbaRocketCamp_Text_Full
+    release
+    end
+
+XgbaRocketCamp_Text_Reward::
+    .string "ROCKET depot, delivery for you!$"
+XgbaRocketCamp_Text_Already::
+    .string "Delivery signed for. Fly safe!$"
+XgbaRocketCamp_Text_Full::
+    .string "Make some room in your BAG first.$"
+"""
+
+
+@dataclass(frozen=True)
+class Camp:
+    name: str
+    layout_id: int
+    map_group: int
+    map_number: int
+    page: bytes
+
+    @property
+    def resource_id(self) -> str:
+        return f"rhh.m.{self.layout_id:04x}.00"
+
+    @property
+    def page_sha256(self) -> str:
+        return hashlib.sha256(self.page).hexdigest()
+
+
+def _grid(grass: int, path: int, *, external: bool) -> bytes:
+    cells = []
+    for y in range(HEIGHT):
+        for x in range(WIDTH):
+            wall = x == 0 or y == 0 or x == WIDTH - 1 or y == HEIGHT - 1
+            trail = external and ((6 <= x <= 8 and 4 <= y <= 12) or
+                                  (3 <= x <= 10 and 4 <= y <= 6))
+            cells.append(0x3000 | (0x0400 if wall else 0) | (path if trail else grass))
+    return struct.pack(f"<{len(cells)}H", *cells)
+
+
+@contextmanager
+def overlay(source: Path, target: str):
+    """Add a fresh engine map and authored NPC; restore original files on exit."""
+    version = LAYOUT_VERSION[target]
+    frlg = version == "frlg"
+    template = "ViridianCity_Frlg" if frlg else "OldaleTown"
+    template_layout = "LAYOUT_VIRIDIAN_CITY" if frlg else "LAYOUT_OLDALE_TOWN"
+    group_name = "gMapGroup_TownsAndRoutes_Frlg" if frlg else "gMapGroup_TownsAndRoutes"
+    name = "XgbaRocketCamp_Frlg" if frlg else "XgbaRocketCamp"
+    group_path = safe_source_path(source, "data/maps/map_groups.json")
+    layouts_path = safe_source_path(source, "data/layouts/layouts.json")
+    event_path = safe_source_path(source, "data/event_scripts.s")
+    flags = safe_source_path(source, "include/constants/flags.h").read_text()
+    if not re.search(rf"^#define {FLAG}\s+0x264\s*// Unused Flag", flags, re.M):
+        raise ValueError("Dedicated persistent fixture flag no longer free")
+    # RHH mapjson groups may rewrite this tracked file during make.
+    heal_path = safe_source_path(source, "src/data/heal_locations.json")
+    originals = {p: p.read_bytes() for p in (group_path, layouts_path, event_path, heal_path)}
+    groups = json.loads(originals[group_path])
+    layouts = json.loads(originals[layouts_path])
+    template_row = source_layout(source, target, template_layout)[1]
+    original_map = json.loads(safe_source_path(source, f"data/maps/{template}/map.json").read_text())
+    camp_map = "MAP_XGBA_ROCKET_CAMP"
+    camp_layout = "LAYOUT_XGBA_ROCKET_CAMP"
+    if (any(name in groups[group] for group in groups["group_order"])
+            or any(row.get("id") == camp_layout for row in layouts["layouts"])):
+        raise ValueError("Rocket Camp identifiers already present")
+    # New ID at the end of the existing target group, never shifts original slots.
+    group, number = groups["group_order"].index(group_name), len(groups[group_name])
+    if group >= 255 or number >= 255:
+        raise ValueError("No native map ID available for Rocket Camp")
+    groups[group_name].append(name)
+    layout_number = len(layouts["layouts"]) + 1
+    # The pinned generator omits rows whose border files are absent from
+    # gMapLayouts, even though it preserves the version-null slots.
+    if any(not (source / row["border_filepath"]).is_file() for row in layouts["layouts"]):
+        raise ValueError("Pinned layout table contains an absent border asset")
+    grass, path = (0x00D, 0x001) if frlg else (0x001, 0x004)
+    page = _grid(grass, path, external=True)
+    row = dict(template_row, id=camp_layout, name=f"{name}_Layout", width=WIDTH,
+               height=HEIGHT, blockdata_filepath=f"data/layouts/{name}/map.bin")
+    layouts["layouts"].append(row)
+    header = {key: value for key, value in original_map.items()
+              if key not in ("connections", "object_events", "warp_events", "coord_events", "bg_events")}
+    header.update(id=camp_map, name=name, layout=camp_layout, show_map_name=False,
+                  connections=[], warp_events=[], coord_events=[], bg_events=[],
+                  object_events=[{
+                      "graphics_id": "OBJ_EVENT_GFX_ROCKET_M",
+                      "x": NPC[0], "y": NPC[1], "elevation": 3,
+                      "movement_type": "MOVEMENT_TYPE_FACE_DOWN",
+                      "movement_range_x": 0, "movement_range_y": 0,
+                      "trainer_type": "TRAINER_TYPE_NONE",
+                      "trainer_sight_or_berry_tree_id": "0", "script": "XgbaRocketCamp_Reward", "flag": "0",
+                  }])
+    scripts = originals[event_path].decode()
+    anchor = f'\t.include "data/maps/{template}/scripts.inc"\n'
+    if scripts.count(anchor) != 1:
+        raise ValueError("Pinned map script include anchor drift")
+    scripts = scripts.replace(anchor, anchor + f'\t.include "data/maps/{name}/scripts.inc"\n')
+    map_dir, layout_dir = source / "data/maps" / name, source / "data/layouts" / name
+    if map_dir.exists() or layout_dir.exists():
+        raise ValueError("Refusing to replace an existing fixture directory")
+    created = []
+    try:
+        for directory in (map_dir, layout_dir):
+            directory.mkdir()
+            created.append(directory)
+        (map_dir / "map.json").write_text(json.dumps(header, indent=2) + "\n")
+        (map_dir / "scripts.inc").write_text(f"{name}_MapScripts::\n    .byte 0\n\n" + SCRIPT)
+        (layout_dir / "map.bin").write_bytes(_grid(grass, path, external=False))
+        group_path.write_text(json.dumps(groups, indent=2) + "\n")
+        layouts_path.write_text(json.dumps(layouts, indent=2) + "\n")
+        event_path.write_text(scripts)
+        yield Camp(name, layout_number, group, number, page)
+    finally:
+        for p, initial in originals.items():
+            p.write_bytes(initial)
+        for directory in reversed(created):
+            # Mapjson emits exactly these files next to map.json.
+            for filename in ("map.json", "scripts.inc", "map.bin", "header.inc",
+                             "events.inc", "connections.inc"):
+                (directory / filename).unlink(missing_ok=True)
+            directory.rmdir()
+
+
+def fly_routes(original: str, camp: Camp) -> str:
+    """Install the camp only in the real Fly menu and native warp dispatch."""
+    from xgba_expansion_source_adapter import _one
+
+    path = Path(__file__).resolve().parents[1] / "integration/expansion/xgba_expansion_page.h"
+    declarations = f"""
+#include "constants/maps.h"
+#include "{path.as_posix()}"
+
+EWRAM_DATA volatile u32 gXgbaRocketCampMenuAttempts = 0;
+EWRAM_DATA volatile u32 gXgbaRocketCampMenuRefusals = 0;
+
+static bool32 XgbaRocketMenuIsCamp(u16 section)
+{{
+    return section == (IS_FRLG ? MAPSEC_VIRIDIAN_CITY : MAPSEC_OLDALE_TOWN);
+}}
+
+static bool32 XgbaRocketMenuIsHome(u16 section)
+{{
+    return section == (IS_FRLG ? MAPSEC_PALLET_TOWN : MAPSEC_LITTLEROOT_TOWN);
+}}
+
+static bool32 XgbaRocketCampPageAvailable(void)
+{{
+    bool32 available = XgbaExpansionPageAcquire("{camp.resource_id}", {len(camp.page)}u)
+                       == {len(camp.page)}u;
+    XgbaExpansionPageRelease();
+    return available;
+}}
+"""
+    anchor = "static void CB_HandleFlyMapInput(void)\n{"
+    # Existing UI invokes the regular select/fly task after a real A-button.
+    # A missing provider refuses selection; the player remains on the Fly
+    # screen and can leave with the original B-button path.
+    text = _one(original, anchor, declarations + "\n" + anchor, "Rocket Camp Fly menu")
+    a = "        case MAP_INPUT_A_BUTTON:\n            if (sFlyMap->regionMap.mapSecType"
+    text = _one(text, a, """        case MAP_INPUT_A_BUTTON:
+            if (XgbaRocketMenuIsCamp(sFlyMap->regionMap.mapSecId))
+            {
+                gXgbaRocketCampMenuAttempts++;
+                if (!XgbaRocketCampPageAvailable())
+                {
+                    gXgbaRocketCampMenuRefusals++;
+                    break;
+                }
+            }
+            if (XgbaRocketMenuIsCamp(sFlyMap->regionMap.mapSecId)
+                || XgbaRocketMenuIsHome(sFlyMap->regionMap.mapSecId)
+                || sFlyMap->regionMap.mapSecType""", "Rocket Camp actual A-button selection")
+    warp = "                SetFlyDestination(tempRegionMap);"
+    return _one(text, warp, f"""                if (XgbaRocketMenuIsCamp(tempRegionMap->mapSecId))
+                    SetWarpDestination(MAP_GROUP(MAP_XGBA_ROCKET_CAMP),
+                        MAP_NUM(MAP_XGBA_ROCKET_CAMP), WARP_ID_NONE, {LANDING[0]}, {LANDING[1]});
+                else if (XgbaRocketMenuIsHome(tempRegionMap->mapSecId))
+                {{
+                    u16 home = IS_FRLG ? MAP_PALLET_TOWN : MAP_LITTLEROOT_TOWN;
+                    SetWarpDestination(MAP_GROUP(home), MAP_NUM(home), WARP_ID_NONE,
+                                       IS_FRLG ? 11 : 10, 4);
+                }}
+                else
+                    SetFlyDestination(tempRegionMap);""", "Rocket Camp native Fly warp dispatch")
+
+
+def append_private_page(sidecar: Path, camp: Camp, entries: list[dict]) -> dict:
+    """Append to an existing local staging sidecar, not to the compiled ROM."""
+    if any(entry["id"] == camp.resource_id for entry in entries):
+        raise ValueError("Rocket Camp resource would replace an existing native map")
+    if len(camp.page) != WIDTH * HEIGHT * 2:
+        raise ValueError("Unexpected authored map page length")
+    with sidecar.open("ab") as data:
+        offset = data.tell()
+        data.write(camp.page)
+    return {"id": camp.resource_id, "offset": offset, "length": len(camp.page),
+            "sha256": camp.page_sha256}
