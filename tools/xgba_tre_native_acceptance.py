@@ -11,6 +11,7 @@ cli.add_argument("--upstream",type=Path,required=True)
 cli.add_argument("--private-input",type=Path,required=True)
 cli.add_argument("--emulator",type=Path,required=True)
 cli.add_argument("--goldenrod",type=Path)
+cli.add_argument("--sajadi",type=Path)
 cli.add_argument("--rocket-pages",type=Path)
 cli.add_argument("--rocket-preflight",type=Path)
 args=cli.parse_args()
@@ -28,6 +29,10 @@ addresses=a.rocket_fly_addresses(symbol)
 if three:
  gold_witness=int([r.split()[0] for r in symbol.splitlines() if r.endswith(' gXgbaGoldenrodNpcWitness')][0],16)
  addresses+= (gold_witness,)
+if args.sajadi:
+ if not three or not ident.get("sajadi"):cli.error("Sajadi expects the native battle-enabled three-world build")
+ for name in ('gXgbaSajadiWitness','gHeap'):
+  addresses+=(int([r.split()[0] for r in symbol.splitlines() if r.endswith(' '+name)][0],16),)
 rocket_dir=args.rocket_pages.resolve() if three else priv
 resources=json.loads((rocket_dir/'port-pages.json').read_text())['pages']
 with (priv/'runtime-sidecar.bin').open('wb') as out:
@@ -85,6 +90,18 @@ if three:
  for k,name in [('m','grid'),('p','primary'),('s','secondary')]:
   original=next(e for e in resources if e['id']==f'hns.goldenrod.{name}.00')
   resources.append(dict(original,id=f"rhh.{k}.{ident['goldenrod_layout']:04x}.00"))
+if args.sajadi:
+ root=args.sajadi.resolve()
+ for row in json.loads((root/'private-manifest.json').read_text())['pages']:
+  f=root/row['file']
+  if f.parent!=root or not row['id'].startswith('tre.burned.sajadi.'):
+   raise ValueError("Unexpected Sajadi resource")
+  data=f.read_bytes()
+  if len(data)!=row['length'] or hashlib.sha256(data).hexdigest()!=row['sha256']:
+   raise ValueError("Invalid Sajadi asset digest")
+  with (priv/'runtime-sidecar.bin').open('ab') as out:
+   offset=out.tell(); out.write(data)
+  resources.append(dict(id=row['id'],offset=offset,length=len(data),sha256=row['sha256']))
 boot='expansion.emerald.bridge'
 manifest=priv/'runtime-sidecar.json'
 manifest.write_text(json.dumps(dict(format=s.FORMAT,version=s.VERSION,source_identity=dict(id='rhh-emerald-burned-tower',sha256=hashlib.sha256(rom.read_bytes()).hexdigest()),data_file='runtime-sidecar.bin',resources=[dict(id=boot,offset=a.RESOURCE_OFFSET,length=a.RESOURCE_SIZE,sha256=hashlib.sha256(a.PAGE_PAYLOAD).hexdigest())]+resources)))
@@ -103,6 +120,11 @@ try:
    raise AssertionError(f"{stage} did not produce the expected native witness")
   if three and stage == 'positive' and 'PASS_XGBA_THREE_WORLD_ROUTE' not in r.stdout:
    raise AssertionError("No three-world Fly and original Goldenrod dialogue witness")
+  if args.sajadi and stage in ('positive','cold'):
+   key='PASS_XGBA_SAJADI_BATTLE' if stage=='positive' else 'PASS_XGBA_SAJADI_COLD_DEFEAT'
+   witness=next((line for line in r.stdout.splitlines() if line.startswith(key)),None)
+   if not witness:raise AssertionError(f"{stage} missing Sajadi battle witness")
+   print(witness,flush=True)
   if three and stage in ('positive','cold'):
    label='SAVED' if stage=='positive' else 'COLD'
    m=re.search(r'^XGBA_THREE_WORLD_PARTY_'+label+r' ([0-9a-f]{8})$',r.stdout,re.M)

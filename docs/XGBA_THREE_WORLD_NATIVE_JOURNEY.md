@@ -25,6 +25,28 @@ It receives only a bounded pointer relocation into authenticated EWRAM.
 Both NPCs' graphic/palette resources are supplied by the external pack.
 The Fly map uses reserved fixture slots, not a final region-picker UI.
 
+## Optional map 2 battle fixture
+
+With `--sajadi`, the same native route stops to battle Firebreather Sajadi
+in Burned Tower (source map 8:2, local object 4). The test approaches him
+by D-pad via the room's original walkable tiles and presses A to interact.
+His original field art, portrait/palette and intro/defeat dialogue are
+private provider pages. The portrait was checked against the original
+Rocket Edition running in mGBA and against live OBJ VRAM and palette RAM
+in the target. The registered Emerald trainer slot is independent of the
+original numeric ID (source 751). His original party is Magmar Lv72,
+Magcargo Lv73, Weezing Lv73 and Magmar Lv74. Empty donor move slots resolve
+through the target engine's learnsets; the original field auto-approach
+is not implemented. The harness uses an explicitly test-only strong lead.
+
+The battle wins via the native Fight menu, returns to Burned Tower, flies
+on to Goldenrod and home, and saves with the stock menu. Fresh-process
+Continue restores the trainer defeat flag, the separate gift and claim
+flag, and the exact post-battle party bytes. A pack-off run still refuses
+the first Fly. The battle-enabled build links 245,416 B (93.62%) EWRAM.
+The minimum sampled free and largest free heap block were both 8,252 B
+in this run; the protected provider page is not counted as free space.
+
 ## Why this is not just another map
 
 Rocket's room stores three background layers per metatile. Goldenrod stores
@@ -41,7 +63,7 @@ committed, the outgoing room's art remains active.
 - The Goldenrod source identifies a primary tileset animation callback.
   That callback, the other map events, and foreign field actions are
   deliberately not executed; the imported map is drawn correctly at rest.
-- There is no imported trainer battle in this build. The source audit finds
+- Beyond the opt-in Burned Tower battle, the source audit finds
   14 directly identifiable single-trainer scripts on the two routes adjoining
   Goldenrod. Route 35 shares a blocked outdoor seam with Goldenrod; its playable
   path goes through the original gatehouse (source map 22:6). The preflight
@@ -62,7 +84,9 @@ committed, the outgoing room's art remains active.
 ## Private reproduction
 
 Use xgba_tre_scene_preflight.py and xgba_tre_room_port.py for the pinned
-Rocket source. Use xgba_hns_goldenrod_preflight.py for the pinned H&S source
+Rocket source. Use xgba_tre_sajadi_preflight.py for the optional original battle resources;
+pass --sajadi to the fixture builder and --sajadi <private-output> to the
+native acceptance runner. Use xgba_hns_goldenrod_preflight.py for the pinned H&S source
 and its exact NPC/text payload. Build the Emerald fixture with
 xgba_three_world_fixture.py, then use xgba_tre_native_acceptance.py with the
 private pack inputs, unmodified ELF from that build, and pinned patched mGBA.

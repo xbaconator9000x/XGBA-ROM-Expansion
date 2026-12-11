@@ -14,7 +14,7 @@ enum { ROCKET_READY, ROCKET_CURSOR, ROCKET_ATTEMPT, ROCKET_REFUSAL,
  * every five emulated frames, in chronological order, never a composited shot. */
 static const char *rocket_record_directory;
 static unsigned rocket_record_ticks;
-static unsigned rocket_record_limit=3600u;
+static unsigned rocket_record_limit=12000u;
 
 static void rocket_step(struct mCore *core, uint32_t keys, unsigned frames)
 {
@@ -119,15 +119,134 @@ static bool rocket_sprite_in_oam(struct mCore *core, uint32_t buffer, uint32_t u
     return false;
 }
 
+static void rocket_sajadi_walk(struct mCore *core,uint32_t probe,
+                                  uint32_t layout,const unsigned path[][3],unsigned count)
+{
+    for (unsigned j=0;j<count;++j) {
+        const uint32_t x=path[j][1],y=path[j][2];
+        for (unsigned f=0; f<140u && (core->busRead32(core,probe+RHH_LIVE_X)!=x ||
+                                      core->busRead32(core,probe+RHH_LIVE_Y)!=y); ++f)
+            rocket_step(core,path[j][0],1);
+        rocket_step(core,0,12);
+        if (core->busRead32(core,probe+RHH_LIVE_X)!=x ||
+            core->busRead32(core,probe+RHH_LIVE_Y)!=y ||
+            core->busRead32(core,probe+RHH_LIVE_LAYOUT)!=layout)
+            fail("D-pad path hit a wall or left Burned Tower before Sajadi");
+    }
+}
+
+/* Observe actual stock heap blocks without allocating or touching game state. */
+static bool rocket_sajadi_heap(struct mCore *core,uint32_t heap,uint32_t *available,uint32_t *largest)
+{
+    const uint32_t limit=heap+0x18500u;
+    uint32_t previous=heap,at=heap;
+    *available=*largest=0u;
+    for (unsigned n=0;n<1536u && at<=limit-16u;++n) {
+        const uint32_t flag=core->busRead32(core,at), size=core->busRead32(core,at+4u)&0x3ffffu;
+        const uint32_t prev=core->busRead32(core,at+8u), next=core->busRead32(core,at+12u);
+        const uint32_t end=at+16u+size;
+        if ((flag>>16)!=0xa3a3u || (size&3u) || end>limit || (at!=heap && prev!=previous))
+            return false;
+        if (!(flag&1u)) {
+            *available+=size;
+            if (size>*largest) *largest=size;
+        }
+        if (end==limit) return next==heap;
+        if (next!=end) return false;
+        previous=at;
+        at=end;
+    }
+    return false;
+}
+
+static bool rocket_sajadi_portrait_in_oam(struct mCore *core,const uint8_t art[2080])
+{
+    for (unsigned i=0;i<128u;++i) {
+        const uint32_t base=0x07000000u+8u*i;
+        const uint16_t a=core->busRead16(core,base);
+        const uint16_t b=core->busRead16(core,base+2u);
+        const uint16_t c=core->busRead16(core,base+4u);
+        if ((a&0xe000u) || (a&0x0300u)==0x0200u || (b&0xc000u)!=0xc000u ||
+            (a&255u)>=152u || (b&511u)>=232u || (c&1023u)>960u)
+            continue;
+        const uint32_t obj=0x06010000u+32u*(c&1023u);
+        bool found=true;
+        for (unsigned off=0;off<2048u;off+=2u)
+            if (core->busRead16(core,obj+off)!=(art[off]|art[off+1u]<<8)) {
+                found=false; break;
+            }
+        if (!found) continue;
+        const uint32_t palette=0x05000200u+32u*(c>>12);
+        for (unsigned off=2;off<32u;off+=2u)
+            if (core->busRead16(core,palette+off)!=(art[2048u+off]|art[2049u+off]<<8)) {
+                found=false; break;
+            }
+        if (found) return true;
+    }
+    return false;
+}
+
+static void rocket_sajadi_battle(struct mCore *core,uint32_t probe,const char *directory,
+        int enabled,uint32_t witness,uint32_t heap,const struct ResourceFile *resource)
+{
+    const unsigned path[][3]={{1u<<5,12,4},{1u<<7,12,5},{1u<<5,11,5},{1u<<7,11,11},
+        {1u<<5,5,11},{1u<<6,5,9},{1u<<5,2,9},{1u<<7,2,10}};
+    uint32_t min_free=UINT32_MAX,min_largest=UINT32_MAX;
+    unsigned heap_samples=0;
+    uint8_t portrait[2080];
+    bool portrait_seen=false;
+    const struct ExtraResourceFile *art=NULL;
+    for (unsigned i=0;i<resource->extra_count;++i)
+        if (!strcmp(resource->extra[i].id,"tre.burned.sajadi.portrait.00"))
+            art=resource->extra+i;
+    FILE *f=art ? fopen(resource->path,"rb") : NULL;
+    if (!f || art->length!=sizeof(portrait) || fseeko(f,(off_t)art->offset,SEEK_SET) ||
+        fread(portrait,1,sizeof(portrait),f)!=sizeof(portrait))
+        fail("Missing original Sajadi portrait bytes for native OAM comparison");
+    fclose(f);
+    rocket_sajadi_walk(core,probe,786u,path,sizeof(path)/sizeof(*path));
+    rocket_step(core,1u<<5,10); /* Face the trainer on the blocked adjacent square. */
+    rocket_step(core,0,20);
+    rocket_press(core,1u,130);
+    rhh_overworld_screen(core,directory,"emerald","sajadi-01-original-intro",enabled);
+    for (unsigned a=0; a<920u && !core->busRead32(core,witness+4u); ++a) {
+        for (unsigned f=0;f<14u;++f) {
+            uint32_t free_bytes,largest;
+            rocket_step(core,f==0u?1u:0u,1);
+            if (!portrait_seen && core->busRead32(core,witness) && rocket_sajadi_portrait_in_oam(core,portrait)) {
+                portrait_seen=true;
+                rhh_overworld_screen(core,directory,"emerald","sajadi-02-original-portrait",enabled);
+            }
+            if (core->busRead32(core,witness) && rocket_sajadi_heap(core,heap,&free_bytes,&largest)) {
+                if (free_bytes<min_free) min_free=free_bytes;
+                if (largest<min_largest) min_largest=largest;
+                ++heap_samples;
+            }
+        }
+        if (core->busRead32(core,witness) && a%8u==0)
+            rhh_overworld_screen(core,directory,"emerald","sajadi-02-native-battle",enabled);
+    }
+    fprintf(stderr,"Sajadi battle debug: portrait=%u exact_oam=%u defeat=%u x=%u y=%u\n",core->busRead32(core,witness),portrait_seen,core->busRead32(core,witness+4u),core->busRead32(core,probe+RHH_LIVE_X),core->busRead32(core,probe+RHH_LIVE_Y));
+    if (!portrait_seen || !core->busRead32(core,witness) || core->busRead32(core,witness+4u)!=1u)
+        fail("Sajadi did not complete a native trainer defeat with the external portrait");
+    rocket_step(core,0,80);
+    printf("PASS_XGBA_SAJADI_BATTLE original_trainer=751 native_defeat=1 external_portrait=1 heap_samples=%u min_free=%u min_largest=%u\n",
+            heap_samples,heap_samples?min_free:0u,heap_samples?min_largest:0u);
+    rhh_overworld_screen(core,directory,"emerald","sajadi-03-return-to-tower",enabled);
+}
+
 static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         const char *addresses, const char *directory, const struct XgbaGbaDevice *device,
         const struct ResourceFile *resource, int enabled, bool write_flash, bool cold_continue)
 {
-    bool three=false;
-    for (unsigned i=0;i<resource->extra_count;++i)
+    bool three=false, sajadi=false;
+    for (unsigned i=0;i<resource->extra_count;++i) {
         if (!strcmp(resource->extra[i].id,"hns.goldenrod.grid.00")) three=true;
-    const unsigned symbols=ROCKET_SYMBOL_COUNT+(three?1u:0u);
-    uint32_t addr[ROCKET_SYMBOL_COUNT+1u];
+        if (!strcmp(resource->extra[i].id,"tre.burned.sajadi.portrait.00")) sajadi=true;
+    }
+    const unsigned symbols=ROCKET_SYMBOL_COUNT+(three?1u:0u)+(sajadi?2u:0u);
+    uint32_t addr[ROCKET_SYMBOL_COUNT+3u];
+    const unsigned sajadiSym=ROCKET_SYMBOL_COUNT+1u;
     const char *value = addresses;
     for (unsigned i=0; i<symbols; ++i) {
         char *end = NULL;
@@ -163,6 +282,11 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                 || RR(ROCKET_SAVE_CONFIRMS) || RR(ROCKET_SAVE_WRITES) || device->failed_reads)
             fail("Cold native Continue did not keep one item and flag without replaying the NPC");
         rhh_overworld_screen(core,directory,"emerald","rocket-08-cold-continued",enabled);
+        if (sajadi) {
+            if (core->busRead32(core,addr[sajadiSym]+4u)!=1u || RR(sajadiSym))
+                fail("Cold Continue lost the independently registered native trainer defeat");
+            puts("PASS_XGBA_SAJADI_COLD_DEFEAT");
+        }
         if (three) printf("XGBA_THREE_WORLD_PARTY_COLD %08x\n",core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u));
         puts(tre ? "PASS_XGBA_TRE_COLD_CONTINUE target=emerald will_o_wisp=1 story_flag=1 home_layout=10" : "PASS_XGBA_ROCKET_COLD_CONTINUE target=emerald stardust=1 story_flag=1 home_layout=10");
         if (tre) {
@@ -216,11 +340,11 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         if (i!=ROCKET_FIELD_LAYOUT && i!=ROCKET_UNFADED_PALETTES && i!=ROCKET_FADED_PALETTES && (RR(i) & (i==ROCKET_FIELD ? 0x1ffffu : 0xffffffffu)))
             fail("Rocket Fly witness changed before any player input");
     rocket_step(core,0,90); /* let the location popup and native fade finish */
-    const uint32_t original_party=three?core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u):0u;
+    uint32_t expected_party=three?core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u):0u;
     if (enabled) {
         rocket_record_directory=directory;
         rocket_record_ticks=0;
-        rocket_record_limit=three ? 12000u : tre ? 5400u : 3600u;
+        rocket_record_limit=sajadi ? 22000u : three ? 12000u : tre ? 5400u : 3600u;
     }
     rhh_overworld_screen(core,directory,"emerald","rocket-00-home",enabled);
     rocket_open_fly(core);
@@ -321,6 +445,13 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                 fail("Rocket NPC dialogue did not close with exactly one item and set flag");
         }
 
+        if (sajadi) {
+            rocket_sajadi_battle(core,probe,directory,enabled,addr[sajadiSym],addr[sajadiSym+1u],resource);
+            const uint32_t trained_party=core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u);
+            if (!trained_party || trained_party==expected_party || RR(ROCKET_FIELD)!=0x80010001u)
+                fail("Native battle did not change the party bytes or preserve the gift");
+            expected_party=trained_party;
+        }
         const uint32_t menu_before=RR(ROCKET_READY);
         rocket_open_fly(core);
         if (RR(ROCKET_READY)<=menu_before || RR(ROCKET_CURSOR)!=1u)
@@ -401,7 +532,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         rhh_overworld_screen(core,directory,"emerald","rocket-05-returned",enabled);
         if (three) {
             const uint32_t party=core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u);
-            if (!party || party!=original_party)
+            if (!party || party!=expected_party)
                 fail("Three-world trip changed the native party data");
             printf("XGBA_THREE_WORLD_PARTY_SAVED %08x\n",party);
         }

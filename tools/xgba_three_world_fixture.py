@@ -11,6 +11,7 @@ import subprocess
 import xgba_expansion_rocket_fixture as rocket
 from xgba_expansion_source_adapter import patched_source, _one
 import xgba_rocket_save_ui_witness as save_ui
+import xgba_tre_sajadi_fixture as sajadi_fx
 from xgba_tre_room_port import patched_field_camera
 from xgba_tre_emerald_fixture import (tre_config, replace_text, patch_field_data,
                                      patch_menu, CLAIM_FLAG, RUNTIME)
@@ -132,10 +133,10 @@ def overworld(original):
       "Record the actual gameplay party across the three worlds")
     return s.replace(f"FlagGet({rocket.FLAG})",f"FlagGet({CLAIM_FLAG})")
 
-def build(src):
+def build(src, sajadi=False):
     with patched_source(src,"emerald",overworld_play=True,fly_ui_witness=True), tre_config():
         with rocket.overlay(src,"emerald") as camp, goldenrod_shell(src,camp) as (gold,number):
-            with replace_text({
+            base={
                 src/"data/maps"/camp.name/"scripts.inc":lambda s:s.replace(
                     "    msgbox XgbaTreReward_Intro","    callnative XgbaTreOriginalIntro").replace(
                     "    msgbox XgbaTreReward_Gift","    callnative XgbaTreOriginalGift").replace(
@@ -153,14 +154,34 @@ def build(src):
                 src/"src/main.c":save_ui.preserve_stock_cold_boot,
                 src/"src/intro.c":save_ui.protect_page_during_title,
                 RUNTIME_3:lambda s:s.replace("XGBA_HNS_NPC_HEADER",str(RUNTIME_3.with_name("xgba_hns_npc_runtime.h"))),
-            }):
+            }
+            if sajadi:
+                for path,edit in sajadi_fx.changes(src,camp).items():
+                    prev=base.get(path,lambda s:s)
+                    base[path]=lambda s,e=edit,p=prev:e(p(s))
+                path=src/"data/maps"/camp.name/"scripts.inc"
+                pending=base[path]
+                base[path]=lambda s:pending(s)+sajadi_fx.SCRIPTS
+                base[RUNTIME_3]=lambda s:"#define XGBA_SAJADI_FIXTURE\n"+s.replace("XGBA_HNS_NPC_HEADER",str(RUNTIME_3.with_name("xgba_hns_npc_runtime.h")))
+                base[src/"src/overworld.c"]=lambda s:sajadi_fx.lead(overworld(s)).replace(
+                    "extern void XgbaThreeWorldObserveParty(void);",
+                    "extern void XgbaSajadiObserveDefeat(void);\nextern void XgbaThreeWorldObserveParty(void);").replace(
+                    "    XgbaThreeWorldObserveParty();","    XgbaThreeWorldObserveParty();\n    XgbaSajadiObserveDefeat();")
+                base[src/"src/event_object_movement.c"]=lambda s:_one(
+                    rocket.load_rocket_external_palette(rocket.object_reload_observers(s)),
+                    "static const struct SpritePalette sObjectEventSpritePalettes[] = {",
+                    "extern u16 gObjectEventPic_XgbaSajadi[];\nstatic const struct SpritePalette sObjectEventSpritePalettes[] = {\n"
+                    "    {gObjectEventPic_XgbaSajadi+1152, "+sajadi_fx.OBJ_TAG+"},",
+                    "Sajadi external field palette")
+            with replace_text(base):
                 subprocess.run(["make","emerald","-j5"],cwd=src,check=True)
-            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number)
+            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi)
 
 
 if __name__=="__main__":
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("source",type=Path)
     ap.add_argument("private_identity",type=Path)
+    ap.add_argument("--sajadi",action="store_true")
     args=ap.parse_args()
-    args.private_identity.write_text(json.dumps(build(args.source.resolve()),indent=2)+"\n")
+    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi),indent=2)+"\n")

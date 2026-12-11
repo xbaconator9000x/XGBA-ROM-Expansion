@@ -5,6 +5,11 @@
  */
 #include "script.h"
 #include "event_data.h"
+#ifdef XGBA_SAJADI_FIXTURE
+#include "constants/flags.h"
+#include "constants/opponents.h"
+#include "battle_setup.h"
+#endif
 #include "XGBA_HNS_NPC_HEADER"
 
 static void InitBackupMapLayoutData(const u16 *map, u16 width, u16 height);
@@ -47,6 +52,52 @@ static bool8 TreRead(const char *id, void *dst, u32 size)
     XgbaExpansionPageRelease();
     return page!=NULL;
 }
+
+#ifdef XGBA_SAJADI_FIXTURE
+extern u16 gObjectEventPic_XgbaSajadi[];
+EWRAM_DATA ALIGNED(4) u8 gXgbaSajadiText[256]={0};
+EWRAM_DATA volatile u32 gXgbaSajadiWitness[2]={0,0};
+
+bool8 XgbaSajadiPortrait(void *dest, u16 *palette)
+{
+    bool8 ok=FALSE;
+    if (sWorld!=1u || gSaveBlock1Ptr->location.mapGroup!=sWorldGroup ||
+        gSaveBlock1Ptr->location.mapNum!=sWorldMap) return FALSE;
+    if (XgbaExpansionPageAcquire("tre.burned.sajadi.portrait.00",2080u)==2080u)
+    {
+        const u8 *page=XgbaExpansionPageData();
+        if (page)
+        {
+            CpuCopy16(page,dest,2048u);
+            CpuCopy16(page+2048u,palette,32u);
+            ++gXgbaSajadiWitness[0];
+            ok=TRUE;
+        }
+    }
+    XgbaExpansionPageRelease();
+    return ok;
+}
+
+void XgbaSajadiStartBattle(struct ScriptContext *ctx)
+{
+    (void)ctx;
+    if (sWorld!=1u || gSpecialVar_LastTalked!=2u ||
+        gSaveBlock1Ptr->location.mapGroup!=sWorldGroup ||
+        gSaveBlock1Ptr->location.mapNum!=sWorldMap ||
+        FlagGet(TRAINER_FLAGS_START+TRAINER_XGBA_SAJADI))
+        return;
+    InitTrainerBattleParameter();
+    TRAINER_BATTLE_PARAM.opponentA=TRAINER_XGBA_SAJADI;
+    TRAINER_BATTLE_PARAM.objEventLocalIdA=2u;
+    TRAINER_BATTLE_PARAM.defeatTextA=gXgbaSajadiText+128;
+    BattleSetup_StartTrainerBattle();
+}
+
+void XgbaSajadiObserveDefeat(void)
+{
+    gXgbaSajadiWitness[1]=FlagGet(TRAINER_FLAGS_START+TRAINER_XGBA_SAJADI);
+}
+#endif
 
 static bool8 XgbaThreeWorldGrid(bool8 gold, u16 width, u16 height)
 {
@@ -103,6 +154,12 @@ static bool8 XgbaThreeWorldActivate(u8 world,u8 group,u8 number)
         return FALSE;
     if (!gold)
     {
+#ifdef XGBA_SAJADI_FIXTURE
+        if (!TreRead("tre.burned.sajadi.field.00",gObjectEventPic_XgbaSajadi,2336u)
+            || !TreRead("tre.burned.sajadi.text.00",gXgbaSajadiText,256u)
+            || gXgbaSajadiText[127]!=0xffu || gXgbaSajadiText[255]!=0xffu)
+            return FALSE;
+#endif
         if (!TreRead("tre.burned.dialogue.00",sWorldTreDialogue,384u)) return FALSE;
         for (i=0;i<3u;i++)
         {
@@ -141,6 +198,12 @@ bool8 XgbaThreeWorldQueue(u8 world,u8 group,u8 number)
      || !TreRead(gold?"hns.goldenrod.secondary.00":"tre.burned.secondary.00",NULL,16384u)
      || (gold && !TreRead("hns.goldenrod.event.00",NULL,256u))
      || (!gold && !TreRead("tre.burned.dialogue.00",NULL,384u))) return FALSE;
+#ifdef XGBA_SAJADI_FIXTURE
+    if (!gold && (!TreRead("tre.burned.sajadi.field.00",NULL,2336u)
+               || !TreRead("tre.burned.sajadi.text.00",NULL,256u)
+               || !TreRead("tre.burned.sajadi.portrait.00",NULL,2080u)))
+        return FALSE;
+#endif
     sPendingWorld=world;
     sPendingGroup=group;
     sPendingMap=number;

@@ -8,11 +8,11 @@ My longer-term aim is to make this usable for ROM hacking: not just custom-built
 
 ## Status: a playable three-world round trip
 
-**Verified on 11 December 2026 in patched mGBA:** Start in Emerald's Littleroot Town, Fly to the original Team Rocket Edition Burned Tower, claim the exorcist's Will-O-Wisp TM, Fly to Heart & Soul's Goldenrod City, speak to the original Youngster, then Fly back to Littleroot. These are native game inputs and screens, not a separate map viewer. Both foreign maps and NPC art are loaded from external resource packs.
+**Verified on 11 December 2026 in patched mGBA:** Start in Emerald's Littleroot Town, Fly to the original Team Rocket Edition Burned Tower, claim the exorcist's Will-O-Wisp TM, Fly to Heart & Soul's Goldenrod City, speak to the original Youngster, then Fly back to Littleroot. The battle-enabled run also defeats Firebreather Sajadi in Burned Tower before leaving for Goldenrod. These are native game inputs and screens, not a separate map viewer. Both foreign maps and NPC art are loaded from external resource packs.
 
-The stock Emerald Save menu wrote the result to Flash. Continue in a fresh emulator process recovered the original party bytes, the TM and its claim flag. Returning to the exorcist after restart refused a second reward. With the expansion pack disabled, Fly refused before the first foreign warp.
+The stock Emerald Save menu wrote the result to Flash. Continue in a fresh emulator process recovered the original party bytes, the TM and its claim flag. Returning to the exorcist after restart refused a second reward. The battle-enabled run also recovered the native trainer defeat flag and exact post-battle party bytes. With the expansion pack disabled, Fly refused before the first foreign warp.
 
-This is one playable route in a single Emerald-based engine, **not three full campaigns or interchangeable saves**. Fly uses temporary destination slots. The exorcist's original dialogue says TM72; the Emerald adapter awards Will-O-Wisp in its own TM51 slot. The imported trainer battle, broader event support and stock hardware compatibility are not demonstrated.
+This is one playable route in a single Emerald-based engine, **not three full campaigns or interchangeable saves**. Fly uses temporary destination slots. The exorcist's original dialogue says TM72; the Emerald adapter awards Will-O-Wisp in its own TM51 slot. Sajadi's original party species and levels, overworld art, portrait and dialogue are bound to the pinned source; movesets and battle rules use the Emerald engine. Broader event support and stock hardware compatibility are not demonstrated.
 
 - [Three-world integration and reproduction notes](docs/XGBA_THREE_WORLD_NATIVE_JOURNEY.md) · [verified source revision](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/commit/032c3aedcff454618953d561203f4ac5cebe422e)
 - [Separate RHH compatibility draft PR #126](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/pull/126): the native mGBA acceptance lane verified Emerald, FireRed and LeafGreen, including save and cold Continue. That does not make the three-world route playable in FireRed or LeafGreen.
@@ -78,11 +78,11 @@ The original three-game inventory currently contains **2,856 populated maps, 17,
 
 The more detailed development record is retained in the [historical README archive](docs/archive/README_PRE_REWRITE_2026-11-14.md), with individual engineering reports under [docs](docs/).
 
-### Next acceptance gate: an original trainer battle
+### What the map 2 battle tested
 
-The next playable step is Goldenrod → the original gatehouse → Route 35 → Bird Keeper Bryan. It should validate real room traversal, the donor's roster and graphics, native battle entry and exit, and a persistent, source-specific defeat flag. The verified Fly and reward sequence is a regression check, not the next milestone. The long-term [full-content contract](docs/R47_COMPLETE_THREE_GAME_CONTENT_ACCEPTANCE.md) remains much broader than this slice.
+Burned Tower now has a real trainer encounter on the three-world draft: enter through Fly, use the gift event, find and defeat Sajadi, return to the room, then continue through Goldenrod and save in Littleroot. The trainer portrait and palette matched the original Rocket Edition data in live GBA sprite memory. A fresh emulator Continue kept the trainer defeat flag, Gift TM and post-battle party.
 
-The current verified build links 92.6% of the stock main work RAM (EWRAM), down from 95.6% after removing duplicate buffers. That is a link-budget reading, not peak battle memory. Before widening the route, measure heap headroom through battle and return; don't keep whole maps loaded just because more maps fit in the external pack.
+The battle-enabled build links 93.6% of stock main work RAM (EWRAM). In this single battle, the smallest observed free heap was **8,252 bytes**, all in one block, with the external page reserve kept separate. That does not establish capacity for larger battles or more simultaneous assets. The next route-scale work (including Goldenrod's gatehouse and Route 35) remains separate from this verified encounter.
 
 ## What this could mean for ROM hacking
 
