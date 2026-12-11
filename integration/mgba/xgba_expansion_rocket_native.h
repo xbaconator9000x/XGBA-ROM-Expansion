@@ -14,6 +14,7 @@ enum { ROCKET_READY, ROCKET_CURSOR, ROCKET_ATTEMPT, ROCKET_REFUSAL,
  * every five emulated frames, in chronological order, never a composited shot. */
 static const char *rocket_record_directory;
 static unsigned rocket_record_ticks;
+static unsigned rocket_record_limit=3600u;
 
 static void rocket_step(struct mCore *core, uint32_t keys, unsigned frames)
 {
@@ -22,7 +23,7 @@ static void rocket_step(struct mCore *core, uint32_t keys, unsigned frames)
         core->runFrame(core);
         if (rocket_record_directory && rocket_record_ticks++ % 5u == 0u) {
             char path[1024];
-            if (rocket_record_ticks>3600u
+            if (rocket_record_ticks>rocket_record_limit
                     || snprintf(path,sizeof(path),"%s/rocket-record-%04u.png",
                                 rocket_record_directory,(rocket_record_ticks-1u)/5u)>=(int)sizeof(path))
                 fail("Rocket gameplay frame capture exceeded its bound");
@@ -138,6 +139,9 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
     }
     #define RR(i) core->busRead32(core,addr[(i)])
     #define RP(i) core->busRead32(core,probe+(i))
+    bool tre = false;
+    for (unsigned i=0;i<resource->extra_count;++i)
+        if (!strcmp(resource->extra[i].id,"tre.burned.map.00")) tre = true;
     if (cold_continue) {
         rocket_step(core,0,300);
         for (unsigned n=0;n<8u && !RR(ROCKET_CONTINUE_MENU);++n)
@@ -155,17 +159,17 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                 || RR(ROCKET_SAVE_CONFIRMS) || RR(ROCKET_SAVE_WRITES) || device->failed_reads)
             fail("Cold native Continue did not keep one item and flag without replaying the NPC");
         rhh_overworld_screen(core,directory,"emerald","rocket-08-cold-continued",enabled);
-        puts("PASS_XGBA_ROCKET_COLD_CONTINUE target=emerald stardust=1 story_flag=1 home_layout=10");
+        puts(tre ? "PASS_XGBA_TRE_COLD_CONTINUE target=emerald will_o_wisp=1 story_flag=1 home_layout=10" : "PASS_XGBA_ROCKET_COLD_CONTINUE target=emerald stardust=1 story_flag=1 home_layout=10");
         return;
     }
     const struct ExtraResourceFile *camp=NULL, *sprite=NULL;
     for (unsigned i=0;i<resource->extra_count;++i) {
-        if (!strcmp(resource->extra[i].id,"rhh.m.0312.00"))
+        if (!strcmp(resource->extra[i].id,tre ? "tre.burned.map.00" : "rhh.m.0312.00"))
             camp=&resource->extra[i];
-        if (!strcmp(resource->extra[i].id,"rhh.ow.0114"))
+        if (!strcmp(resource->extra[i].id,tre ? "tre.burned.npc.00" : "rhh.ow.0114"))
             sprite=&resource->extra[i];
     }
-    if (!camp || camp->length!=392u || camp->complete_reads)
+    if (!camp || camp->length!=(tre ? 684u : 392u) || camp->complete_reads)
         fail("Rocket Camp page missing or read before the Fly test");
     if (addr[ROCKET_UNFADED_PALETTES] > 0x02040000u-1024u
             || addr[ROCKET_FADED_PALETTES] > 0x02040000u-1024u)
@@ -185,6 +189,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
     if (enabled) {
         rocket_record_directory=directory;
         rocket_record_ticks=0;
+        rocket_record_limit=tre ? 5400u : 3600u;
     }
     rhh_overworld_screen(core,directory,"emerald","rocket-00-home",enabled);
     rocket_open_fly(core);
@@ -220,7 +225,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                 RP(RHH_LIVE_X),RP(RHH_LIVE_Y),camp->complete_reads,device->failed_reads,
                 device->provider_not_found,device->provider_bad_sha256);
         if (RR(ROCKET_DISPATCH)!=1u || RR(ROCKET_CANCEL) || RP(RHH_LIVE_LAYOUT)!=786u
-                || RP(RHH_LIVE_X)!=7u || RP(RHH_LIVE_Y)!=9u || camp->complete_reads<2u
+                || RP(RHH_LIVE_X)!=(tre ? 14u : 7u) || RP(RHH_LIVE_Y)!=(tre ? 5u : 9u) || camp->complete_reads<2u
                 || device->failed_reads)
             fail("Rocket Fly arrival lacks native landing and a separate authenticated field read");
     } else {
@@ -255,12 +260,12 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
 
         /* A real path north from the landing to face the only NPC. Hold the
          * key only up to the expected row to avoid double-stepping. */
-        for (unsigned f=0;f<180u && RP(RHH_LIVE_Y)>6u;++f)
+        for (unsigned f=0;f<180u && RP(RHH_LIVE_Y)>(tre ? 4u : 6u);++f)
             rocket_step(core,1u<<6,1);
         rocket_step(core,0,32);
         fprintf(stderr,"RHH Rocket NPC approach: x=%u y=%u field=%08x\n",
                 RP(RHH_LIVE_X),RP(RHH_LIVE_Y),RR(ROCKET_FIELD));
-        if (RP(RHH_LIVE_X)!=7u || RP(RHH_LIVE_Y)!=6u || RR(ROCKET_FIELD)!=0x80000000u)
+        if (RP(RHH_LIVE_X)!=(tre ? 14u : 7u) || RP(RHH_LIVE_Y)!=(tre ? 4u : 6u) || RR(ROCKET_FIELD)!=0x80000000u)
             fail("Physical D-pad did not reach the tile facing the Rocket NPC");
         if (!rocket_sprite_in_oam(core,addr[ROCKET_SPRITE_BUFFER],addr[ROCKET_UNFADED_PALETTES],addr[ROCKET_FADED_PALETTES]))
             fail("Active 16x32 Rocket NPC OBJ lacks either its external tiles or its authentic RGB555 palette");
@@ -269,6 +274,9 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
 
         for (unsigned talk=0;talk<2u;++talk) {
             rocket_press(core,1u,54);
+            if (tre && !talk)
+                for (unsigned advance=0;advance<8u && !RR(ROCKET_REWARD);++advance)
+                    rocket_press(core,1u,68);
             fprintf(stderr,"RHH Rocket A interaction: visit=%u field=%08x reward=%u duplicate=%u\n",
                     talk+1u,RR(ROCKET_FIELD),RR(ROCKET_REWARD),RR(ROCKET_DUPLICATE));
             if (RR(ROCKET_FIELD)!=0x10001u || RR(ROCKET_REWARD)!=1u || RR(ROCKET_DUPLICATE)!=talk)
@@ -276,9 +284,9 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
             rhh_overworld_screen(core,directory,"emerald",talk?"rocket-04-duplicate":
                                 "rocket-03-reward",enabled);
             for (unsigned a=0;a<12u && !(RR(ROCKET_FIELD)&0x80000000u);++a)
-                rocket_press(core,1u,24);
+                rocket_press(core,1u,tre ? 105u : 24u);
             if (RR(ROCKET_FIELD)!=0x80010001u || RR(ROCKET_REWARD)!=1u || RR(ROCKET_DUPLICATE)!=talk)
-                fail("Rocket NPC dialogue did not close with exactly one Stardust and set flag");
+                fail("Rocket NPC dialogue did not close with exactly one item and set flag");
         }
 
         const uint32_t menu_before=RR(ROCKET_READY);
@@ -340,12 +348,13 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                     || RR(ROCKET_FIELD_LAYOUT)!=10u || (RR(ROCKET_FIELD)&0x1ffffu)!=0x10001u)
                 fail("Stock Save did not confirm and write one time with the quest data");
             rhh_overworld_screen(core,directory,"emerald","rocket-06-saved",enabled);
-            puts("PASS_XGBA_ROCKET_NATIVE_SAVE target=emerald stardust=1 story_flag=1 home_layout=10");
+            puts(tre ? "PASS_XGBA_TRE_NATIVE_SAVE target=emerald will_o_wisp=1 story_flag=1 home_layout=10" : "PASS_XGBA_ROCKET_NATIVE_SAVE target=emerald stardust=1 story_flag=1 home_layout=10");
         }
 
-        printf("PASS_XGBA_ROCKET_NPC_AND_RETURN target=emerald "
-               "reward_branches=1 duplicate_branches=1 stardust=1 story_flag=1 home_layout=%u "
-               "controls_unlocked=1 save_tested=%u\n",RP(RHH_LIVE_LAYOUT),write_flash);
+        printf("%s target=emerald reward_branches=1 duplicate_branches=1 %s=1 story_flag=1 home_layout=%u "
+               "controls_unlocked=1 save_tested=%u\n",
+               tre ? "PASS_XGBA_TRE_NPC_AND_RETURN" : "PASS_XGBA_ROCKET_NPC_AND_RETURN",
+               tre ? "will_o_wisp" : "stardust", RP(RHH_LIVE_LAYOUT),write_flash);
     }
     rocket_record_directory=NULL;
     #undef RP

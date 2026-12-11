@@ -25,7 +25,7 @@ bar or treating it as evidence for a full campaign import.
   The visible south-facing OBJ tile bytes and hardware palette match the pinned
   original frame and palette byte-for-byte. The other eight frames are pinned
   from the same source picture table, not verified direction by direction.
-  The scene has not yet been run inside Emerald. The source uses three layers per
+  The disposable Emerald runtime fixture now passes the native checks below. The source uses three layers per
   metatile (24 bytes), proven by the next independent asset boundary in
   both tilesets. The updated extraction and offline composite preserve all
   three layers; the composite is not an emulator capture. Do not upload the ROM, extracted pages,
@@ -49,5 +49,29 @@ movement bitfields and all twelve tile words of each referenced metatile.
 The 640/384 source graphics are losslessly rechunked into two 16-KiB native
 destination pages. The guest staging helper validates every page before
 marking the room available and scopes renderer lookup to its destination
-map. These helpers pass host-side tests; the opt-in Fly, field loaders
-and Emerald gift script are not wired together or emulator-tested yet.
+map. The opt-in Emerald fixture uses the same Fly and Flash witness paths as the
+authored camp test, while retaining independent donor resources and a separate
+claim flag. The J&J project is not involved.
+
+## Verified in the disposable Emerald build
+
+- Pack on: native Fly lands at (14,5) in the Burned Tower room. The real
+  D-pad reaches the exorcist. Its displayed OBJ tiles and RGB555 palette
+  match the authenticated source data (with native lighting applied).
+- The gift is the move Will-O-Wisp, not the foreign item number. This pinned
+  Emerald config lacks that TM, so this private fixture appends it as TM51
+  without reassigning the existing TM item IDs. The short dialogue uses
+  equivalent stock Emerald commands; it is not a foreign script interpreter.
+- Interacting again takes the repeat branch without increasing the count.
+  Stock Fly home, Save, and a new mGBA process's title-screen Continue leave
+  exactly one Will-O-Wisp TM and the isolated claim flag.
+- Pack off: the Fly selection refuses before warp. The player cancels and
+  regains control in Littleroot without a reward or claim flag.
+- Only this scene is wired up. No full campaign import, public ROM, Flash,
+  donor graphics release, or real-hardware claim.
+
+Private workflow: extract source pages with `xgba_tre_scene_preflight.py`,
+prepare `port-private.bin` with `xgba_tre_room_port.py`, build the reversible
+`xgba_tre_emerald_fixture.py` overlay, and pass its unchanged ROM/ELF, identity and
+pack to `xgba_tre_native_acceptance.py`. Use the pinned patched mGBA build.
+Never commit the private input directory.

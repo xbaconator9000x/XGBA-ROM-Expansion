@@ -65,3 +65,15 @@ class TreRoomPortTests(unittest.TestCase):
             (p / name).write_bytes(b"one fake")
             with self.assertRaisesRegex(ValueError, "integrity"):
                 read_exact_pages(p)
+
+    def test_native_camera_retains_stock_fallback_and_priority_order(self):
+        from xgba_tre_room_port import patched_field_camera
+        old = ('#include "global.h"\n    if (metatileId > NUM_METATILES_TOTAL)\n'
+               '    DrawMetatile(MapGridGetMetatileLayerTypeAt(x, y), metatiles + metatileId * NUM_TILES_PER_METATILE, offset);\n')
+        new = patched_field_camera(old)
+        self.assertIn("gOverworldTilemapBuffer_Bg3[dest] = tre[i];", new)
+        self.assertIn("gOverworldTilemapBuffer_Bg2[dest] = tre[4u + i];", new)
+        self.assertIn("gOverworldTilemapBuffer_Bg1[dest] = tre[8u + i];", new)
+        self.assertIn("DrawMetatile(MapGridGetMetatileLayerTypeAt", new)
+        with self.assertRaisesRegex(ValueError, "camera changed"):
+            patched_field_camera(old.replace("metatileId >", "metatileId >= "))
