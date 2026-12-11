@@ -24,6 +24,8 @@ FRLG_FLAG = "FLAG_UNUSED_0x4A7"
 ITEM = "ITEM_STARDUST"
 ROCKET_SPRITE_ID = "rhh.ow.0114"
 ROCKET_SPRITE_BYTES = 9 * 256
+ROCKET_PALETTE_BYTES = 32
+ROCKET_ART_BYTES = ROCKET_SPRITE_BYTES + ROCKET_PALETTE_BYTES
 SCRIPT = f"""XgbaRocketCamp_Reward::
     lock
     faceplayer
@@ -109,7 +111,7 @@ def expose_rocket_graphics(text: str, filename: str) -> str:
     if filename == "object_event_graphics.h":
         # Only buffer space exists in the Emerald ROM. Original frame metadata
         # points at it but the actual pixels must arrive from the provider.
-        record = f"EWRAM_DATA ALIGNED(4) u16 gObjectEventPic_RocketM[{ROCKET_SPRITE_BYTES // 2}] = {{0}};\n"
+        record = f"EWRAM_DATA ALIGNED(4) u16 gObjectEventPic_RocketM[{ROCKET_ART_BYTES // 2}] = {{0}};\n"
     return text[:start] + record + "\n" + text[start:m.start()] + text[m.end():]
 
 
@@ -372,7 +374,7 @@ static bool32 XgbaRocketMenuIsHome(u16 section)
 extern u16 gObjectEventPic_RocketM[];
 static bool32 XgbaRocketLoadSprite(void)
 {{
-    const u32 bytes = {ROCKET_SPRITE_BYTES}u;
+    const u32 bytes = {ROCKET_ART_BYTES}u;
     u32 acquired = XgbaExpansionPageAcquire("{ROCKET_SPRITE_ID}", bytes);
     const u8 *page = XgbaExpansionPageData();
     if (acquired != bytes || XgbaExpansionPageResidentBytes() != bytes || !page)
@@ -482,8 +484,17 @@ def rocket_sprite_payload(source: Path) -> bytes:
 def append_rocket_sprite(source: Path, sidecar: Path, entries: list[dict], game_bytes: bytes) -> dict:
     if any(entry["id"] == ROCKET_SPRITE_ID for entry in entries):
         raise ValueError("Rocket sprite resource is already in the sidecar")
-    body = rocket_sprite_payload(source)
-    if body in game_bytes:
+    tiles = rocket_sprite_payload(source)
+    palette_path = safe_source_path(source, "graphics/object_events/palettes/npc_white.pal")
+    header, *rows = palette_path.read_text().splitlines()
+    if header != "JASC-PAL" or rows[:2] != ["0100", "16"] or len(rows) != 18:
+        raise ValueError("Pinned Rocket palette is not a 16-colour JASC palette")
+    colors = [tuple(map(int, row.split())) for row in rows[2:]]
+    if any(len(c) != 3 or any(not 0 <= v <= 255 for v in c) for c in colors):
+        raise ValueError("Pinned Rocket palette is not RGB888")
+    palette = struct.pack("<16H", *((r>>3) | (g>>3)<<5 | (b>>3)<<10 for r,g,b in colors))
+    body = tiles + palette
+    if len(body) != ROCKET_ART_BYTES or tiles in game_bytes:
         raise ValueError("Rocket overworld sprite payload must not be embedded in Emerald")
     with sidecar.open("ab") as data:
         offset = data.tell()
@@ -516,6 +527,17 @@ def append_emerald_fixture_tilesets(source: Path, sidecar: Path, camp: Camp,
             results.append({"id": rid, "offset": pos, "length": len(chunk),
                             "sha256": hashlib.sha256(chunk).hexdigest()})
     return results
+
+
+def load_rocket_external_palette(before: str) -> str:
+    """Let stock OAM palette loading use the Rocket pack's RGB555 tail."""
+    from xgba_expansion_source_adapter import _one
+    anchor = "static const struct SpritePalette sObjectEventSpritePalettes[] = {"
+    return _one(before, anchor, anchor + f"""
+#if !IS_FRLG
+    {{gObjectEventPic_RocketM + {ROCKET_SPRITE_BYTES // 2}, OBJ_EVENT_PAL_TAG_NPC_WHITE}},
+#endif
+""", "Rocket pack palette instance")
 
 
 def object_reload_observers(before: str) -> str:

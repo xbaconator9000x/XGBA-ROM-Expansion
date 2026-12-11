@@ -93,7 +93,15 @@ static bool rocket_sprite_in_oam(struct mCore *core, uint32_t buffer)
                 if (core->busRead8(core,0x06010000u+32u*tile+b)
                         !=core->busRead8(core,buffer+256u*frame+b))
                     break;
-            if (b==256u) return true;
+            if (b==256u) {
+                uint32_t palette=0x05000200u+2u*16u*(core->busRead16(core,oam+4u)>>12);
+                unsigned color=1u; /* Palette index zero is transparent. */
+                for (;color<16u;++color)
+                    if (core->busRead16(core,palette+2u*color)
+                            !=core->busRead16(core,buffer+2304u+2u*color))
+                        break;
+                if (color==16u) return true;
+            }
         }
     }
     return false;
@@ -148,7 +156,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
     }
     if (!camp || camp->length!=392u || camp->complete_reads)
         fail("Rocket Camp page missing or read before the Fly test");
-    if (!sprite || sprite->length!=2304u || sprite->complete_reads
+    if (!sprite || sprite->length!=2336u || sprite->complete_reads
             || addr[ROCKET_SPRITE_BUFFER] > 0x02040000u - sprite->length)
         fail("Rocket NPC sprite must come from the authenticated sidecar");
     for (unsigned i=0;i<sprite->length;++i)
@@ -185,7 +193,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         uint32_t sprite_hash=2166136261u;
         for (unsigned i=0;i<sprite->length;++i)
             sprite_hash=(sprite_hash^core->busRead8(core,addr[ROCKET_SPRITE_BUFFER]+i))*16777619u;
-        if (sprite_hash!=xgba_expansion_resource_slice_hash(resource,sprite->id,2304u,0u,2304u))
+        if (sprite_hash!=xgba_expansion_resource_slice_hash(resource,sprite->id,2336u,0u,2336u))
             fail("Transferred Rocket NPC sprite differs from the authenticated sidecar");
         fprintf(stderr,"RHH Rocket NPC sprite: external_reads=%u bytes=%u fnv=%08x\n",
                 sprite->complete_reads,(unsigned)sprite->length,sprite_hash);
@@ -241,8 +249,8 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         if (RP(RHH_LIVE_X)!=7u || RP(RHH_LIVE_Y)!=6u || RR(ROCKET_FIELD)!=0x80000000u)
             fail("Physical D-pad did not reach the tile facing the Rocket NPC");
         if (!rocket_sprite_in_oam(core,addr[ROCKET_SPRITE_BUFFER]))
-            fail("Active 16x32 Rocket NPC OBJ lacks its external artwork in native VRAM");
-        fprintf(stderr,"RHH Rocket NPC object: external_sprite_in_vram=1\n");
+            fail("Active 16x32 Rocket NPC OBJ lacks either its external tiles or its authentic RGB555 palette");
+        fprintf(stderr,"RHH Rocket NPC object: external_sprite_in_vram=1 external_palette_in_obj_ram=1\n");
 
 
         for (unsigned talk=0;talk<2u;++talk) {

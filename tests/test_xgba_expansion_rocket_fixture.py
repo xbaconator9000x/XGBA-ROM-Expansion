@@ -24,6 +24,9 @@ class RocketFixtureTests(unittest.TestCase):
             image.save(png)
             body = fixture.rocket_sprite_payload(root)
             self.assertEqual(body, b"".join(bytes([(i + 1) * 17]) * 256 for i in range(9)))
+            palette = root / "graphics/object_events/palettes/npc_white.pal"
+            palette.parent.mkdir(parents=True)
+            palette.write_text("JASC-PAL\n0100\n16\n" + "32 64 128\n" * 16)
             pack = root / "private.bin"
             pack.write_bytes(b"map")
             with self.assertRaisesRegex(ValueError, "must not be embedded"):
@@ -31,7 +34,11 @@ class RocketFixtureTests(unittest.TestCase):
             info = fixture.append_rocket_sprite(root, pack, [], b"clean rom")
             self.assertEqual(info["id"], "rhh.ow.0114")
             self.assertEqual(info["offset"], 3)
-            self.assertEqual(pack.read_bytes(), b"map" + body)
+            self.assertEqual(pack.read_bytes(), b"map" + body + struct.pack("<16H", *([0x4104] * 16)))
+            self.assertEqual(info["length"], 2336)
+            declaration = "static const struct SpritePalette sObjectEventSpritePalettes[] = {"
+            self.assertIn("gObjectEventPic_RocketM + 1152, OBJ_EVENT_PAL_TAG_NPC_WHITE",
+                          fixture.load_rocket_external_palette(declaration))
 
     def test_external_page_preserves_passable_coordinates_and_blocked_border(self):
         for grass, path in ((1, 4), (13, 1)):
@@ -109,7 +116,7 @@ class RocketFixtureTests(unittest.TestCase):
                     for filename, pattern in fixture.ROCKET_SPRITE_DECLARATIONS.items():
                         patched_sprite = (root / "src/data/object_events" / filename).read_text()
                         if filename == "object_event_graphics.h":
-                            self.assertIn("gObjectEventPic_RocketM[1152] = {0}", patched_sprite)
+                            self.assertIn("gObjectEventPic_RocketM[1168] = {0}", patched_sprite)
                             self.assertNotIn("gObjectEventPic_RocketM[]", patched_sprite)
                             continue
                         records = list(fixture.re.finditer(pattern, patched_sprite, fixture.re.M))

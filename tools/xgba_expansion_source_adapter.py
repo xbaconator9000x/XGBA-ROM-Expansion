@@ -816,7 +816,7 @@ def main() -> int:
                             fly_ui_witness=args.fly_ui_witness):
             if args.rocket_fixture:
                 from xgba_expansion_rocket_fixture import (fix_fly_icon_lifetime, fly_prerequisites,
-                                                               fly_routes, object_reload_observers, overlay,
+                                                               fly_routes, load_rocket_external_palette, object_reload_observers, overlay,
                                                                rocket_observers, travel_observers)
                 with overlay(source, args.target) as camp:
                     fly_path = source / "src/region_map.c"
@@ -833,6 +833,7 @@ def main() -> int:
                     object_after = object_reload_observers(object_before)
                     save_sources = {}
                     if args.target == "emerald":
+                        object_after = load_rocket_external_palette(object_after)
                         from xgba_rocket_save_ui_witness import (observe_native_continue,
                             observe_native_save, preserve_stock_cold_boot, protect_page_during_title)
                         for name, transform in (
