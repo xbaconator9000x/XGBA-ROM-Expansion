@@ -92,6 +92,39 @@ class ExpansionSourceTests(unittest.TestCase):
         (self.root / "src/overworld.c").write_text(OVERWORLD)
         (self.root / "include/global.h").write_text("/* RHH global ABI */\n")
 
+    def test_fly_witness_is_opt_in_and_restores_pinned_source(self):
+        path = self.root / "src/region_map.c"
+        with self.assertRaisesRegex(adapter.ExpansionDrift, "pinned src/region_map"):
+            with adapter.patched_source(self.root, "emerald", trainer_battle=True,
+                                        fly_ui_witness=True):
+                self.fail("accepted missing Fly source")
+        self.assertEqual((self.root / "src/main.c").read_text(), MAIN)
+
+        source = (
+            "static void CB_HandleFlyMapInput(void)\n{\n"
+            "                sFlyMap->choseFlyLocation = TRUE;\n}\n"
+            "static void CB_ExitFlyMap(void)\n{\n"
+            "                SetFlyDestination(tempRegionMap);\n}\n"
+        )
+        path.write_text(source)
+        with adapter.patched_source(self.root, "emerald", trainer_battle=True):
+            self.assertEqual(path.read_text(), source)
+        with self.assertRaisesRegex(RuntimeError, "simulated build failure"):
+            with adapter.patched_source(self.root, "emerald", trainer_battle=True,
+                                        fly_ui_witness=True):
+                patched = path.read_text()
+                self.assertIn("gXgbaFlyMenuConfirms++;", patched)
+                self.assertIn("gXgbaFlyWarpDispatches++;", patched)
+                self.assertIn("SetFlyDestination(tempRegionMap);", patched)
+                raise RuntimeError("simulated build failure")
+        self.assertEqual(path.read_text(), source)
+        with adapter.patched_source(self.root, "leafgreen", trainer_battle=True,
+                                    fly_ui_witness=True):
+            self.assertIn("gXgbaFlyConfirmedMapSection =", path.read_text())
+        self.assertEqual(path.read_text(), source)
+        with self.assertRaisesRegex(adapter.ExpansionDrift, "warp dispatch"):
+            adapter.patched_fly_ui_witness(source.replace("SetFlyDestination", "OtherCall"))
+
     def test_all_three_upstream_targets_checked(self):
         for target in adapter.TARGETS:
             with self.subTest(target=target):

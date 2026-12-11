@@ -663,15 +663,37 @@ def patched_main(original: str, header: Path, probe: str, *, map_smoke: bool = F
     return text
 
 
+def patched_fly_ui_witness(original: str) -> str:
+    """Record real Fly menu confirmation and dispatch without changing either."""
+    anchor = "static void CB_HandleFlyMapInput(void)\n{"
+    declaration = (
+        "EWRAM_DATA volatile u32 gXgbaFlyMenuConfirms = 0;\n"
+        "EWRAM_DATA volatile u32 gXgbaFlyWarpDispatches = 0;\n"
+        "EWRAM_DATA volatile u32 gXgbaFlyConfirmedMapSection = 0;\n\n"
+    )
+    text = _one(original, anchor, declaration + anchor, "native Fly menu callback")
+    confirm = "                sFlyMap->choseFlyLocation = TRUE;"
+    text = _one(text, confirm,
+                "                gXgbaFlyMenuConfirms++;\n"
+                "                gXgbaFlyConfirmedMapSection = sFlyMap->regionMap.mapSecId;\n"
+                + confirm, "native Fly A-button confirmation")
+    dispatch = "                SetFlyDestination(tempRegionMap);"
+    return _one(text, dispatch,
+                dispatch + "\n                gXgbaFlyWarpDispatches++;",
+                "native Fly warp dispatch")
+
+
 @contextmanager
 def patched_source(source: Path, target: str, *, map_smoke: bool = False,
                    overworld_play: bool = False, trainer_battle: bool = False,
-                   flash_probe: bool = False):
+                   flash_probe: bool = False, fly_ui_witness: bool = False):
     """Apply only during build; reliably restore upstream source afterwards."""
     if map_smoke and overworld_play:
         raise ExpansionDrift("native map smoke and playable overworld are mutually exclusive")
     if trainer_battle and (map_smoke or overworld_play):
         raise ExpansionDrift("native trainer battle is exclusive of map smoke and overworld play")
+    if fly_ui_witness and not trainer_battle:
+        raise ExpansionDrift("Fly UI witness requires the native trainer fixture")
     if flash_probe and not trainer_battle:
         raise ExpansionDrift("Flash probe requires the trainer battle fixture")
     # Every native trainer battle fixture carries the original-save witness so
@@ -704,7 +726,14 @@ def patched_source(source: Path, target: str, *, map_smoke: bool = False,
     overworld_after = (patched_overworld(overworld_before, trainer_battle=trainer_battle,
                                          flash_probe=flash_probe)
                        if field_flow else None)
+    region_map_path = source / "src/region_map.c"
+    if fly_ui_witness and not region_map_path.is_file():
+        raise ExpansionDrift("Fly UI witness requires pinned src/region_map.c")
+    fly_before = region_map_path.read_text(encoding="utf-8") if fly_ui_witness else None
+    fly_after = patched_fly_ui_witness(fly_before) if fly_before is not None else None
     try:
+        if fly_after is not None:
+            region_map_path.write_text(fly_after, encoding="utf-8")
         path.write_text(after, encoding="utf-8")
         fieldmap_path.write_text(fieldmap_after, encoding="utf-8")
         save_heap_path.write_text(save_heap_after, encoding="utf-8")
@@ -714,6 +743,8 @@ def patched_source(source: Path, target: str, *, map_smoke: bool = False,
             overworld_path.write_text(overworld_after, encoding="utf-8")
         yield report
     finally:
+        if fly_before is not None:
+            region_map_path.write_text(fly_before, encoding="utf-8")
         path.write_text(before, encoding="utf-8")
         fieldmap_path.write_text(fieldmap_before, encoding="utf-8")
         save_heap_path.write_text(save_heap_before, encoding="utf-8")
@@ -747,6 +778,8 @@ def main() -> int:
                    help="opt-in original-engine trainer battle entered from the real overworld")
     p.add_argument("--flash-probe", action="store_true",
                    help="guest Flash witness; implied by --trainer-battle (requires it)")
+    p.add_argument("--fly-ui-witness", action="store_true",
+                   help="record real Fly menu confirmation and warp dispatch (requires trainer battle)")
     p.add_argument("--build", action="store_true",
                    help="build the temporary patched upstream source")
     p.add_argument("--require-tag", default=None,
@@ -754,6 +787,8 @@ def main() -> int:
     args = p.parse_args()
     if args.flash_probe and not args.trainer_battle:
         p.error("--flash-probe requires --trainer-battle")
+    if args.fly_ui_witness and not args.trainer_battle:
+        p.error("--fly-ui-witness requires --trainer-battle")
     source = args.source.resolve()
     report = validate_source(source, args.target)
     # Compiled adapters depend on exact RHH source anchors and structures.
@@ -769,10 +804,12 @@ def main() -> int:
     report["overworld_play_requested"] = bool(args.overworld_play)
     report["trainer_battle_requested"] = bool(args.trainer_battle)
     report["flash_probe_requested"] = bool(args.flash_probe)
+    report["fly_ui_witness_requested"] = bool(args.fly_ui_witness)
     if args.build:
         with patched_source(source, args.target, map_smoke=args.map_smoke,
                             overworld_play=args.overworld_play,
-                            trainer_battle=args.trainer_battle, flash_probe=args.flash_probe):
+                            trainer_battle=args.trainer_battle, flash_probe=args.flash_probe,
+                            fly_ui_witness=args.fly_ui_witness):
             subprocess.run(["make", args.target, "-j2"], cwd=source, check=True)
         report["source_build_passed"] = True
     else:
