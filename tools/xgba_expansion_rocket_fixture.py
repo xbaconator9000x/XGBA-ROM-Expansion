@@ -238,6 +238,7 @@ def rocket_observers(original: str, target: str) -> str:
     flag = FRLG_FLAG if LAYOUT_VERSION[target] == "frlg" else FLAG
     anchor = "void CB2_Overworld(void)\n{"
     text = _one(original, anchor, f"""EWRAM_DATA volatile u32 gXgbaRocketFieldState = 0;
+EWRAM_DATA volatile u32 gXgbaRocketFieldLayout = 0;
 EWRAM_DATA volatile u32 gXgbaRocketRewardBranches = 0;
 EWRAM_DATA volatile u32 gXgbaRocketDuplicateBranches = 0;
 
@@ -255,6 +256,7 @@ void XgbaRocketObserveDuplicate(struct ScriptContext *ctx)
 
 static void XgbaRocketObserveField(void)
 {{
+    gXgbaRocketFieldLayout = gMapHeader.mapLayoutId;
     gXgbaRocketFieldState = CountTotalItemQuantityInBag({ITEM})
         | (FlagGet({flag}) ? 0x10000u : 0u)
         | ((!ArePlayerFieldControlsLocked() && !ScriptContext_IsEnabled()

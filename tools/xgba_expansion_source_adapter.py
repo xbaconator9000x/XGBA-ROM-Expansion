@@ -831,7 +831,22 @@ def main() -> int:
                     object_path = source / "src/event_object_movement.c"
                     object_before = object_path.read_text(encoding="utf-8")
                     object_after = object_reload_observers(object_before)
+                    save_sources = {}
+                    if args.target == "emerald":
+                        from xgba_rocket_save_ui_witness import (observe_native_continue,
+                            observe_native_save, preserve_stock_cold_boot, protect_page_during_title)
+                        for name, transform in (
+                            ("start_menu.c", observe_native_save),
+                            ("main_menu.c", observe_native_continue),
+                            ("main.c", preserve_stock_cold_boot),
+                            ("intro.c", protect_page_during_title),
+                        ):
+                            sp = source / "src" / name
+                            st = sp.read_text(encoding="utf-8")
+                            save_sources[sp] = (st, transform(st))
                     try:
+                        for sp, (_, updated) in save_sources.items():
+                            sp.write_text(updated, encoding="utf-8")
                         object_path.write_text(object_after, encoding="utf-8")
                         effect_path.write_text(effects, encoding="utf-8")
                         field_path.write_text(seeded, encoding="utf-8")
@@ -842,6 +857,8 @@ def main() -> int:
                         field_path.write_text(field_before, encoding="utf-8")
                         effect_path.write_text(effect_before, encoding="utf-8")
                         object_path.write_text(object_before, encoding="utf-8")
+                        for sp, (prior, _) in save_sources.items():
+                            sp.write_text(prior, encoding="utf-8")
                     report["rocket_fixture"] = {"layout_id": camp.layout_id,
                                                 "map_id": [camp.map_group, camp.map_number],
                                                 "resource_id": camp.resource_id,

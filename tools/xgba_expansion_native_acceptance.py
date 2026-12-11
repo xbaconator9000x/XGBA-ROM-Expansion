@@ -124,7 +124,9 @@ ROCKET_FLY_WITNESSES = (
     "gXgbaRocketFlyMenuCancels", "gXgbaRocketFieldState",
     "gXgbaRocketRewardBranches", "gXgbaRocketDuplicateBranches", "gXgbaRocketTravelStage",
     "gXgbaRocketFlyEffectDetail", "gXgbaRocketReloadObject", "gXgbaRocketReloadPointer",
-    "gObjectEventPic_RocketM",
+    "gObjectEventPic_RocketM", "gXgbaRocketSaveCursor", "gXgbaRocketSaveConfirms",
+    "gXgbaRocketSaveWrites", "gXgbaRocketContinueMenu", "gXgbaRocketContinueSelected",
+    "gXgbaRocketFieldLayout",
 )
 
 
@@ -316,13 +318,14 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
     rocket_fly_results = {}
     rocket_return = ""
     for enabled in (True, False):
-        def launch_phase(phase=None, private_save=None, *, fly=False):
+        def launch_phase(phase=None, private_save=None, *, fly=False, rocket_flash=None, rocket_continue=False):
             return launcher.launch(
                 rom, manifest, resource_id, emulator=executable,
                 frames=3600 if trainer_battle else 1200, probe_address=proof_address,
                 expansion_dir=output, expansion_target=target,
                 expansion_overworld=overworld_play,
                 expansion_rocket=fly_addresses if fly else (),
+                rocket_flash=rocket_flash, rocket_continue=rocket_continue,
                 expansion_trainer_battle=trainer_battle,
                 expansion_flash_phase=phase,
                 expansion_flash_save=private_save,
@@ -338,7 +341,25 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
         label = "enabled" if enabled else "disabled"
         if rocket_fly_leg:
             try:
-                fly_log = launch_phase(fly=True).stdout
+                if enabled:
+                    rocket_flash = output / "private-rocket-native.sav"
+                    try:
+                        rocket_flash.write_bytes(b"\xff" * 0x20000)
+                        fly_log = launch_phase(fly=True, rocket_flash=rocket_flash).stdout
+                        saved = rocket_flash.read_bytes()
+                        if (len(saved) != 0x20000 or saved == b"\xff" * 0x20000
+                                or "PASS_XGBA_ROCKET_NATIVE_SAVE" not in fly_log):
+                            raise AssertionError("Native save screen did not write exact-sized Flash")
+                        cold = launch_phase(fly=True, rocket_flash=rocket_flash, rocket_continue=True).stdout
+                        if "PASS_XGBA_ROCKET_COLD_CONTINUE target=emerald stardust=1 story_flag=1 home_layout=10" not in cold:
+                            raise AssertionError("Fresh emulator Continue did not prove home, item and flag")
+                        if rocket_flash.read_bytes() != saved:
+                            raise AssertionError("Read-only Continue unexpectedly rewrote Flash")
+                        print(next(x for x in cold.splitlines() if x.startswith("PASS_XGBA_ROCKET_COLD_CONTINUE")), flush=True)
+                    finally:
+                        rocket_flash.unlink(missing_ok=True)
+                else:
+                    fly_log = launch_phase(fly=True).stdout
             except RuntimeError as error:
                 # Thumb's visible PC is ahead of the faulting instruction.
                 # Resolve the instruction and call site against this same ELF.
@@ -367,6 +388,8 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                 if not result:
                     raise AssertionError("Missing real NPC reward and return flight in Emerald")
                 rocket_return = result.removeprefix(returned)
+                if "save_tested=1" not in rocket_return:
+                    raise AssertionError("Native round trip did not reach its save proof")
                 print(result, flush=True)
         if trainer_battle:
             expected = (f"PASS_XGBA_RHH_NATIVE_TRAINER_BATTLE "

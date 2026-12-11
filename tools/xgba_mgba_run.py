@@ -29,7 +29,7 @@ def launch(rom, manifest_path, resource_id, *, emulator, frames=600,
            r15_dir=None, r15_savefile=None, r15_phase=None, r15_save_probe=0,
            r16_emerald_dir=None, expansion_dir=None, expansion_target=None,
            expansion_overworld=False, expansion_trainer_battle=False, expansion_rocket=(),
-           expansion_flash_phase=None, expansion_flash_save=None, expansion_flash_probe=0,
+           rocket_flash=None, rocket_continue=False, expansion_flash_phase=None, expansion_flash_save=None, expansion_flash_probe=0,
            r17_emerald_map_dir=None,
            r18_dir=None, r18_savefile=None, r18_phase=None, r18_save_probe=0,
            r19_connected_dir=None, r19_route_offset=0, r19_route_length=0,
@@ -185,10 +185,19 @@ def launch(rom, manifest_path, resource_id, *, emulator, frames=600,
     if expansion_rocket:
         if (expansion_dir is None or expansion_target != "emerald" or not expansion_overworld
                 or expansion_trainer_battle or expansion_flash_phase is not None
-                or len(expansion_rocket) != 15 or len(set(expansion_rocket)) != 15
+                or len(expansion_rocket) != 21 or len(set(expansion_rocket)) != 21
                 or any(not 0x02000000 <= a <= 0x0203fffc or a & 3 for a in expansion_rocket)):
             raise ValueError("Rocket Fly proof needs twelve genuine Emerald EWRAM witnesses")
         cmd.extend(["--expansion-rocket", ",".join(f"{a:08x}" for a in expansion_rocket)])
+    if rocket_flash is not None or rocket_continue:
+        if not expansion_rocket or disabled or rocket_flash is None:
+            raise ValueError("Rocket Flash proof requires enabled native Emerald fixture")
+        file = Path(rocket_flash).resolve()
+        if not file.is_file() or file.stat().st_size != 0x20000:
+            raise ValueError("Rocket Flash proof requires a precreated private 128-KiB file")
+        cmd.extend(["--rocket-flash", str(file)])
+        if rocket_continue:
+            cmd.append("--rocket-continue")
     if expansion_flash_phase is not None or expansion_flash_save is not None or expansion_flash_probe:
         if (expansion_dir is None or expansion_target not in ("emerald", "firered", "leafgreen")
                 or not expansion_trainer_battle

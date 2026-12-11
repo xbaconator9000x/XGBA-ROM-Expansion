@@ -554,7 +554,8 @@ int main(int argc, char **argv)
     const char *expansion_dir = NULL;
     const char *expansion_target = NULL;
     int expansion_overworld = 0;
-    const char *expansion_rocket = NULL;
+    const char *expansion_rocket = NULL, *rocket_flash = NULL;
+    int rocket_continue = 0;
     int expansion_trainer_battle = 0;
     const char *r24_dir = NULL;
     uint64_t r24_probe = 0;
@@ -635,6 +636,10 @@ int main(int argc, char **argv)
             expansion_flash_probe = parse_number(argv[i]);
         else if (!strcmp(argv[i], "--expansion-rocket") && ++i < argc && !expansion_rocket)
             expansion_rocket = argv[i];
+        else if (!strcmp(argv[i], "--rocket-flash") && ++i < argc && !rocket_flash)
+            rocket_flash = argv[i];
+        else if (!strcmp(argv[i], "--rocket-continue") && !rocket_continue)
+            rocket_continue = 1;
         else if (!strcmp(argv[i], "--expansion-overworld") && !expansion_overworld)
             expansion_overworld = 1;
         else if (!strcmp(argv[i], "--expansion-trainer-battle") && !expansion_trainer_battle)
@@ -826,12 +831,20 @@ int main(int argc, char **argv)
         if (!mCoreLoadSaveFile(core,expansion_flash_save,false))
             fail("RHH could not attach the on-disk native Flash file");
     }
+    if (rocket_flash || rocket_continue) {
+        if (!rocket_flash || !enabled || !expansion_rocket || !expansion_dir
+                || !expansion_target || strcmp(expansion_target,"emerald")
+                || expansion_flash_phase || expansion_trainer_battle)
+            fail("Rocket native save requires its exclusive enabled Emerald proof");
+        if (!mCoreLoadSaveFile(core,rocket_flash,false))
+            fail("Rocket native proof could not attach its Flash file");
+    }
     core->reset(core);
     struct GBA *gba = (struct GBA *)core->board;
     if (!gba) fail("mGBA GBA board inaccessible");
     gba->xgbaDevice = &device; /* opt-in per emulator instance; no global */
     for (uint64_t frame=0; frame<frames; ++frame) {
-        if (expansion_flash_phase && strcmp(expansion_flash_phase,"write")) break;
+        if (rocket_continue || (expansion_flash_phase && strcmp(expansion_flash_phase,"write"))) break;
         core->runFrame(core);
         /* Expansion source proof uses a versioned layout; state at +8,
          * unlike the old R16 Emerald-only boot probe with state at +4. */
@@ -910,7 +923,7 @@ int main(int argc, char **argv)
                                                  expansion_dir,&device,&resource,enabled);
         else if (expansion_rocket)
             xgba_expansion_native_rocket(core,(uint32_t)probe,expansion_rocket,expansion_dir,
-                                         &device,&resource,enabled);
+                                         &device,&resource,enabled,rocket_flash!=NULL,rocket_continue);
         else if (expansion_overworld)
             xgba_expansion_native_overworld(core,(uint32_t)probe,expansion_target,
                                             expansion_dir,&device,&resource,enabled);

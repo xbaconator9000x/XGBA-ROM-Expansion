@@ -5,7 +5,10 @@
 
 enum { ROCKET_READY, ROCKET_CURSOR, ROCKET_ATTEMPT, ROCKET_REFUSAL,
        ROCKET_CONFIRM, ROCKET_DISPATCH, ROCKET_CANCEL, ROCKET_FIELD,
-       ROCKET_REWARD, ROCKET_DUPLICATE, ROCKET_TRAVEL_STAGE, ROCKET_EFFECT_DETAIL, ROCKET_RELOAD_OBJECT, ROCKET_RELOAD_POINTER, ROCKET_SPRITE_BUFFER, ROCKET_SYMBOL_COUNT };
+       ROCKET_REWARD, ROCKET_DUPLICATE, ROCKET_TRAVEL_STAGE, ROCKET_EFFECT_DETAIL, ROCKET_RELOAD_OBJECT, ROCKET_RELOAD_POINTER, ROCKET_SPRITE_BUFFER,
+       ROCKET_SAVE_CURSOR, ROCKET_SAVE_CONFIRMS, ROCKET_SAVE_WRITES,
+       ROCKET_CONTINUE_MENU, ROCKET_CONTINUE_SELECTED, ROCKET_FIELD_LAYOUT,
+       ROCKET_SYMBOL_COUNT };
 
 /* Only enabled gameplay is recorded here. Each PNG is the actual LCD sampled
  * every five emulated frames, in chronological order, never a composited shot. */
@@ -98,7 +101,7 @@ static bool rocket_sprite_in_oam(struct mCore *core, uint32_t buffer)
 
 static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         const char *addresses, const char *directory, const struct XgbaGbaDevice *device,
-        const struct ResourceFile *resource, int enabled)
+        const struct ResourceFile *resource, int enabled, bool write_flash, bool cold_continue)
 {
     uint32_t addr[ROCKET_SYMBOL_COUNT];
     const char *value = addresses;
@@ -113,6 +116,28 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                 fail("Rocket Fly ELF symbols overlap");
         addr[i]=(uint32_t)a;
         if (*end) value=end+1;
+    }
+    #define RR(i) core->busRead32(core,addr[(i)])
+    #define RP(i) core->busRead32(core,probe+(i))
+    if (cold_continue) {
+        rocket_step(core,0,300);
+        for (unsigned n=0;n<8u && !RR(ROCKET_CONTINUE_MENU);++n)
+            rocket_press(core,1u<<3,110); /* physical Start at stock title */
+        if (!RR(ROCKET_CONTINUE_MENU) || RR(ROCKET_CONTINUE_SELECTED)
+                || RR(ROCKET_FIELD) || RR(ROCKET_REWARD) || RR(ROCKET_DUPLICATE))
+            fail("Fresh Flash proof did not reach an unselected valid Continue menu");
+        rhh_overworld_screen(core,directory,"emerald","rocket-07-cold-title",enabled);
+        for (unsigned n=0;n<5u && !RR(ROCKET_CONTINUE_SELECTED);++n)
+            rocket_press(core,1u,90); /* first item is native Continue */
+        for (unsigned f=0;f<720u && !(RR(ROCKET_FIELD)&0x80000000u);++f)
+            rocket_step(core,0,1);
+        if (RR(ROCKET_CONTINUE_SELECTED)!=1u || RR(ROCKET_FIELD_LAYOUT)!=10u
+                || RR(ROCKET_FIELD)!=0x80010001u || RR(ROCKET_REWARD) || RR(ROCKET_DUPLICATE)
+                || RR(ROCKET_SAVE_CONFIRMS) || RR(ROCKET_SAVE_WRITES) || device->failed_reads)
+            fail("Cold native Continue did not keep one item and flag without replaying the NPC");
+        rhh_overworld_screen(core,directory,"emerald","rocket-08-cold-continued",enabled);
+        puts("PASS_XGBA_ROCKET_COLD_CONTINUE target=emerald stardust=1 story_flag=1 home_layout=10");
+        return;
     }
     const struct ExtraResourceFile *camp=NULL, *sprite=NULL;
     for (unsigned i=0;i<resource->extra_count;++i) {
@@ -129,12 +154,10 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
     for (unsigned i=0;i<sprite->length;++i)
         if (core->busRead8(core,addr[ROCKET_SPRITE_BUFFER]+i)!=0u)
             fail("Rocket NPC sprite buffer must start empty");
-    #define RR(i) core->busRead32(core,addr[(i)])
-    #define RP(i) core->busRead32(core,probe+(i))
     if (RP(RHH_LIVE_STATE)!=1u || RP(RHH_LIVE_LAYOUT)!=10u)
         fail("Rocket Fly test did not boot at Emerald home");
     for (unsigned i=0;i<ROCKET_SYMBOL_COUNT;++i)
-        if (RR(i) & (i==ROCKET_FIELD ? 0x1ffffu : 0xffffffffu))
+        if (i!=ROCKET_FIELD_LAYOUT && (RR(i) & (i==ROCKET_FIELD ? 0x1ffffu : 0xffffffffu)))
             fail("Rocket Fly witness changed before any player input");
     rocket_step(core,0,90); /* let the location popup and native fade finish */
     if (enabled) {
@@ -282,9 +305,25 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                 || RP(RHH_LEASE_OWNER) || RP(RHH_GFX_PENDING))
             fail("Native Fly back did not preserve one reward, the flag and usable player controls");
         rhh_overworld_screen(core,directory,"emerald","rocket-05-returned",enabled);
+        if (write_flash) {
+            rocket_press(core,1u<<3,35); /* native Start Menu */
+            for (unsigned n=0;n<10u && !RR(ROCKET_SAVE_CURSOR);++n)
+                rocket_press(core,1u<<7,12); /* physical Down */
+            if (!RR(ROCKET_SAVE_CURSOR) || RR(ROCKET_SAVE_CONFIRMS) || RR(ROCKET_SAVE_WRITES))
+                fail("Physical Start menu input could not highlight original Save");
+            rocket_press(core,1u,130); /* open the Save confirmation */
+            for (unsigned n=0;n<7u && !RR(ROCKET_SAVE_WRITES);++n)
+                rocket_press(core,1u,100); /* original Yes (plus any stock overwrite prompt) */
+            if (RR(ROCKET_SAVE_CONFIRMS)!=1u || RR(ROCKET_SAVE_WRITES)!=1u
+                    || RR(ROCKET_FIELD_LAYOUT)!=10u || (RR(ROCKET_FIELD)&0x1ffffu)!=0x10001u)
+                fail("Stock Save did not confirm and write one time with the quest data");
+            rhh_overworld_screen(core,directory,"emerald","rocket-06-saved",enabled);
+            puts("PASS_XGBA_ROCKET_NATIVE_SAVE target=emerald stardust=1 story_flag=1 home_layout=10");
+        }
+
         printf("PASS_XGBA_ROCKET_NPC_AND_RETURN target=emerald "
                "reward_branches=1 duplicate_branches=1 stardust=1 story_flag=1 home_layout=%u "
-               "controls_unlocked=1 save_tested=0\n",RP(RHH_LIVE_LAYOUT));
+               "controls_unlocked=1 save_tested=%u\n",RP(RHH_LIVE_LAYOUT),write_flash);
     }
     rocket_record_directory=NULL;
     #undef RP
