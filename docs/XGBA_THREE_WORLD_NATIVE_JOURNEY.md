@@ -209,3 +209,34 @@ In the native check, the build linked 245,472 bytes of EWRAM (93.64%),
 heap sampled during the mixed fight was 9,756 bytes. This is a different
 encounter from the Tentacruel fixture, so the heap readings are not a
 controlled memory comparison.
+
+### Mixed-source stress and fault checks
+
+Run the mixed route acceptance with `--mixed-stress-laps 16` for
+64 native doorway crossings on one emulator instance. The first circuit
+includes the normal battles; the next 15 revisit the shared rooms without
+resetting or re-fighting. Each crossing checks exact destination and
+position and requires zero live asset leases. Each added lap checks all
+three independent defeat flags, the claimed gift and the live player lead.
+The pinned one-mon fixture allows only a native walking friendship increase
+and the matching encrypted-record checksum adjustment; every other byte
+must match, including HP, PP and identity. The ending native Save and
+fresh Continue still compare the exact final party fingerprint.
+
+The measured 16-lap run made 1,125 additional successful provider reads
+and no failed reads. Sampled minimum battle heap was 9,756 bytes for
+mixed Kim and 8,252 bytes for Bryan and Sajadi. These were three battles
+on the same circuit, not 16 rematches or a worst-case estimate. The
+2,892-byte Tentacruel fixture remains a separate high-pressure result.
+
+Run the same mixed acceptance command separately with
+`--mixed-party-fault missing` and `--mixed-party-fault corrupt`. The former
+omits only Kim's external Pokémon record from the assembled fixture; the
+latter changes one byte while retaining the original manifest digest.
+Each run makes three D-pad attempts at the northern gatehouse exit.
+Route 35 refuses entry each time, movement unlocks, and the player
+walks back to Goldenrod with the earlier reward, party and Sajadi
+defeat intact. The expected provider rejection reason is verified on
+every attempt; neither Route 35 trainer initializes, no lease remains,
+and the initially blank private Flash buffer remains byte-for-byte unchanged.
+No donor data is modified or distributed.

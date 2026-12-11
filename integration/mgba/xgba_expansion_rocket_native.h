@@ -307,18 +307,86 @@ static void rocket_johto_cross(struct mCore *core,uint32_t probe,unsigned key,
         fail("Native D-pad did not cross the authenticated Johto doorway");
 }
 
-static void rocket_johto_circuit(struct mCore *core,uint32_t probe,const char *directory,
-                                const struct ResourceFile *resource,uint32_t witness,uint32_t heap)
+struct RocketStressLead { uint32_t ptr; uint8_t raw[100]; };
+
+static struct RocketStressLead rocket_stress_read_lead(struct mCore *core)
+{
+    const char *party=getenv("XGBA_NATIVE_STRESS_PARTY_PTR");
+    const char *count=getenv("XGBA_NATIVE_STRESS_COUNT_PTR");
+    if (!party || !count) fail("Missing lead snapshot symbols");
+    const uint32_t count_ptr=core->busRead32(core,strtoul(count,NULL,10));
+    struct RocketStressLead lead={.ptr=core->busRead32(core,strtoul(party,NULL,10))};
+    if (count_ptr<0x02000000u || count_ptr>=0x02040000u ||
+        lead.ptr<0x02000000u || lead.ptr+sizeof(lead.raw)>0x02040000u ||
+        core->busRead8(core,count_ptr)!=1u)
+        fail("Native stress needs the pinned one-mon fixture");
+    for (size_t i=0;i<sizeof(lead.raw);++i)
+        lead.raw[i]=core->busRead8(core,lead.ptr+i);
+    return lead;
+}
+
+/* The fixture's pinned 100-byte Gen III party record. Walking can advance
+ * friendship and consequently change the encrypted byte and its checksum.
+ * All other bytes, including stats and PP, must remain exactly unchanged. */
+static unsigned rocket_stress_check_lead(const struct RocketStressLead *a,
+                                         const struct RocketStressLead *b)
+{
+    const uint8_t growth_slots[24]={0,0,0,0,0,0,1,1,2,3,2,3,1,1,2,3,2,3,1,1,2,3,2,3};
+    const uint32_t personality=(uint32_t)a->raw[0]|((uint32_t)a->raw[1]<<8)|
+        ((uint32_t)a->raw[2]<<16)|((uint32_t)a->raw[3]<<24);
+    const unsigned friend_off=32u+12u*growth_slots[personality%24u]+9u;
+    const unsigned key=a->raw[1]^a->raw[5];
+    const unsigned friendship_a=a->raw[friend_off]^key, friendship_b=b->raw[friend_off]^key;
+    if (a->ptr!=b->ptr || friendship_b<friendship_a)
+        fail("Unexpected lead replacement or friendship decrease on route");
+    for (size_t i=0;i<sizeof(a->raw);++i)
+        if (i!=28u && i!=29u && i!=friend_off && a->raw[i]!=b->raw[i])
+            fail("Native mixed-stress changed a lead byte outside friendship/checksum");
+    const unsigned check_a=a->raw[28]+256u*a->raw[29],check_b=b->raw[28]+256u*b->raw[29];
+    if (check_b!=((check_a+256u*(friendship_b-friendship_a))&0xffffu))
+        fail("Native mixed-stress friendship checksum delta was invalid");
+    return friendship_b-friendship_a;
+}
+
+static bool rocket_johto_circuit(struct mCore *core,uint32_t probe,const char *directory,
+                                const struct ResourceFile *resource,uint32_t witness,uint32_t heap,
+                                const struct XgbaGbaDevice *device,bool first)
 {
     const unsigned to_gate[][3]={{1u<<5,38,23},{1u<<6,38,21},{1u<<5,35,21},
         {1u<<6,35,14},{1u<<6,35,8},{1u<<5,33,8}};
-    rocket_sajadi_walk(core,probe,787u,to_gate,sizeof(to_gate)/sizeof(*to_gate));
+    if (first) rocket_sajadi_walk(core,probe,787u,to_gate,sizeof(to_gate)/sizeof(*to_gate));
     rocket_johto_cross(core,probe,1u<<6,788,7,8);
     rhh_overworld_screen(core,directory,"emerald","johto-gatehouse",1);
     rocket_sajadi_walk(core,probe,788u,(const unsigned [][3]){{1u<<6,7,2}},1);
+    const char *fault=getenv("XGBA_NATIVE_MIXED_PARTY_FAULT");
+    if (fault) {
+        const uint32_t before=device->failed_reads;
+        const uint32_t absent=device->provider_not_found;
+        const uint32_t bad=device->provider_bad_sha256;
+        for (unsigned retry=1;retry<=3u;++retry) {
+            for (unsigned f=0;f<100u && device->failed_reads<before+retry;++f)
+                rocket_step(core,1u<<6,1);
+            rocket_step(core,0,85);
+            if (device->failed_reads!=before+retry ||
+                device->provider_not_found!=absent+(!strcmp(fault,"missing")?retry:0u) ||
+                device->provider_bad_sha256!=bad+(!strcmp(fault,"corrupt")?retry:0u) ||
+                core->busRead32(core,probe+RHH_LIVE_LAYOUT)!=788u ||
+                core->busRead32(core,probe+RHH_LIVE_X)!=7u ||
+                core->busRead32(core,probe+RHH_LIVE_Y)!=1u ||
+                core->busRead32(core,probe+RHH_LEASE_OWNER) ||
+                core->busRead32(core,witness+8u) || core->busRead32(core,witness+12u) ||
+                core->busRead32(core,witness+16u) || core->busRead32(core,witness+20u) ||
+                core->busRead32(core,witness+24u))
+                fail("Mixed party fault did not leave the gate and trainer state intact");
+            rocket_sajadi_walk(core,probe,788u,(const unsigned [][3]){{1u<<7,7,2}},1);
+        }
+        rocket_sajadi_walk(core,probe,788u,(const unsigned [][3]){{1u<<7,7,8}},1);
+        rocket_johto_cross(core,probe,1u<<7,787,33,8);
+        return false;
+    }
     rocket_johto_cross(core,probe,1u<<6,789,13,47);
     rhh_overworld_screen(core,directory,"emerald","johto-route35",1);
-    if (getenv("XGBA_NATIVE_BRYAN")) {
+    if (first && getenv("XGBA_NATIVE_BRYAN")) {
         const unsigned toward[][3]={{1u<<6,13,40},{1u<<6,13,36},{1u<<4,20,36},{1u<<4,25,36},{1u<<6,25,29},{1u<<6,25,23},{1u<<5,19,23},{1u<<6,19,16},{1u<<6,19,9},{1u<<4,26,9},{1u<<4,31,9},{1u<<7,31,16},{1u<<7,31,23},{1u<<7,31,30},{1u<<7,31,37},{1u<<7,31,40},{1u<<5,24,40},{1u<<5,20,40},{1u<<7,20,42},{1u<<5,18,42}};
         const unsigned back[][3]={{1u<<4,19,42},{1u<<6,19,40},{1u<<4,26,40},{1u<<4,30,40},{1u<<6,30,39},{1u<<4,31,39},{1u<<6,31,32},{1u<<6,31,25},{1u<<6,31,18},{1u<<6,31,11},{1u<<6,31,9},{1u<<5,24,9},{1u<<5,19,9},{1u<<7,19,16},{1u<<7,19,23},{1u<<7,19,25},{1u<<4,25,25},{1u<<7,25,32},{1u<<7,25,38},{1u<<5,18,38},{1u<<5,16,38},{1u<<7,16,45},{1u<<7,16,47},{1u<<5,13,47}};
         if (getenv("XGBA_NATIVE_KIM")) {
@@ -345,7 +413,8 @@ static void rocket_johto_circuit(struct mCore *core,uint32_t probe,const char *d
     rocket_johto_cross(core,probe,1u<<7,788,7,2);
     rocket_sajadi_walk(core,probe,788u,(const unsigned [][3]){{1u<<7,7,8}},1);
     rocket_johto_cross(core,probe,1u<<7,787,33,8);
-    puts("PASS_XGBA_NATIVE_ROUTE35 crossings=4 two_way=1 authenticated=1");
+    if (first) puts("PASS_XGBA_NATIVE_ROUTE35 crossings=4 two_way=1 authenticated=1");
+    return true;
 }
 
 static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
@@ -683,13 +752,47 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
             if (RR(ROCKET_FIELD)!=0x80010001u)
                 fail("Goldenrod dialogue left the controls or prior reward in a bad state");
             if (getenv("XGBA_NATIVE_ROUTE35")) {
-                rocket_johto_circuit(core,probe,directory,resource,
-                    sajadi?addr[sajadiSym]:0u,sajadi?addr[sajadiSym+1u]:0u);
+                if (!rocket_johto_circuit(core,probe,directory,resource,
+                    sajadi?addr[sajadiSym]:0u,sajadi?addr[sajadiSym+1u]:0u,device,true)) {
+                    if (RR(ROCKET_FIELD)!=0x80010001u || RR(ROCKET_SAVE_WRITES) ||
+                        core->busRead32(core,addr[sajadiSym]+4u)!=1u ||
+                        core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u)!=expected_party)
+                        fail("Rejected mixed route changed reward, party, trainer or Flash state");
+                    printf("PASS_XGBA_MIXED_PARTY_FAULT kind=%s refusals=3 backtracked=1 reward_party_unchanged=1\n",
+                        getenv("XGBA_NATIVE_MIXED_PARTY_FAULT"));
+                    return;
+                }
                 if (getenv("XGBA_NATIVE_BRYAN")) {
                     const uint32_t after_bryan=core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u);
                     if (!after_bryan || after_bryan==expected_party || RR(ROCKET_FIELD)!=0x80010001u)
                         fail("Second battle failed to update the actual party or preserve the prior gift");
                     expected_party=after_bryan;
+                }
+                const char *extra=getenv("XGBA_NATIVE_MIXED_STRESS_EXTRA");
+                const unsigned repeat=extra?(unsigned)strtoul(extra,NULL,10):0u;
+                if (repeat>15u || (repeat && !getenv("XGBA_NATIVE_MIXED_KIM")))
+                    fail("Invalid native mixed-stress lap count");
+                if (repeat) {
+                    const uint32_t witness=addr[sajadiSym];
+                    const uint32_t reads=device->successful_reads;
+                    const struct RocketStressLead before_lead=rocket_stress_read_lead(core);
+                    unsigned walking_gain=0;
+                    for (unsigned i=0;i<repeat;++i) {
+                        if (!rocket_johto_circuit(core,probe,directory,resource,witness,
+                                addr[sajadiSym+1u],device,false) ||
+                            device->failed_reads || RR(ROCKET_FIELD)!=0x80010001u ||
+                            core->busRead32(core,witness+4u)!=1u ||
+                            core->busRead32(core,witness+12u)!=1u ||
+                            core->busRead32(core,witness+20u)!=1u)
+                            fail("Native mixed-stress lap leaked state or lost established progress");
+                        const struct RocketStressLead now=rocket_stress_read_lead(core);
+                        walking_gain=rocket_stress_check_lead(&before_lead,&now);
+                        expected_party=core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u);
+                    }
+                    if (device->successful_reads < reads + repeat*4u)
+                        fail("Native mixed-stress laps did not exercise fresh external reads");
+                    printf("PASS_XGBA_MIXED_ROUTE_STRESS laps=%u crossings=%u extra_reads=%u failed_reads=0 walking_friendship_gain=%u\n",
+                           1u+repeat,4u*(1u+repeat),device->successful_reads-reads,walking_gain);
                 }
             }
             rocket_open_fly(core);

@@ -22,7 +22,17 @@ cli.add_argument("--rocket-preflight",type=Path)
 cli.add_argument("--signoff",choices=("loss","missing"))
 cli.add_argument("--preserved-flash",type=Path,help="Private valid baseline Flash file for the missing-page test")
 cli.add_argument("--keep-flash",type=Path,help="Copy verified Flash to this private path after native cold Continue")
+cli.add_argument("--mixed-party-fault",choices=("missing","corrupt"))
+cli.add_argument("--mixed-stress-laps",type=int,choices=range(1,17),default=1,metavar="1..16")
 args=cli.parse_args()
+if args.mixed_party_fault and (not args.mixed or args.signoff or args.keep_flash):
+ cli.error("--mixed-party-fault requires --mixed and is independent of sign-off or exported saves")
+if args.mixed_stress_laps > 1 and (not args.mixed or args.signoff or args.mixed_party_fault):
+ cli.error("--mixed-stress-laps requires a healthy --mixed fixture")
+os.environ["XGBA_NATIVE_MIXED_STRESS_EXTRA"] = str(args.mixed_stress_laps - 1)
+os.environ.pop("XGBA_NATIVE_MIXED_PARTY_FAULT", None)
+if args.mixed_party_fault:
+ os.environ["XGBA_NATIVE_MIXED_PARTY_FAULT"]=args.mixed_party_fault
 if args.signoff and not args.sajadi:
  cli.error("--signoff requires --sajadi")
 three=args.goldenrod is not None
@@ -62,6 +72,10 @@ if args.route35:
  os.environ["XGBA_NATIVE_ROUTE35"]="1"
 probe=int([r.split()[0] for r in symbol.splitlines() if r.endswith(' gXgbaExpansionProof')][0],16)
 addresses=a.rocket_fly_addresses(symbol)
+if args.mixed_stress_laps > 1:
+ def sym(name): return int(next(r.split()[0] for r in symbol.splitlines() if r.endswith(" "+name)),16)
+ os.environ["XGBA_NATIVE_STRESS_PARTY_PTR"]=str(sym("gPlayerPartyPtr"))
+ os.environ["XGBA_NATIVE_STRESS_COUNT_PTR"]=str(sym("gPlayerPartyCountPtr"))
 if three:
  gold_witness=int([r.split()[0] for r in symbol.splitlines() if r.endswith(' gXgbaGoldenrodNpcWitness')][0],16)
  addresses+= (gold_witness,)
@@ -150,6 +164,11 @@ for trainer,prefix in ((args.sajadi,"tre.burned.sajadi."),(args.bryan,"hns.route
   data=f.read_bytes()
   if len(data)!=row['length'] or hashlib.sha256(data).hexdigest()!=row['sha256']:
    raise ValueError("Invalid Sajadi asset digest")
+  if row["id"] == "hns.route35.kim.party.00" and args.mixed_party_fault:
+   if args.mixed_party_fault == "missing":
+    continue
+   # Flip a byte in the assembled sidecar, not the source or declared hash.
+   data=bytes((data[0]^1,))+data[1:]
   with (priv/'runtime-sidecar.bin').open('ab') as out:
    offset=out.tell(); out.write(data)
   resources.append(dict(id=row['id'],offset=offset,length=len(data),sha256=row['sha256']))
@@ -159,18 +178,24 @@ manifest.write_text(json.dumps(dict(format=s.FORMAT,version=s.VERSION,source_ide
 emulator=args.emulator.resolve()
 party_saved=None
 try:
- for stage in (('missing',) if args.signoff=="missing" else ('positive','cold','negative')):
+ for stage in (('fault',) if args.mixed_party_fault else ('missing',) if args.signoff=="missing" else ('positive','cold','negative')):
   if args.signoff:
    os.environ["XGBA_SAJADI_SIGNOFF"]=args.signoff if stage in ("positive","missing") else "headless"
   stage_addresses=addresses+((player_party,) if args.signoff=="loss" and stage=="positive" else ())
   save=priv/'runtime-private.sav'
-  if stage in ('positive','missing'):
+  if stage in ('positive','missing','fault'):
    initial=args.preserved_flash.read_bytes() if args.preserved_flash else b'\xff'*0x20000
    if len(initial)!=0x20000: raise AssertionError("Private Flash input must be exactly 128 KiB")
    save.write_bytes(initial)
-  digest_before = hashlib.sha256(save.read_bytes()).hexdigest() if stage in ('cold','missing') else None
+  digest_before = hashlib.sha256(save.read_bytes()).hexdigest() if stage in ('cold','missing','fault') else None
   r=launch.launch(rom,manifest,boot,emulator=emulator,frames=1200,probe_address=probe,expansion_dir=priv,expansion_target='emerald',expansion_overworld=True,
            expansion_rocket=stage_addresses,rocket_flash=save if stage!='negative' else None,rocket_continue=stage=='cold' or bool(args.preserved_flash),disabled=stage=='negative',extra_resource_ids=tuple(x['id'] for x in resources))
+  if stage == "fault":
+   witness=next((line for line in r.stdout.splitlines() if line.startswith("PASS_XGBA_MIXED_PARTY_FAULT ")),None)
+   if not witness or hashlib.sha256(save.read_bytes()).hexdigest()!=digest_before:
+    raise AssertionError("Mixed party fault did not refuse the route and preserve Flash")
+   print(witness,"flash_unchanged=1",flush=True)
+   continue
   if stage == "missing":
    key="PASS_XGBA_SAJADI_MISSING_PORTRAIT"
    if key not in r.stdout or hashlib.sha256(save.read_bytes()).hexdigest()!=digest_before:
@@ -198,6 +223,11 @@ try:
    key="PASS_XGBA_NATIVE_KIM" if stage=="positive" else "PASS_XGBA_NATIVE_KIM_COLD"
    line=next((line for line in r.stdout.splitlines() if line.startswith(key+" ")),None)
    if not line: raise AssertionError("Missing Kim's distinct native battle witness")
+   print(line,flush=True)
+  if args.mixed_stress_laps > 1 and stage=="positive":
+   key=f"PASS_XGBA_MIXED_ROUTE_STRESS laps={args.mixed_stress_laps} "
+   line=next((line for line in r.stdout.splitlines() if line.startswith(key)),None)
+   if not line: raise AssertionError("Missing repeated native crossings witness")
    print(line,flush=True)
   if args.mixed and stage=="positive":
    key="PASS_XGBA_MIXED_TRAINER"
