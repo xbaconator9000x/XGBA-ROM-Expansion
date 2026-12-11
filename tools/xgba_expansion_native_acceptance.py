@@ -123,7 +123,7 @@ ROCKET_FLY_WITNESSES = (
     "gXgbaRocketCampMenuRefusals", "gXgbaFlyMenuConfirms", "gXgbaFlyWarpDispatches",
     "gXgbaRocketFlyMenuCancels", "gXgbaRocketFieldState",
     "gXgbaRocketRewardBranches", "gXgbaRocketDuplicateBranches", "gXgbaRocketTravelStage",
-    "gXgbaRocketFlyEffectDetail",
+    "gXgbaRocketFlyEffectDetail", "gXgbaRocketReloadObject", "gXgbaRocketReloadPointer",
 )
 
 

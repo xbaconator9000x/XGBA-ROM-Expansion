@@ -416,3 +416,27 @@ def append_emerald_fixture_tilesets(source: Path, sidecar: Path, camp: Camp,
             results.append({"id": rid, "offset": pos, "length": len(chunk),
                             "sha256": hashlib.sha256(chunk).hexdigest()})
     return results
+
+
+def object_reload_observers(before: str) -> str:
+    """Expose the last native field object and graphics lookup without gating it."""
+    at = "static void SpawnObjectEventOnReturnToField(u8 objectEventId, s16 x, s16 y)\n{"
+    lookup = (
+        "    objectEvent = &gObjectEvents[objectEventId];\n"
+        "    subspriteTables = NULL;\n"
+        "    graphicsInfo = GetObjectEventGraphicsInfo(objectEvent->graphicsId);\n"
+    )
+    if before.count(at) != 1:
+        raise ValueError("Pinned native object reload function changed")
+    start, rest = before.split(at, 1)
+    if rest.count(lookup) != 1:
+        raise ValueError("Pinned native sprite graphics lookup changed")
+    rest = rest.replace(lookup, lookup + (
+        "    gXgbaRocketReloadObject = ((u32)objectEventId << 24)\n"
+        "        | ((u32)objectEvent->localId << 16) | objectEvent->graphicsId;\n"
+        "    gXgbaRocketReloadPointer = (u32)graphicsInfo;\n"
+    ), 1)
+    return start + (
+        "EWRAM_DATA volatile u32 gXgbaRocketReloadObject = 0;\n"
+        "EWRAM_DATA volatile u32 gXgbaRocketReloadPointer = 0;\n\n"
+    ) + at + rest

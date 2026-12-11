@@ -5,7 +5,7 @@
 
 enum { ROCKET_READY, ROCKET_CURSOR, ROCKET_ATTEMPT, ROCKET_REFUSAL,
        ROCKET_CONFIRM, ROCKET_DISPATCH, ROCKET_CANCEL, ROCKET_FIELD,
-       ROCKET_REWARD, ROCKET_DUPLICATE, ROCKET_TRAVEL_STAGE, ROCKET_EFFECT_DETAIL, ROCKET_SYMBOL_COUNT };
+       ROCKET_REWARD, ROCKET_DUPLICATE, ROCKET_TRAVEL_STAGE, ROCKET_EFFECT_DETAIL, ROCKET_RELOAD_OBJECT, ROCKET_RELOAD_POINTER, ROCKET_SYMBOL_COUNT };
 
 /* Only enabled gameplay is recorded here. Each PNG is the actual LCD sampled
  * every five emulated frames, in chronological order, never a composited shot. */
@@ -48,6 +48,8 @@ static void rocket_open_fly(struct mCore *core)
 struct RocketFaultLogger {
     struct mLogger logger;
     const struct ARMCore *cpu;
+    struct mCore *core;
+    uint32_t reload_object, reload_pointer;
     unsigned reports;
 };
 
@@ -63,9 +65,11 @@ static void rocket_fault_log(struct mLogger *logger, int category,
     char detail[128];
     vsnprintf(detail,sizeof(detail),format,args);
     const struct ARMCore *cpu=trace->cpu;
-    fprintf(stderr,"RHH Rocket render fault: pc=%08x lr=%08x thumb=%u %s\n",
+    fprintf(stderr,"RHH Rocket render fault: pc=%08x lr=%08x thumb=%u reload=%08x gfx=%08x %s\n",
             (uint32_t)cpu->gprs[ARM_PC],(uint32_t)cpu->gprs[ARM_LR],
-            cpu->executionMode==MODE_THUMB,detail);
+            cpu->executionMode==MODE_THUMB,
+            trace->core->busRead32(trace->core,trace->reload_object),
+            trace->core->busRead32(trace->core,trace->reload_pointer),detail);
 }
 
 static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
@@ -201,7 +205,8 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
             fail("Return Fly did not record a second native confirmation");
         uint32_t last_stage=RR(ROCKET_TRAVEL_STAGE), last_detail=RR(ROCKET_EFFECT_DETAIL);
         const struct GBA *gba=core->board;
-        struct RocketFaultLogger faults={{rocket_fault_log,NULL},gba->cpu,0};
+        struct RocketFaultLogger faults={{rocket_fault_log,NULL},gba->cpu,core,
+            addr[ROCKET_RELOAD_OBJECT],addr[ROCKET_RELOAD_POINTER],0};
         struct mLogger *prior_logger=mLogGetContext();
         mLogSetDefaultLogger(&faults.logger);
         for (unsigned f=0;f<900u && (RP(RHH_LIVE_LAYOUT)!=10u
