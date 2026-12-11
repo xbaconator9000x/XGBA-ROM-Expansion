@@ -13,6 +13,8 @@
 #define _FILE_OFFSET_BITS 64
 #define _POSIX_C_SOURCE 200809L
 #include <mgba/core/core.h>
+#include <mgba/core/log.h>
+#include <mgba/internal/arm/arm.h>
 #include <mgba/gba/core.h>
 #include <mgba/internal/gba/gba.h>
 #include <mgba/internal/gba/memory.h>

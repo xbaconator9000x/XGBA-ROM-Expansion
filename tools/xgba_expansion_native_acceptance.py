@@ -335,7 +335,21 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
             log = launch_phase().stdout
         label = "enabled" if enabled else "disabled"
         if rocket_fly_leg:
-            fly_log = launch_phase(fly=True).stdout
+            try:
+                fly_log = launch_phase(fly=True).stdout
+            except RuntimeError as error:
+                # Thumb's visible PC is ahead of the faulting instruction.
+                # Resolve the instruction and call site against this same ELF.
+                locations = set(re.findall(
+                    r"Rocket render fault: pc=([0-9a-f]{8}) lr=([0-9a-f]{8}) thumb=([01])",
+                    str(error)))
+                for pc, lr, thumb in sorted(locations):
+                    points = [max(0, int(pc,16) - (4 if thumb == "1" else 8)),
+                              max(0, (int(lr,16) & ~1) - 2)]
+                    sources = r7.run(["arm-none-eabi-addr2line", "-f", "-e", rom.with_suffix(".elf"),
+                                      *(hex(x) for x in points)]).stdout.strip().replace("\n"," | ")
+                    print(f"RHH Rocket symbolized render fault pc={pc} lr={lr}: {sources}", flush=True)
+                raise
             marker = f"PASS_XGBA_ROCKET_FLY_FIRST_LEG target=emerald enabled={int(enabled)} "
             line = next((line for line in fly_log.splitlines() if line.startswith(marker)), "")
             if not line:

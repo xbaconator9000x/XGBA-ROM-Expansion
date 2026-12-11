@@ -43,6 +43,31 @@ static void rocket_open_fly(struct mCore *core)
     rocket_press(core,1u,100);
 }
 
+/* Capture the exact guest instruction reporting a bad render memory access;
+ * video-frame sampling is too coarse to recover it after startup clears RAM. */
+struct RocketFaultLogger {
+    struct mLogger logger;
+    const struct ARMCore *cpu;
+    unsigned reports;
+};
+
+static void rocket_fault_log(struct mLogger *logger, int category,
+                             enum mLogLevel level, const char *format, va_list args)
+{
+    (void)category;
+    struct RocketFaultLogger *trace=(struct RocketFaultLogger *)logger;
+    if (level!=mLOG_GAME_ERROR || trace->reports>=12u
+            || (!strstr(format,"Bad BIOS Load") && !strstr(format,"Bad memory Load")))
+        return;
+    ++trace->reports;
+    char detail[128];
+    vsnprintf(detail,sizeof(detail),format,args);
+    const struct ARMCore *cpu=trace->cpu;
+    fprintf(stderr,"RHH Rocket render fault: pc=%08x lr=%08x thumb=%u %s\n",
+            (uint32_t)cpu->gprs[ARM_PC],(uint32_t)cpu->gprs[ARM_LR],
+            cpu->executionMode==MODE_THUMB,detail);
+}
+
 static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         const char *addresses, const char *directory, const struct XgbaGbaDevice *device,
         const struct ResourceFile *resource, int enabled)
@@ -175,6 +200,10 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         if (RR(ROCKET_CONFIRM)!=2u || RR(ROCKET_DISPATCH)!=1u)
             fail("Return Fly did not record a second native confirmation");
         uint32_t last_stage=RR(ROCKET_TRAVEL_STAGE), last_detail=RR(ROCKET_EFFECT_DETAIL);
+        const struct GBA *gba=core->board;
+        struct RocketFaultLogger faults={{rocket_fault_log,NULL},gba->cpu,0};
+        struct mLogger *prior_logger=mLogGetContext();
+        mLogSetDefaultLogger(&faults.logger);
         for (unsigned f=0;f<900u && (RP(RHH_LIVE_LAYOUT)!=10u
                 || !(RR(ROCKET_FIELD)&0x80000000u));++f) {
             rocket_step(core,0,1);
@@ -190,6 +219,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
             last_stage=stage;
             last_detail=detail;
         }
+        mLogSetDefaultLogger(prior_logger);
         rocket_step(core,0,64);
         fprintf(stderr,"RHH Rocket return: layout=%u x=%u y=%u confirmations=%u dispatches=%u field=%08x\n",
                 RP(RHH_LIVE_LAYOUT),RP(RHH_LIVE_X),RP(RHH_LIVE_Y),

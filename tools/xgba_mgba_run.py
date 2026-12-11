@@ -325,8 +325,11 @@ def launch(rom, manifest_path, resource_id, *, emulator, frames=600,
     if result.returncode:
         diag = [line for line in (result.stderr + "\n" + result.stdout).splitlines()
                 if line.startswith(("XGBA_", "RHH ", "FAIL"))]
+        render_faults = [line for line in result.stderr.splitlines()
+                         if line.startswith("RHH Rocket render fault:")]
         raise RuntimeError(
             f"XGBA native emulator failed (exit {result.returncode}): "
+            + "\n".join(render_faults[:12]) + "\n"
             f"{' | '.join(diag[-12:])}\n"
             f"{result.stdout[-4000:]}\n{result.stderr[-4000:]}"
         )
