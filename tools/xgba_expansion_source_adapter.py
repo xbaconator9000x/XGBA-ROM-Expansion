@@ -692,8 +692,8 @@ def patched_source(source: Path, target: str, *, map_smoke: bool = False,
         raise ExpansionDrift("native map smoke and playable overworld are mutually exclusive")
     if trainer_battle and (map_smoke or overworld_play):
         raise ExpansionDrift("native trainer battle is exclusive of map smoke and overworld play")
-    if fly_ui_witness and not trainer_battle:
-        raise ExpansionDrift("Fly UI witness requires the native trainer fixture")
+    if fly_ui_witness and not (trainer_battle or overworld_play):
+        raise ExpansionDrift("Fly UI witness requires a native overworld fixture")
     if flash_probe and not trainer_battle:
         raise ExpansionDrift("Flash probe requires the trainer battle fixture")
     # Every native trainer battle fixture carries the original-save witness so
@@ -779,7 +779,7 @@ def main() -> int:
     p.add_argument("--flash-probe", action="store_true",
                    help="guest Flash witness; implied by --trainer-battle (requires it)")
     p.add_argument("--fly-ui-witness", action="store_true",
-                   help="record real Fly menu confirmation and warp dispatch (requires trainer battle)")
+                   help="record real Fly menu confirmation and warp dispatch (requires a native overworld fixture)")
     p.add_argument("--rocket-fixture", action="store_true",
                    help="build the opt-in authored Rocket Camp source overlay")
     p.add_argument("--build", action="store_true",
@@ -789,8 +789,8 @@ def main() -> int:
     args = p.parse_args()
     if args.flash_probe and not args.trainer_battle:
         p.error("--flash-probe requires --trainer-battle")
-    if args.fly_ui_witness and not args.trainer_battle:
-        p.error("--fly-ui-witness requires --trainer-battle")
+    if args.fly_ui_witness and not (args.trainer_battle or args.overworld_play):
+        p.error("--fly-ui-witness requires --overworld-play or --trainer-battle")
     if args.rocket_fixture and not (args.build and args.fly_ui_witness):
         p.error("--rocket-fixture requires --build and --fly-ui-witness")
     source = args.source.resolve()

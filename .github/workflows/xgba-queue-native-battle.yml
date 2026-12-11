@@ -1,7 +1,7 @@
 name: XGBA queued native battle acceptance
 on:
   push:
-    branches: [integration/expansion-frameworks-20261115]
+    branches: [integration/expansion-frameworks-20261115, draft/stage-8-native-round-trip]
   workflow_dispatch:
 
 permissions:
@@ -68,3 +68,36 @@ jobs:
             native-battle-evidence/abi-assessment.json
           retention-days: 7
           if-no-files-found: error
+
+  rocket-fixture-boot:
+    if: github.repository == 'xbaconator9000x/XGBA-ROM-Expansion' && github.ref == 'refs/heads/draft/stage-8-native-round-trip'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [emerald, firered, leafgreen]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify host tests and install the original ARM toolchain
+        run: |
+          python3 -m unittest discover -s tests -p 'test_xgba_expansion*.py'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends binutils-arm-none-eabi gcc-arm-none-eabi libnewlib-arm-none-eabi build-essential cmake ninja-build pkg-config libpng-dev python3-pil
+      - name: Clone the exact RHH and mGBA releases used by the native queue
+        run: |
+          git clone --depth 1 --recurse-submodules --branch expansion/1.17.2 https://github.com/rh-hideout/pokeemerald-expansion.git upstream
+          test "$(git -C upstream rev-parse HEAD)" = 79dd436920845ebc145577649de624f65298c209
+          git clone --quiet --filter=blob:none https://github.com/mgba-emu/mgba.git upstream-mgba
+          git -C upstream-mgba checkout --quiet --detach fd9dc5c2cbf234365068855851107e762fc6211b
+          test "$(git -C upstream-mgba rev-parse HEAD)" = fd9dc5c2cbf234365068855851107e762fc6211b
+      - name: Build the ROM containing the opt-in Rocket Camp, then verify source restoration
+        run: |
+          python3 tools/xgba_expansion_source_adapter.py --source upstream --target "${{ matrix.target }}" --require-tag expansion/1.17.2 --build --overworld-play --fly-ui-witness --rocket-fixture
+          test -z "$(git -C upstream status --porcelain)"
+      - name: Boot the fixture ROM and run native home-map movement in both provider modes
+        run: |
+          python3 tools/xgba_expansion_native_acceptance.py --source upstream --mgba upstream-mgba --target "${{ matrix.target }}" --output native-rocket-boot-evidence --overworld-play --rocket-fixture
+          test -z "$(git -C upstream status --porcelain)"
+          test ! -e native-rocket-boot-evidence/xgba-private-test-sidecar.bin
+          test ! -e native-rocket-boot-evidence/xgba-private-test-manifest.json

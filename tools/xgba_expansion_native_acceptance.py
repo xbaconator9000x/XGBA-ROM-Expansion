@@ -120,7 +120,10 @@ def verify_integrated_session(*, flash_results: dict, cache_tokens: dict,
 
 def prove(source: Path, mgba: Path, target: str, output: Path, *,
           map_smoke: bool = False, overworld_play: bool = False,
-          trainer_battle: bool = False, flash_probe: bool = False) -> dict:
+          trainer_battle: bool = False, flash_probe: bool = False,
+          rocket_fixture: bool = False) -> dict:
+    if rocket_fixture and not overworld_play:
+        raise ValueError("Rocket Camp boot smoke requires native overworld play")
     if flash_probe and not trainer_battle:
         raise ValueError("RHH Flash requires the trainer battle fixture")
     # The trainer battle fixture always carries the original-save witness, so
@@ -204,6 +207,15 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                     page_entries.append({"id": name, "offset": offset,
                                          "length": entry.length,
                                          "sha256": entry.sha256})
+    if rocket_fixture:
+        from xgba_expansion_rocket_fixture import append_private_page, overlay
+        symbols = r7.run(["arm-none-eabi-nm", "-g", rom.with_suffix(".elf")]).stdout
+        if not any(line.endswith(" gXgbaRocketCampMenuAttempts") for line in symbols.splitlines()):
+            raise AssertionError("ROM not built with the Rocket Camp Fly route")
+        with overlay(source, target) as camp:
+            if camp.page in game_bytes:
+                raise AssertionError("Authored Rocket Camp page must come from the sidecar")
+            page_entries.append(append_private_page(external, camp, page_entries))
     # Supply authentic trainer pages for both native field-loader and playable
     # navigation acceptance. They remain separate from the original map pages;
     # the host provider can serve both through the existing 16-KiB lease.
@@ -443,6 +455,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
         raise AssertionError("enabled and disabled post-churn resource identities differ")
 
     report = {
+        "rocket_fixture_build_boot_smoke": rocket_fixture,
         "framework": "rh-hideout/pokeemerald-expansion",
         "release_tag": adapter.VALIDATED_RELEASE,
         "upstream_sha": upstream_sha,
@@ -538,11 +551,14 @@ def main() -> int:
     parser.add_argument("--overworld-play", action="store_true")
     parser.add_argument("--trainer-battle", action="store_true")
     parser.add_argument("--flash-probe", action="store_true")
+    parser.add_argument("--rocket-fixture", action="store_true",
+                        help="stage the authored page and verify the fixture ROM boots (not Fly acceptance)")
     args = parser.parse_args()
     report = prove(args.source, args.mgba, args.target, args.output,
                    map_smoke=args.map_smoke,
                    overworld_play=args.overworld_play,
-                   trainer_battle=args.trainer_battle, flash_probe=args.flash_probe)
+                   trainer_battle=args.trainer_battle, flash_probe=args.flash_probe,
+                   rocket_fixture=args.rocket_fixture)
     print("PASS_XGBA_RHH_NATIVE_INTEGRATION",
           report["target"], report["upstream_sha"],
           report["native_mgba_sha"])
