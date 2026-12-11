@@ -122,7 +122,7 @@ ROCKET_FLY_WITNESSES = (
     "gXgbaRocketFlyMenuFrames", "gXgbaRocketFlyCursorSection", "gXgbaRocketCampMenuAttempts",
     "gXgbaRocketCampMenuRefusals", "gXgbaFlyMenuConfirms", "gXgbaFlyWarpDispatches",
     "gXgbaRocketFlyMenuCancels", "gXgbaRocketFieldState",
-    "gXgbaRocketRewardBranches", "gXgbaRocketDuplicateBranches",
+    "gXgbaRocketRewardBranches", "gXgbaRocketDuplicateBranches", "gXgbaRocketTravelStage",
 )
 
 
@@ -340,6 +340,9 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
             if not line:
                 raise AssertionError(f"Missing measured Rocket Fly trip in {label} mode")
             rocket_fly_results[label] = line.removeprefix(marker)
+            if enabled:
+                from xgba_rocket_lcd_gif import encode_rocket_lcd_gif
+                encode_rocket_lcd_gif(output, output / "emerald-rocket-reward-return.gif")
             print(line, flush=True)
             if enabled:
                 returned = "PASS_XGBA_ROCKET_NPC_AND_RETURN target=emerald "

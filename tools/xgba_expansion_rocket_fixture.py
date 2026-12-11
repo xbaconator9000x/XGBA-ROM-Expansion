@@ -228,6 +228,31 @@ static void XgbaRocketObserveField(void)
                 "Rocket Camp field witness tick")
 
 
+def travel_observers(original: str) -> str:
+    """Observe the boundaries of the original Fly transition without driving it."""
+    from xgba_expansion_source_adapter import _one
+
+    anchor = "void ReturnToFieldFromFlyMapSelect(void)\n{"
+    text = _one(original, anchor,
+                "EWRAM_DATA volatile u32 gXgbaRocketTravelStage = 0;\n\n"
+                + anchor + "\n    gXgbaRocketTravelStage = 1u;", "Fly dispatch bridge")
+    start = text.index("void FieldCallback_UseFly(void)\n{")
+    end = text.index("#define tWaitPaletteFadeIn", start)
+    chunk = text[start:end]
+    for name, match, replacement in (
+        ("depart callback", "void FieldCallback_UseFly(void)\n{",
+            "void FieldCallback_UseFly(void)\n{\n    gXgbaRocketTravelStage = 2u;"),
+        ("depart effect", "            FieldEffectStart(FLDEFF_USE_FLY);",
+            "            gXgbaRocketTravelStage = 3u;\n            FieldEffectStart(FLDEFF_USE_FLY);"),
+        ("warp apply", "            WarpIntoMap();",
+            "            gXgbaRocketTravelStage = 4u;\n            WarpIntoMap();\n            gXgbaRocketTravelStage = 5u;"),
+        ("arrival callback", "static void FieldCallback_FlyIntoMap(void)\n{",
+            "static void FieldCallback_FlyIntoMap(void)\n{\n    gXgbaRocketTravelStage = 6u;"),
+    ):
+        chunk = _one(chunk, match, replacement, f"Rocket native {name}")
+    return text[:start] + chunk + text[end:]
+
+
 def fly_routes(original: str, camp: Camp) -> str:
     """Install the camp only in the real Fly menu and native warp dispatch."""
     from xgba_expansion_source_adapter import _one

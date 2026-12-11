@@ -5,13 +5,27 @@
 
 enum { ROCKET_READY, ROCKET_CURSOR, ROCKET_ATTEMPT, ROCKET_REFUSAL,
        ROCKET_CONFIRM, ROCKET_DISPATCH, ROCKET_CANCEL, ROCKET_FIELD,
-       ROCKET_REWARD, ROCKET_DUPLICATE, ROCKET_SYMBOL_COUNT };
+       ROCKET_REWARD, ROCKET_DUPLICATE, ROCKET_TRAVEL_STAGE, ROCKET_SYMBOL_COUNT };
+
+/* Only enabled gameplay is recorded here. Each PNG is the actual LCD sampled
+ * every five emulated frames, in chronological order, never a composited shot. */
+static const char *rocket_record_directory;
+static unsigned rocket_record_ticks;
 
 static void rocket_step(struct mCore *core, uint32_t keys, unsigned frames)
 {
     core->setKeys(core, keys);
-    while (frames--)
+    while (frames--) {
         core->runFrame(core);
+        if (rocket_record_directory && rocket_record_ticks++ % 5u == 0u) {
+            char path[1024];
+            if (rocket_record_ticks>3600u
+                    || snprintf(path,sizeof(path),"%s/rocket-record-%04u.png",
+                                rocket_record_directory,(rocket_record_ticks-1u)/5u)>=(int)sizeof(path))
+                fail("Rocket gameplay frame capture exceeded its bound");
+            save_native_frame(core,path);
+        }
+    }
 }
 
 static void rocket_press(struct mCore *core, uint32_t keys, unsigned settled)
@@ -61,6 +75,10 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         if (RR(i) & (i==ROCKET_FIELD ? 0x1ffffu : 0xffffffffu))
             fail("Rocket Fly witness changed before any player input");
     rocket_step(core,0,90); /* let the location popup and native fade finish */
+    if (enabled) {
+        rocket_record_directory=directory;
+        rocket_record_ticks=0;
+    }
     rhh_overworld_screen(core,directory,"emerald","rocket-00-home",enabled);
     rocket_open_fly(core);
     fprintf(stderr,"RHH Rocket Fly menu: ready=%u cursor=%u live_layout=%u\n",
@@ -154,9 +172,22 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         if (RR(ROCKET_CURSOR)!=0u)
             fail("Return Fly did not move the map cursor to Littleroot");
         rocket_press(core,1u,2);
+        if (RR(ROCKET_CONFIRM)!=2u || RR(ROCKET_DISPATCH)!=1u)
+            fail("Return Fly did not record a second native confirmation");
+        uint32_t last_stage=RR(ROCKET_TRAVEL_STAGE);
         for (unsigned f=0;f<900u && (RP(RHH_LIVE_LAYOUT)!=10u
-                || !(RR(ROCKET_FIELD)&0x80000000u));++f)
+                || !(RR(ROCKET_FIELD)&0x80000000u));++f) {
             rocket_step(core,0,1);
+            const uint32_t stage=RR(ROCKET_TRAVEL_STAGE);
+            if (stage!=last_stage || RR(ROCKET_CONFIRM)!=2u || !(f%120u))
+                fprintf(stderr,"RHH Rocket return transition: t=%u old=%u stage=%u layout=%u "
+                        "confirm=%u dispatch=%u reads=%u failures=%u\n",f,last_stage,stage,
+                        RP(RHH_LIVE_LAYOUT),RR(ROCKET_CONFIRM),RR(ROCKET_DISPATCH),
+                        device->successful_reads,device->failed_reads);
+            if (RR(ROCKET_CONFIRM)!=2u)
+                fail("Return Fly lost the running game state before landing");
+            last_stage=stage;
+        }
         rocket_step(core,0,64);
         fprintf(stderr,"RHH Rocket return: layout=%u x=%u y=%u confirmations=%u dispatches=%u field=%08x\n",
                 RP(RHH_LIVE_LAYOUT),RP(RHH_LIVE_X),RP(RHH_LIVE_Y),
@@ -174,6 +205,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                "reward_branches=1 duplicate_branches=1 stardust=1 story_flag=1 home_layout=%u "
                "controls_unlocked=1 save_tested=0\n",RP(RHH_LIVE_LAYOUT));
     }
+    rocket_record_directory=NULL;
     #undef RP
     #undef RR
 }

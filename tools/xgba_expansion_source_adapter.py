@@ -816,7 +816,7 @@ def main() -> int:
                             fly_ui_witness=args.fly_ui_witness):
             if args.rocket_fixture:
                 from xgba_expansion_rocket_fixture import (fly_prerequisites, fly_routes, overlay,
-                                                               rocket_observers)
+                                                               rocket_observers, travel_observers)
                 with overlay(source, args.target) as camp:
                     fly_path = source / "src/region_map.c"
                     witnessed = fly_path.read_text(encoding="utf-8")
@@ -824,13 +824,18 @@ def main() -> int:
                     field_path = source / "src/overworld.c"
                     field_before = field_path.read_text(encoding="utf-8")
                     seeded = rocket_observers(fly_prerequisites(field_before), args.target)
+                    effect_path = source / "src/field_effect.c"
+                    effect_before = effect_path.read_text(encoding="utf-8")
+                    effects = travel_observers(effect_before)
                     try:
+                        effect_path.write_text(effects, encoding="utf-8")
                         field_path.write_text(seeded, encoding="utf-8")
                         fly_path.write_text(routed, encoding="utf-8")
                         subprocess.run(["make", args.target, "-j2"], cwd=source, check=True)
                     finally:
                         fly_path.write_text(witnessed, encoding="utf-8")
                         field_path.write_text(field_before, encoding="utf-8")
+                        effect_path.write_text(effect_before, encoding="utf-8")
                     report["rocket_fixture"] = {"layout_id": camp.layout_id,
                                                 "map_id": [camp.map_group, camp.map_number],
                                                 "resource_id": camp.resource_id,
