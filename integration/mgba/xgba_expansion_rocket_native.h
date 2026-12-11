@@ -229,7 +229,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                 || RR(ROCKET_ATTEMPT)!=1u || RR(ROCKET_REFUSAL)
                 || RR(ROCKET_CANCEL) || RR(ROCKET_FIELD)!=0x80010001u
                 || RR(ROCKET_REWARD)!=1u || RR(ROCKET_DUPLICATE)!=1u
-                || device->failed_reads || RP(RHH_PAGE_RESIDENT)
+                || device->failed_reads || faults.reports || RP(RHH_PAGE_RESIDENT)
                 || RP(RHH_LEASE_OWNER) || RP(RHH_GFX_PENDING))
             fail("Native Fly back did not preserve one reward, the flag and usable player controls");
         rhh_overworld_screen(core,directory,"emerald","rocket-05-returned",enabled);

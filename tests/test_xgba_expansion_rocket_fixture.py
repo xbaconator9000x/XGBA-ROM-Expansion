@@ -187,3 +187,17 @@ class RocketFixtureTests(unittest.TestCase):
                     script = (root / f"data/maps/{camp.name}/scripts.inc").read_text()
                     self.assertIn(f"setflag {fixture.FRLG_FLAG}", script)
                     self.assertNotIn(fixture.FLAG, script)
+
+
+    def test_fly_destination_icons_are_destroyed_before_teardown_on_a_or_b(self):
+        original = ("    sFlyMap->callback();\n    AnimateSprites();\n"
+                    "            FreeRegionMapIconResources();\n"
+                    "            if (sFlyMap->choseFlyLocation) { Resume(); }\n"
+                    "            else { Cancel(); }\n"
+                    "            TRY_FREE_AND_SET_NULL(sFlyMap);")
+        fixed = fixture.fix_fly_icon_lifetime(original)
+        self.assertIn("if (!sFlyMap)\n        return;\n    AnimateSprites();", fixed)
+        self.assertIn("gSprites[i].inUse && gSprites[i].template == &sFlyDestIconSpriteTemplate", fixed)
+        self.assertLess(fixed.index("DestroySprite(&gSprites[i])"), fixed.index("FreeSpriteTilesByTag"))
+        self.assertLess(fixed.index("FreeSpritePaletteByTag"), fixed.index("if (sFlyMap->choseFlyLocation)"))
+        self.assertIn("else { Cancel(); }", fixed)

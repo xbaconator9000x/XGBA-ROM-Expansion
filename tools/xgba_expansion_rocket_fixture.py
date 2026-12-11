@@ -278,6 +278,30 @@ def travel_observers(original: str) -> str:
     return text
 
 
+def fix_fly_icon_lifetime(original: str) -> str:
+    """Retire destination sprites before the Fly map they refer to is freed."""
+    from xgba_expansion_source_adapter import _one
+
+    text = _one(original, """    sFlyMap->callback();
+    AnimateSprites();""", """    sFlyMap->callback();
+    /* The exit callback can free the map in this same frame. */
+    if (!sFlyMap)
+        return;
+    AnimateSprites();""", "native Fly callback lifetime")
+    return _one(text, """            FreeRegionMapIconResources();
+            if (sFlyMap->choseFlyLocation)""", """            FreeRegionMapIconResources();
+            /* This helper destroys the cursor and player markers only.
+             * Destination sprites also reference sFlyMap from callbacks. */
+            for (u32 i = 0; i < MAX_SPRITES; i++)
+            {
+                if (gSprites[i].inUse && gSprites[i].template == &sFlyDestIconSpriteTemplate)
+                    DestroySprite(&gSprites[i]);
+            }
+            FreeSpriteTilesByTag(TAG_FLY_ICON);
+            FreeSpritePaletteByTag(TAG_FLY_ICON);
+            if (sFlyMap->choseFlyLocation)""", "destroy native destination icons before Fly teardown")
+
+
 def fly_routes(original: str, camp: Camp) -> str:
     """Install the camp only in the real Fly menu and native warp dispatch."""
     from xgba_expansion_source_adapter import _one
