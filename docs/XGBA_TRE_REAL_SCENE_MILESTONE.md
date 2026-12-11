@@ -35,3 +35,19 @@ Run `tools/xgba_tre_scene_preflight.py --help` for local-only use. The pinned
 source's compresSmol decoder supplies the original 4bpp tile order; the
 preflight checks its declared output size and keeps each private page within
 16 KiB with an independent SHA-256 digest.
+
+## Port preparation
+
+In a private original-ROM capture, every one of 418 visible tile words per
+layer matched the corresponding hardware BG tilemap: donor words 0–3 on BG3,
+4–7 on BG2 and 8–11 on BG1. Preserve this ordering; flattening can erase
+foreground occlusion even if a still image appears similar.
+
+`xgba_tre_room_port.py` prepares seven authenticated runtime resources and
+compacts only the room's metatile IDs. The supported room retains both
+movement bitfields and all twelve tile words of each referenced metatile.
+The 640/384 source graphics are losslessly rechunked into two 16-KiB native
+destination pages. The guest staging helper validates every page before
+marking the room available and scopes renderer lookup to its destination
+map. These helpers pass host-side tests; the opt-in Fly, field loaders
+and Emerald gift script are not wired together or emulator-tested yet.
