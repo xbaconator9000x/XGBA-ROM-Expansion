@@ -7,7 +7,7 @@ enum { ROCKET_READY, ROCKET_CURSOR, ROCKET_ATTEMPT, ROCKET_REFUSAL,
        ROCKET_CONFIRM, ROCKET_DISPATCH, ROCKET_CANCEL, ROCKET_FIELD,
        ROCKET_REWARD, ROCKET_DUPLICATE, ROCKET_TRAVEL_STAGE, ROCKET_EFFECT_DETAIL, ROCKET_RELOAD_OBJECT, ROCKET_RELOAD_POINTER, ROCKET_SPRITE_BUFFER,
        ROCKET_SAVE_CURSOR, ROCKET_SAVE_CONFIRMS, ROCKET_SAVE_WRITES,
-       ROCKET_CONTINUE_MENU, ROCKET_CONTINUE_SELECTED, ROCKET_FIELD_LAYOUT,
+       ROCKET_CONTINUE_MENU, ROCKET_CONTINUE_SELECTED, ROCKET_FIELD_LAYOUT, ROCKET_UNFADED_PALETTES,
        ROCKET_SYMBOL_COUNT };
 
 /* Only enabled gameplay is recorded here. Each PNG is the actual LCD sampled
@@ -77,7 +77,7 @@ static void rocket_fault_log(struct mLogger *logger, int category,
 
 /* Match an active native OBJ's tile bytes against one complete 16x32 frame.
  * No guest status flag can substitute for the actual upload to sprite VRAM. */
-static bool rocket_sprite_in_oam(struct mCore *core, uint32_t buffer)
+static bool rocket_sprite_in_oam(struct mCore *core, uint32_t buffer, uint32_t unfaded)
 {
     for (unsigned i=0;i<128u;++i) {
         uint32_t oam=0x07000000u+8u*i;
@@ -94,13 +94,23 @@ static bool rocket_sprite_in_oam(struct mCore *core, uint32_t buffer)
                         !=core->busRead8(core,buffer+256u*frame+b))
                     break;
             if (b==256u) {
-                uint32_t palette=0x05000200u+2u*16u*(core->busRead16(core,oam+4u)>>12);
-                unsigned color=1u; /* Palette index zero is transparent. */
-                for (;color<16u;++color)
-                    if (core->busRead16(core,palette+2u*color)
-                            !=core->busRead16(core,buffer+2304u+2u*color))
-                        break;
-                if (color==16u) return true;
+                const uint32_t slot=core->busRead16(core,oam+4u)>>12;
+                const uint32_t palette=32u*slot;
+                bool source_exact=true, hardware_visible=true;
+                for (unsigned color=1u;color<16u;++color) {
+                    const uint16_t rgb=core->busRead16(core,buffer+2304u+2u*color)&0x7fffu;
+                    const uint16_t stock=core->busRead16(core,unfaded+0x200u+palette+2u*color)&0x7fffu;
+                    const uint16_t live=core->busRead16(core,0x05000200u+palette+2u*color)&0x7fffu;
+                    source_exact &= stock==rgb;
+                    /* Exact original colours before native lighting. At the LCD,
+                     * allow the stock clear-field gamma's small darkening only. */
+                    for (unsigned shift=0;shift<=10u;shift+=5u) {
+                        const unsigned original=(rgb>>shift)&31u;
+                        const unsigned displayed=(live>>shift)&31u;
+                        hardware_visible &= displayed<=original && original-displayed<=2u;
+                    }
+                }
+                if (source_exact && hardware_visible) return true;
             }
         }
     }
@@ -156,6 +166,8 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
     }
     if (!camp || camp->length!=392u || camp->complete_reads)
         fail("Rocket Camp page missing or read before the Fly test");
+    if (addr[ROCKET_UNFADED_PALETTES] > 0x02040000u-1024u)
+        fail("Unfaded palette witness exceeds EWRAM");
     if (!sprite || sprite->length!=2336u || sprite->complete_reads
             || addr[ROCKET_SPRITE_BUFFER] > 0x02040000u - sprite->length)
         fail("Rocket NPC sprite must come from the authenticated sidecar");
@@ -165,7 +177,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
     if (RP(RHH_LIVE_STATE)!=1u || RP(RHH_LIVE_LAYOUT)!=10u)
         fail("Rocket Fly test did not boot at Emerald home");
     for (unsigned i=0;i<ROCKET_SYMBOL_COUNT;++i)
-        if (i!=ROCKET_FIELD_LAYOUT && (RR(i) & (i==ROCKET_FIELD ? 0x1ffffu : 0xffffffffu)))
+        if (i!=ROCKET_FIELD_LAYOUT && i!=ROCKET_UNFADED_PALETTES && (RR(i) & (i==ROCKET_FIELD ? 0x1ffffu : 0xffffffffu)))
             fail("Rocket Fly witness changed before any player input");
     rocket_step(core,0,90); /* let the location popup and native fade finish */
     if (enabled) {
@@ -248,7 +260,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                 RP(RHH_LIVE_X),RP(RHH_LIVE_Y),RR(ROCKET_FIELD));
         if (RP(RHH_LIVE_X)!=7u || RP(RHH_LIVE_Y)!=6u || RR(ROCKET_FIELD)!=0x80000000u)
             fail("Physical D-pad did not reach the tile facing the Rocket NPC");
-        if (!rocket_sprite_in_oam(core,addr[ROCKET_SPRITE_BUFFER]))
+        if (!rocket_sprite_in_oam(core,addr[ROCKET_SPRITE_BUFFER],addr[ROCKET_UNFADED_PALETTES]))
             fail("Active 16x32 Rocket NPC OBJ lacks either its external tiles or its authentic RGB555 palette");
         fprintf(stderr,"RHH Rocket NPC object: external_sprite_in_vram=1 external_palette_in_obj_ram=1\n");
 
