@@ -1,21 +1,21 @@
 # XGBA — Expanding GBA game resources
 
-> **Priority reset — 15 November 2026:** Development of the Emerald → Team Rocket → Heart & Soul three-ROM map test is **PAUSED**; draft [PR #123](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/pull/123) is preserved unchanged. **Priority #1 is native infrastructure compatibility with RHH [pokeemerald-expansion](https://github.com/rh-hideout/pokeemerald-expansion)**, including the upstream **Emerald, FireRed and LeafGreen** build targets. A new separate source adapter and exact-upstream build gate are under development. **Do not claim framework runtime compatibility until actual patched-mGBA external resource fetches, LCD and cold-save tests pass.** See [the current acceptance contract](docs/EXPANSION_FRAMEWORK_COMPATIBILITY_2026-11-15.md).
-
 XGBA is an experimental project exploring how Game Boy Advance games can access substantially more content than fits inside a conventional cartridge ROM.
 
 The approach is to let an **XGBA-enabled game** request additional maps, graphics, scripts and other resources from external files through a **modified emulator**. The game still runs its original GBA engine and uses its actual working memory. The extra storage is not a larger block of directly addressable GBA ROM or RAM.
 
 My longer-term aim is to make this usable for ROM hacking: not just custom-built demonstrations, but eventually a repeatable expansion process for supported vanilla games and already modified ROMs, with editor and emulator integration.
 
-> **Status — 14 November 2026:** External resource loading has been demonstrated in real FireRed and Emerald engine tests. Three-ROM integration is under active development, but an uninterrupted Emerald → Team Rocket Edition → Heart & Soul → Emerald playthrough is **not yet demonstrated**. See [current progress](#what-we-have-demonstrated) and [draft PR #123](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/pull/123).
+## Status: a playable three-world round trip
 
-### Latest verified engineering evidence — 15 November 2026 (R95)
+**Verified on 11 December 2026 in patched mGBA:** Start in Emerald's Littleroot Town, Fly to the original Team Rocket Edition Burned Tower, claim the exorcist's Will-O-Wisp TM, Fly to Heart & Soul's Goldenrod City, speak to the original Youngster, then Fly back to Littleroot. These are native game inputs and screens, not a separate map viewer. Both foreign maps and NPC art are loaded from external resource packs.
 
-- Draft [PR #123](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/pull/123), exact implementation head [`6f3f175dd086fe33642537630ea03c300fbdb606`](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/commit/6f3f175dd086fe33642537630ea03c300fbdb606): **13/13 PR-triggered workflows returned by the GitHub commit-run query completed successfully**. [R51 native original Emerald ARM/mGBA/Flash](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/actions/runs/43614274854) completed 6/6 tests in 107.496 seconds; its source-geometry integrity job passed. [R56 original OBJ admission](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/actions/runs/43614274807) passed native 16-bit source-ID, metadata/frame/palette/OAM-animation CRC, negative rejection and no-public-ROM-byte checks. These are **exact-head public source and authored-fixture tests**, not a completed private original-ROM gameplay acceptance.
-- **R93–R95 Heart & Soul progress:** source-built official HnS v2.0.6 Goldenrod map/tileset and Boy2 graphics ID 406 are integrated into the source-authenticity pipeline with original palette/OAM/animation contracts. A source build and verified asset identity do **not** establish correct live Goldenrod LCD rendering or fully functional original NPC scripts in Emerald.
-- **R84 Flash safety remains in force:** foreign-world saving is refused before Flash writes rather than claiming a successful shared save. Normal Emerald-only saving remains available. This is not multiworld persistence.
-- **Still unverified:** original-ROM Emerald → Rocket → Heart & Soul → Emerald playable Fly, original foreign NPC script execution, original Heart & Soul rendering in Emerald gameplay, and shared Flash save with cold restart. No public original ROM bytes, saves or proprietary provider packs are included.
+The stock Emerald Save menu wrote the result to Flash. Continue in a fresh emulator process recovered the original party bytes, the TM and its claim flag. Returning to the exorcist after restart refused a second reward. With the expansion pack disabled, Fly refused before the first foreign warp.
+
+This is one playable route in a single Emerald-based engine, **not three full campaigns or interchangeable saves**. Fly uses temporary destination slots. The exorcist's original dialogue says TM72; the Emerald adapter awards Will-O-Wisp in its own TM51 slot. The imported trainer battle, broader event support and stock hardware compatibility are not demonstrated.
+
+- [Three-world integration and reproduction notes](docs/XGBA_THREE_WORLD_NATIVE_JOURNEY.md) · [verified source revision](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/commit/032c3aedcff454618953d561203f4ac5cebe422e)
+- [Separate RHH compatibility draft PR #126](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/pull/126): the native mGBA acceptance lane verified Emerald, FireRed and LeafGreen, including save and cold Continue. That does not make the three-world route playable in FireRed or LeafGreen.
 
 ## What XGBA is
 
@@ -62,9 +62,9 @@ The project has progressed beyond storage-format tests. Several stages have been
 | --- | --- | --- |
 | **External graphics** | Actual FireRed game code retrieved a validated resource stored beyond the usual 32 MiB cartridge window and loaded it into OBJ VRAM. | The result requires patched game and emulator code. |
 | **Engine integration** | Emerald source-built map, tileset, object-graphics and battle tests exercise bounded resource loading, allocator pressure, DMA/VRAM lifetimes and map transitions. | These are controlled integrations, not a complete foreign game. |
-| **Persistence** | The real Emerald Flash-save path has saved externally supplied **test-authored** event effects; a separate cold emulator process recovered those flags, variables and items. | This does not yet establish one shared save across three original games. |
+| **Persistence** | A stock Emerald Flash save retained the party, one foreign NPC reward and its claim flag across a fresh mGBA process. | One Emerald save for this route; not cross-ROM save compatibility. |
 | **Original game data** | The private intake for Emerald, Team Rocket Edition 3.06 and Heart & Soul 2.0.6 preserves source-qualified map identities, NPCs, warps and other event records. | Source data preservation is not the same as executable compatibility. |
-| **Foreign graphics integration** | Original Team Rocket Edition tilesets, NPC frames and palettes have been extracted, checked and assembled into private provider resources; native Emerald adapters and Fly-screen selection exist in the development branch. | A live, playable Fly into the original Rocket world has not passed. |
+| **Foreign graphics integration** | Original Burned Tower and Goldenrod map geometry, tilesets and the two NPCs are visible in live Emerald gameplay. | Other NPCs, animation callbacks and field behaviours are not covered. |
 
 The original three-game inventory currently contains **2,856 populated maps, 17,089 NPC/object placements, 7,146 warps, 2,340 coordinate events and 4,697 background interactions**. Those counts describe source records collected and preserved, not content that has all been made playable.
 
@@ -74,22 +74,15 @@ The original three-game inventory currently contains **2,856 populated maps, 17,
 - [R40: original Emerald interpreter and Flash cold-restart test](docs/R40_REAL_EMERALD_EXTERNAL_EVENT_FLASH.md).
 - [R42: authored external events running through actual Emerald gameplay systems](docs/R42_NATIVE_TWO_SOURCE_IN_GAME_MECHANICS.md).
 - [R45: private original assets from three games rendered in a native mGBA map viewer](docs/R45_ACTUAL_THREE_ORIGINAL_ROM_NATIVE_MAP_EXECUTION.md). This was **not** a three-game overworld.
-- [R51–R62: current original-Emerald multi-world integration and original Rocket resources](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/pull/123) (draft; full gameplay acceptance pending).
+- [R51–R62: historical original-Emerald integration and Rocket intake](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/pull/123).
 
 The more detailed development record is retained in the [historical README archive](docs/archive/README_PRE_REWRITE_2026-11-14.md), with individual engineering reports under [docs](docs/).
 
-### Current integration test: three original Pokémon games
+### Next acceptance gate: an original trainer battle
 
-Our present stress and compatibility target is to bring the relevant original content of **Pokémon Emerald, Team Rocket Edition and Heart & Soul** into one Emerald-based running game, rather than selecting a few representative maps and treating them as the finished result.
+The next playable step is Goldenrod → the original gatehouse → Route 35 → Bird Keeper Bryan. It should validate real room traversal, the donor's roster and graphics, native battle entry and exit, and a persistent, source-specific defeat flag. The verified Fly and reward sequence is a regression check, not the next milestone. The long-term [full-content contract](docs/R47_COMPLETE_THREE_GAME_CONTENT_ACCEPTANCE.md) remains much broader than this slice.
 
-The immediate acceptance path is:
-
-1. Play in the **actual Emerald engine**, then use its Fly interface to enter an original Rocket Edition map.
-2. Render the **original Rocket geometry and sprites**, interact with an original NPC, execute its compatible original dialogue and script, and retain the correct source identity.
-3. Continue to **Heart & Soul's Goldenrod**, with its original assets and events, without mixing map IDs or game-state namespaces.
-4. Return to Emerald, verify the relevant party, inventory, flags and progression, **save to Flash**, and recover that state after a cold restart.
-
-This is a test specification, **not a completed playthrough**. The original-art pipeline, live map/NPC paging, script relocation and compatibility, source-specific state and complete save recovery all require further work. The acceptance requirements are defined in [R47's full-content contract](docs/R47_COMPLETE_THREE_GAME_CONTENT_ACCEPTANCE.md).
+The verified build linked about 95.6% of the stock main work RAM (EWRAM). That is a link-budget reading, not peak battle memory. Before widening the route, reduce duplicate buffers and measure heap headroom through battle and return; don't keep whole maps loaded just because more maps fit in the external pack.
 
 ## What this could mean for ROM hacking
 
@@ -124,12 +117,12 @@ XGBA is **experimental**, not a released universal ROM expansion patcher.
 
 - The working system presently depends on **modified mGBA and explicit game-side integration**. Stock emulators and physical GBA hardware are not established targets for these external resource packs.
 - The amount of content stored externally may grow far beyond a normal ROM image, but **simultaneously usable RAM, VRAM, bandwidth, map structures and engine behaviour are still bounded**. “Indefinite expansion” is a design ambition, not a measured infinite capacity.
-- Full original Team Rocket Edition / Heart & Soul script execution, shared progression and an uninterrupted three-world journey **remain unproven**.
+- The three-world slice passes; full Team Rocket Edition / Heart & Soul progression, campaign-wide scripting and general imported trainer support remain unproven.
 - Private source-ROM processing is used to check original game assets and resource identity. **This public repository does not distribute commercial ROMs or extracted copyrighted graphics and scripts.**
 
-For technical details, start with the [integration architecture](docs/xgba-integration-architecture.md), the [three-ROM acceptance criteria](docs/R47_COMPLETE_THREE_GAME_CONTENT_ACCEPTANCE.md) and the [current development PR](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/pull/123). See [GitHub Actions](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/actions) for reproducible public tests; private original-ROM validations are identified separately.
+For technical details, start with the [integration architecture](docs/xgba-integration-architecture.md), the [three-ROM acceptance criteria](docs/R47_COMPLETE_THREE_GAME_CONTENT_ACCEPTANCE.md) and the [compatibility draft PR](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/pull/126). See [GitHub Actions](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/actions) for reproducible public tests; private original-ROM validations are identified separately.
 
-For a source-safe example on the current integration branch:
+For a source-safe example on the earlier original-source intake branch:
 
 ```bash
 git clone https://github.com/xbaconator9000x/XGBA-ROM-Expansion.git
