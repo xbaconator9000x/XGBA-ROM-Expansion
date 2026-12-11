@@ -63,6 +63,13 @@ class RocketFixtureTests(unittest.TestCase):
         file("data/layouts/OldaleTown/map.bin", bytes(2))
         file("src/data/heal_locations.json", "{}")
         file("include/constants/flags.h", "#define FLAG_UNUSED_0x264  0x264 // Unused Flag\n")
+        for name, record in {
+            "object_event_graphics.h": "const u16 gObjectEventPic_RocketM[] = {0};\n",
+            "object_event_pic_tables.h": "static const struct SpriteFrameImage sPicTable_RocketM[] = {\n    {0, 0},\n};\n".replace("{0, 0}", "ENTRY"),
+            "object_event_graphics_info.h": "const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_RocketM = {\n    .width = 16,\n};\n",
+            "object_event_graphics_info_pointers.h": "    [OBJ_EVENT_GFX_ROCKET_M] = &gObjectEventGraphicsInfo_RocketM,\n",
+        }.items():
+            file(f"src/data/object_events/{name}", "#if IS_FRLG\n" + record + "#endif // IS_FRLG\n")
         return (groups, layouts, event)
 
     def test_appends_ids_and_restores_source_even_when_the_build_fails(self):
@@ -77,6 +84,12 @@ class RocketFixtureTests(unittest.TestCase):
                     header = json.loads((root / "data/maps/XgbaRocketCamp/map.json").read_text())
                     self.assertEqual(header["object_events"][0]["script"], "XgbaRocketCamp_Reward")
                     self.assertEqual(header["connections"], [])
+                    for filename, pattern in fixture.ROCKET_SPRITE_DECLARATIONS.items():
+                        patched_sprite = (root / "src/data/object_events" / filename).read_text()
+                        records = list(fixture.re.finditer(pattern, patched_sprite, fixture.re.M))
+                        self.assertEqual(len(records), 1)
+                        self.assertLess(records[0].start(), patched_sprite.index("#if IS_FRLG"))
+
                     self.assertEqual(json.loads(files[0].read_bytes())["gMapGroup_TownsAndRoutes"],
                                      ["OldaleTown", "XgbaRocketCamp"])
                     source = (

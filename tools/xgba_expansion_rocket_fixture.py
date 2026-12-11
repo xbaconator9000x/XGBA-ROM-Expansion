@@ -82,6 +82,30 @@ def _grid(grass: int, path: int, *, external: bool) -> bytes:
     return struct.pack(f"<{len(cells)}H", *cells)
 
 
+ROCKET_SPRITE_DECLARATIONS = {
+    "object_event_graphics.h": r'^const u16 gObjectEventPic_RocketM\[\][^\n]*;\n',
+    "object_event_pic_tables.h": r'^static const struct SpriteFrameImage sPicTable_RocketM\[\] = \{\n[^}]*^\};\n',
+    "object_event_graphics_info.h": r'^const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_RocketM = \{\n[^}]*^\};\n',
+    "object_event_graphics_info_pointers.h": r'^    \[OBJ_EVENT_GFX_ROCKET_M\][^\n]*,\n',
+}
+
+
+def expose_rocket_graphics(text: str, filename: str) -> str:
+    """Make the pinned FRLG NPC's original sprite available to the Emerald fixture."""
+    match = list(re.finditer(ROCKET_SPRITE_DECLARATIONS[filename], text, re.M))
+    if len(match) != 1:
+        raise ValueError(f"Missing single pinned Rocket sprite record in {filename}")
+    m = match[0]
+    prefix = text[:m.start()]
+    start = prefix.rfind("#if IS_FRLG\n")
+    end = text.find("#endif // IS_FRLG", m.end())
+    if start < 0 or end < 0 or prefix.rfind("#endif // IS_FRLG") > start:
+        raise ValueError(f"Rocket sprite record is not in the pinned FRLG guard: {filename}")
+    # Retain the exact pre-existing sprite, frames, graphics info and lookup entry,
+    # but move each before its FRLG-only region so Emerald can render the NPC.
+    return text[:start] + m.group() + "\n" + text[start:m.start()] + text[m.end():]
+
+
 @contextmanager
 def overlay(source: Path, target: str):
     """Add a fresh engine map and authored NPC; restore original files on exit."""
@@ -102,6 +126,12 @@ def overlay(source: Path, target: str):
     # RHH mapjson groups may rewrite this tracked file during make.
     heal_path = safe_source_path(source, "src/data/heal_locations.json")
     originals = {p: p.read_bytes() for p in (group_path, layouts_path, event_path, heal_path)}
+    sprite_files = [] if frlg else [safe_source_path(source, f"src/data/object_events/{n}")
+                                    for n in ROCKET_SPRITE_DECLARATIONS]
+    sprite_originals = {p: p.read_bytes() for p in sprite_files}
+    sprite_ready = {p: expose_rocket_graphics(raw.decode(), p.name)
+                    for p, raw in sprite_originals.items()}
+
     groups = json.loads(originals[group_path])
     layouts = json.loads(originals[layouts_path])
     template_row = source_layout(source, target, template_layout)[1]
@@ -157,9 +187,11 @@ def overlay(source: Path, target: str):
         group_path.write_text(json.dumps(groups, indent=2) + "\n")
         layouts_path.write_text(json.dumps(layouts, indent=2) + "\n")
         event_path.write_text(scripts)
+        for p, text in sprite_ready.items():
+            p.write_text(text)
         yield Camp(name, layout_number, group, number, page)
     finally:
-        for p, initial in originals.items():
+        for p, initial in (originals | sprite_originals).items():
             p.write_bytes(initial)
         for directory in reversed(created):
             # Mapjson emits exactly these files next to map.json.
