@@ -22,6 +22,7 @@ SOURCE_HASH = "5a02069e9e1166290eb84ea98835158c54a91987ff81d26c210832b238a077ca"
 MAP_TABLE = 0x13F1A44
 GROUP, MAP, NPC_ID = 8, 2, 6
 PRIMARY_SPLIT = 640
+METATILE_BYTES = 24  # Three 2x2 layers of u16 tile references.
 ORIGINAL_ITEM, ORIGINAL_FLAG = 673, 3874
 
 
@@ -47,16 +48,26 @@ def checked(rom, offset, length):
     return rom.data[offset:offset + length]
 
 
-def tileset(rom, descriptor, decoder, work):
+def metatile_span(definitions, attributes, following):
+    attribute_bytes = definitions - attributes
+    if not 0 < attribute_bytes <= PRIMARY_SPLIT * 2 or attribute_bytes % 2:
+        raise ValueError("Unexpected original metatile attribute span")
+    count = attribute_bytes // 2
+    if following - definitions != count * METATILE_BYTES:
+        raise ValueError("Original triple-layer metatile span does not match its attributes")
+    return count
+
+
+def tileset(rom, descriptor, decoder, work, boundaries):
     desc = checked(rom, descriptor, 24)
     gfx, pal, defs, attrs, hook = struct.unpack_from("<5I", desc, 4)
     pointers = [rom.pointer(x) for x in (gfx, pal, defs, attrs)]
     if None in pointers or desc[0] != 1 or desc[1] not in (0, 1) or hook:
         raise ValueError("Expected a static compressed TRE tileset without callback")
     g, p, d, a = pointers
-    if g - p != 13 * 32 or not 0 < d - a <= PRIMARY_SPLIT * 2 or (d-a) % 2:
+    if g - p != 13 * 32:
         raise ValueError("Unexpected palette/attribute table arrangement")
-    count = (d - a) // 2
+    count = metatile_span(d, a, min((x for x in boundaries if x > d), default=d))
     span, size = smol_extent(*struct.unpack("<II", checked(rom, g, 8)))
     input_path, output_path = work / "input.smol", work / "output.4bpp"
     input_path.write_bytes(checked(rom, g, span))
@@ -67,7 +78,7 @@ def tileset(rom, descriptor, decoder, work):
     if len(decoded) != size:
         raise ValueError("Stock decoder output differs from source size")
     return {"tiles.4bpp": decoded, "palettes.gbapal": checked(rom, p, 416),
-            "metatiles.bin": checked(rom, d, count * 16),
+            "metatiles.bin": checked(rom, d, count * METATILE_BYTES),
             "attributes.bin": checked(rom, a, count * 2)}
 
 
@@ -129,15 +140,23 @@ def export(rom_path, decoder, out):
         raise ValueError("Original real scene dimensions or layout ID changed")
     grid = checked(rom, m["map_grid_offset"], m["map_grid_bytes"])
     gfx, position, graph, event = original_event(rom, m)
+    descriptors = {q[k] for q in d["maps"]
+                   for k in ("primary_tileset_offset", "secondary_tileset_offset")}
+    boundaries = descriptors.copy()
+    for offset in descriptors:
+        for addr in struct.unpack_from("<5I", checked(rom, offset, 24), 4):
+            source_offset = rom.pointer(addr)
+            if source_offset is not None:
+                boundaries.add(source_offset)
     with tempfile.TemporaryDirectory() as w:
-        primary = tileset(rom, m["primary_tileset_offset"], decoder, Path(w))
-        secondary = tileset(rom, m["secondary_tileset_offset"], decoder, Path(w))
-    if len(primary["metatiles.bin"]) != PRIMARY_SPLIT * 16:
+        primary = tileset(rom, m["primary_tileset_offset"], decoder, Path(w), boundaries)
+        secondary = tileset(rom, m["secondary_tileset_offset"], decoder, Path(w), boundaries)
+    if len(primary["metatiles.bin"]) != PRIMARY_SPLIT * METATILE_BYTES:
         raise ValueError("Expected original 640-entry primary metatile boundary")
     border = checked(rom, m["border_offset"], 8)
     for (entry,) in struct.iter_unpack("<H", grid + border):
         entry &= 1023
-        if entry >= PRIMARY_SPLIT + len(secondary["metatiles.bin"]) // 16:
+        if entry >= PRIMARY_SPLIT + len(secondary["metatiles.bin"]) // METATILE_BYTES:
             raise ValueError("Source map references out-of-range custom metatile")
     payloads = {"map.bin": grid, "border.bin": border, **event,
                 **{f"primary-{k}": v for k, v in primary.items()},
@@ -157,6 +176,7 @@ def export(rom_path, decoder, out):
              "layout": 907, "dimensions": [18, 19], "npc": NPC_ID, "npc_graphics": gfx,
              "npc_xy": position, "item_source_id": ORIGINAL_ITEM, "flag_source_id": ORIGINAL_FLAG,
              "graph_command_count": graph["recognized_commands"], "pages": pieces,
+             "metatile_bytes": METATILE_BYTES,
              "npc_art_extracted": False, "native_event_execution_verified": False,
              "private_do_not_publish": True}
     (out / "private-scene-proof.json").write_text(json.dumps(proof, indent=2) + "\n")

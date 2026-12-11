@@ -3,7 +3,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from xgba_tre_scene_preflight import smol_extent
+from xgba_tre_scene_preflight import metatile_span, smol_extent
 
 
 class TreScenePreflightTests(unittest.TestCase):
@@ -17,3 +17,10 @@ class TreScenePreflightTests(unittest.TestCase):
             with self.subTest(h0=h0):
                 with self.assertRaises(ValueError):
                     smol_extent(h0, 0)
+
+    def test_triple_layer_metatiles_require_exact_source_boundaries(self):
+        self.assertEqual(metatile_span(0x2000, 0x1B00, 0x5C00), 640)
+        self.assertEqual(metatile_span(0x2000, 0x1DFC, 0x3830), 258)
+        for next_span in (0, 16 * 640, 640 * 24 - 1, 640 * 24 + 1):
+            with self.assertRaisesRegex(ValueError, "triple-layer"):
+                metatile_span(0x2000, 0x1B00, 0x2000 + next_span)

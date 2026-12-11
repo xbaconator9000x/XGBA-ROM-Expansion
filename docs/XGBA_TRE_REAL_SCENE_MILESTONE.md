@@ -20,7 +20,10 @@ bar or treating it as evidence for a full campaign import.
   claim, and the same reward and isolated state after flying home, stock
   saving, and restarting the emulator. Provider missing must refuse clearly.
 - **Current phase: private extraction verified.** No native donor-room playback
-  or event execution has passed yet. Do not upload the ROM, extracted pages,
+  or event execution has passed yet. The source uses three layers per
+  metatile (24 bytes), proven by the next independent asset boundary in
+  both tilesets. The updated extraction and offline composite preserve all
+  three layers; the composite is not an emulator capture. Do not upload the ROM, extracted pages,
   original dialogue, scripts, game graphics or test Flash files.
 
 Run `tools/xgba_tre_scene_preflight.py --help` for local-only use. The pinned
