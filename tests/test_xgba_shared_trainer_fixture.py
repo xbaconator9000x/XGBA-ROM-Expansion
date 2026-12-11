@@ -18,7 +18,17 @@ class SharedTrainerFixtureTest(unittest.TestCase):
         self.assertNotIn("BRYAN",SCRIPTS)
         self.assertNotIn("SAJADI",SCRIPTS)
 
-    def test_duplicate_room_or_native_flag_refused(self):
+    def test_same_room_requires_distinct_objects_and_slots(self):
+        kim = dict(BRYAN, local=2, engine="TRAINER_XGBA_KIM", prefix="hns.route35.kim",
+                   source=321, slot=1)
+        self.assertIn("TRAINER_XGBA_KIM", runtime_rows(TRAINERS+(BRYAN,kim), field_slots=2))
+        for row in (dict(kim,local=1),dict(kim,slot=0),dict(kim,slot=2)):
+            with self.assertRaises(ValueError):
+                runtime_rows(TRAINERS+(BRYAN,row), field_slots=2)
+        with self.assertRaises(ValueError):
+            runtime_rows(TRAINERS+(BRYAN,kim))
+
+    def test_duplicate_slot_or_native_flag_refused(self):
         with self.assertRaises(ValueError):
             runtime_rows(TRAINERS+(dict(BRYAN,world=1),))
         with self.assertRaises(ValueError):

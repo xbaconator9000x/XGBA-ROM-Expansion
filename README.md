@@ -8,6 +8,14 @@ My longer-term aim is to make this usable for ROM hacking: not just custom-built
 
 ## Status: a playable three-world round trip
 
+**Same-map trainer draft:** Bryan and Kim can both be battled on the same
+imported Route 35 in the native Emerald engine. Beating Kim leaves Bryan
+available. Both source portraits match the live graphics and palette; a
+fresh Continue retains their independent defeat flags, Sajadi's flag, the
+TM, and the post-battle party. The lowest sampled heap was **2,892 bytes**
+in Kim's battle, so this is a working fixture, not a safe scaling budget.
+See the [same-map proof and limits](docs/XGBA_THREE_WORLD_NATIVE_JOURNEY.md#same-map-trainer-proof).
+
 **Shared-trainer draft:** The original Heart & Soul gatehouse now connects
 Goldenrod and Route 35 in both directions. The native mGBA journey beats
 both Sajadi and Bird Keeper Bryan using one shared trainer path, returns

@@ -210,10 +210,16 @@ static void rocket_sajadi_approach(struct mCore *core,uint32_t probe)
 }
 
 static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char *directory,
-        int enabled,uint32_t witness,uint32_t heap,const struct ResourceFile *resource,bool bryan)
+        int enabled,uint32_t witness,uint32_t heap,const struct ResourceFile *resource,unsigned trainer)
 {
-    const char *portrait_id=bryan?"hns.route35.bryan.portrait.00":"tre.burned.sajadi.portrait.00";
-    const unsigned original_id=bryan?31u:751u;
+    const char *const prefixes[]={"tre.burned.sajadi","hns.route35.bryan","hns.route35.kim"};
+    const char *const labels[]={"sajadi","bryan","kim"};
+    const char *const passes[]={"PASS_XGBA_SAJADI_BATTLE","PASS_XGBA_NATIVE_BRYAN","PASS_XGBA_NATIVE_KIM"};
+    const unsigned original_ids[]={751u,31u,321u};
+    char portrait_id[64], shot[64];
+    if (trainer>=sizeof(prefixes)/sizeof(*prefixes))
+        fail("Unsupported acceptance trainer");
+    snprintf(portrait_id,sizeof(portrait_id),"%s.portrait.00",prefixes[trainer]);
     uint32_t min_free=UINT32_MAX,min_largest=UINT32_MAX;
     unsigned heap_samples=0;
     uint8_t portrait[2080];
@@ -228,17 +234,19 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
         fread(portrait,1,sizeof(portrait),f)!=sizeof(portrait))
         fail("Missing original trainer portrait bytes for native OAM comparison");
     fclose(f);
-    if (bryan) rocket_step(core,1u<<6,10);
+    if (trainer) rocket_step(core,1u<<6,10);
     else rocket_sajadi_approach(core,probe);
     rocket_press(core,1u,130);
-    rhh_overworld_screen(core,directory,"emerald",bryan?"bryan-01-original-intro":"sajadi-01-original-intro",enabled);
+    snprintf(shot,sizeof(shot),"%s-01-original-intro",labels[trainer]);
+    rhh_overworld_screen(core,directory,"emerald",shot,enabled);
     for (unsigned a=0; a<920u && !core->busRead32(core,witness+4u); ++a) {
         for (unsigned f=0;f<14u;++f) {
             uint32_t free_bytes,largest;
             rocket_step(core,f==0u?1u:0u,1);
             if (!portrait_seen && core->busRead32(core,witness)>prior_portrait_loads && rocket_sajadi_portrait_in_oam(core,portrait)) {
                 portrait_seen=true;
-                rhh_overworld_screen(core,directory,"emerald",bryan?"bryan-02-original-portrait":"sajadi-02-original-portrait",enabled);
+                snprintf(shot,sizeof(shot),"%s-02-original-portrait",labels[trainer]);
+                rhh_overworld_screen(core,directory,"emerald",shot,enabled);
             }
             if (core->busRead32(core,witness) && rocket_sajadi_heap(core,heap,&free_bytes,&largest)) {
                 if (free_bytes<min_free) min_free=free_bytes;
@@ -246,17 +254,20 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
                 ++heap_samples;
             }
         }
-        if (core->busRead32(core,witness) && a%8u==0)
-            rhh_overworld_screen(core,directory,"emerald",bryan?"bryan-02-native-battle":"sajadi-02-native-battle",enabled);
+        if (core->busRead32(core,witness) && a%8u==0) {
+            snprintf(shot,sizeof(shot),"%s-02-native-battle",labels[trainer]);
+            rhh_overworld_screen(core,directory,"emerald",shot,enabled);
+        }
     }
     fprintf(stderr,"RHH Imported trainer battle: portrait=%u exact_oam=%u defeat=%u x=%u y=%u\n",core->busRead32(core,witness),portrait_seen,core->busRead32(core,witness+4u),core->busRead32(core,probe+RHH_LIVE_X),core->busRead32(core,probe+RHH_LIVE_Y));
     if (!portrait_seen || !core->busRead32(core,witness) || core->busRead32(core,witness+4u)!=1u)
         fail("Imported trainer did not complete a native trainer defeat with the external portrait");
     rocket_step(core,0,80);
     printf("%s original_trainer=%u native_defeat=1 external_portrait=1 heap_samples=%u min_free=%u min_largest=%u\n",
-            bryan?"PASS_XGBA_NATIVE_BRYAN":"PASS_XGBA_SAJADI_BATTLE",original_id,
+            passes[trainer],original_ids[trainer],
             heap_samples,heap_samples?min_free:0u,heap_samples?min_largest:0u);
-    rhh_overworld_screen(core,directory,"emerald",bryan?"bryan-03-return-to-route35":"sajadi-03-return-to-tower",enabled);
+    snprintf(shot,sizeof(shot),"%s-03-return-to-field",labels[trainer]);
+    rhh_overworld_screen(core,directory,"emerald",shot,enabled);
 }
 
 static void rocket_sajadi_missing(struct mCore *core,uint32_t probe,const uint32_t *addr,
@@ -310,8 +321,18 @@ static void rocket_johto_circuit(struct mCore *core,uint32_t probe,const char *d
     if (getenv("XGBA_NATIVE_BRYAN")) {
         const unsigned toward[][3]={{1u<<6,13,40},{1u<<6,13,36},{1u<<4,20,36},{1u<<4,25,36},{1u<<6,25,29},{1u<<6,25,23},{1u<<5,19,23},{1u<<6,19,16},{1u<<6,19,9},{1u<<4,26,9},{1u<<4,31,9},{1u<<7,31,16},{1u<<7,31,23},{1u<<7,31,30},{1u<<7,31,37},{1u<<7,31,40},{1u<<5,24,40},{1u<<5,20,40},{1u<<7,20,42},{1u<<5,18,42}};
         const unsigned back[][3]={{1u<<4,19,42},{1u<<6,19,40},{1u<<4,26,40},{1u<<4,30,40},{1u<<6,30,39},{1u<<4,31,39},{1u<<6,31,32},{1u<<6,31,25},{1u<<6,31,18},{1u<<6,31,11},{1u<<6,31,9},{1u<<5,24,9},{1u<<5,19,9},{1u<<7,19,16},{1u<<7,19,23},{1u<<7,19,25},{1u<<4,25,25},{1u<<7,25,32},{1u<<7,25,38},{1u<<5,18,38},{1u<<5,16,38},{1u<<7,16,45},{1u<<7,16,47},{1u<<5,13,47}};
+        if (getenv("XGBA_NATIVE_KIM")) {
+            const unsigned to_kim[][3]={{1u<<6,13,40},{1u<<6,13,39},{1u<<5,10,39}};
+            const unsigned from_kim[][3]={{1u<<4,13,39},{1u<<7,13,40},{1u<<7,13,47}};
+            rocket_sajadi_walk(core,probe,789u,to_kim,sizeof(to_kim)/sizeof(*to_kim));
+            rocket_imported_battle(core,probe,directory,1,witness+16u,heap,resource,2u);
+            if (core->busRead32(core,witness+4u)!=1u || core->busRead32(core,witness+8u) ||
+                core->busRead32(core,witness+12u) || core->busRead32(core,witness+20u)!=1u)
+                fail("Defeating Kim affected Bryan or Sajadi");
+            rocket_sajadi_walk(core,probe,789u,from_kim,sizeof(from_kim)/sizeof(*from_kim));
+        }
         rocket_sajadi_walk(core,probe,789u,toward,sizeof(toward)/sizeof(*toward));
-        rocket_imported_battle(core,probe,directory,1,witness+8u,heap,resource,true);
+        rocket_imported_battle(core,probe,directory,1,witness+8u,heap,resource,1u);
         if (core->busRead32(core,witness+4u)!=1u || core->busRead32(core,witness+12u)!=1u)
             fail("Trainer defeat flags were not independent after the second battle");
         rocket_sajadi_walk(core,probe,789u,back,sizeof(back)/sizeof(*back));
@@ -381,6 +402,12 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                     core->busRead32(core,addr[sajadiSym]+12u)!=1u)
                     fail("Cold Continue did not restore Bryan's independent defeat");
                 puts("PASS_XGBA_NATIVE_BRYAN_COLD native_defeat=1 independent_flags=1");
+                if (getenv("XGBA_NATIVE_KIM")) {
+                    if (core->busRead32(core,addr[sajadiSym]+16u) ||
+                        core->busRead32(core,addr[sajadiSym]+20u)!=1u)
+                        fail("Cold Continue did not restore Kim's independent defeat");
+                    puts("PASS_XGBA_NATIVE_KIM_COLD native_defeat=1 independent_flags=1");
+                }
             }
         }
         if (three) printf("XGBA_THREE_WORLD_PARTY_COLD %08x\n",core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u));
@@ -609,7 +636,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
             expected_party=core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u);
         }
         if (sajadi) {
-            rocket_imported_battle(core,probe,directory,enabled,addr[sajadiSym],addr[sajadiSym+1u],resource,false);
+            rocket_imported_battle(core,probe,directory,enabled,addr[sajadiSym],addr[sajadiSym+1u],resource,0u);
             const uint32_t trained_party=core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u);
             if (!trained_party || trained_party==expected_party || RR(ROCKET_FIELD)!=0x80010001u)
                 fail("Native battle did not change the party bytes or preserve the gift");

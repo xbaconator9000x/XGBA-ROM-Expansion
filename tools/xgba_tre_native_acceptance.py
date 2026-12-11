@@ -15,6 +15,7 @@ cli.add_argument("--goldenrod",type=Path)
 cli.add_argument("--sajadi",type=Path)
 cli.add_argument("--route35",type=Path)
 cli.add_argument("--bryan",type=Path)
+cli.add_argument("--kim",type=Path)
 cli.add_argument("--rocket-pages",type=Path)
 cli.add_argument("--rocket-preflight",type=Path)
 cli.add_argument("--signoff",choices=("loss","missing"))
@@ -40,6 +41,10 @@ if bool(args.route35)!=bool(ident.get("route35")):
  cli.error("Route 35 requires matching private pages and native fixture")
 if bool(args.bryan)!=bool(ident.get("bryan")):
  cli.error("Bryan requires matching private pages and native fixture")
+if bool(args.kim)!=bool(ident.get("kim")) or (args.kim and not args.bryan):
+ cli.error("Kim requires matching private pages and the same-map fixture")
+if args.kim:
+ os.environ["XGBA_NATIVE_KIM"]="1"
 if args.bryan:
  os.environ["XGBA_NATIVE_BRYAN"]="1"
 if args.route35:
@@ -124,7 +129,7 @@ if three:
   for kind,page,area in (("m","grid",name),("p","primary",tiles),("s","secondary",tiles)):
    original=next(e for e in resources if e["id"]==f"hns.{area}.{page}.00")
    resources.append(dict(original,id=f"rhh.{kind}.{layout:04x}.00"))
-for trainer,prefix in ((args.sajadi,"tre.burned.sajadi."),(args.bryan,"hns.route35.bryan.")):
+for trainer,prefix in ((args.sajadi,"tre.burned.sajadi."),(args.bryan,"hns.route35.bryan."),(args.kim,"hns.route35.kim.")):
  if not trainer: continue
  root=trainer.resolve()
  for row in json.loads((root/'private-manifest.json').read_text())['pages']:
@@ -179,6 +184,11 @@ try:
    key="PASS_XGBA_NATIVE_BRYAN" if stage=="positive" else "PASS_XGBA_NATIVE_BRYAN_COLD"
    line=next((line for line in r.stdout.splitlines() if line.startswith(key+" ")),None)
    if not line: raise AssertionError("Missing Bryan's distinct native battle witness")
+   print(line,flush=True)
+  if args.kim and stage in ("positive","cold"):
+   key="PASS_XGBA_NATIVE_KIM" if stage=="positive" else "PASS_XGBA_NATIVE_KIM_COLD"
+   line=next((line for line in r.stdout.splitlines() if line.startswith(key+" ")),None)
+   if not line: raise AssertionError("Missing Kim's distinct native battle witness")
    print(line,flush=True)
   if args.route35 and stage=="positive":
    key="PASS_XGBA_NATIVE_ROUTE35"

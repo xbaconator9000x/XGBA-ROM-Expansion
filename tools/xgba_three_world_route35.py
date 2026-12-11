@@ -48,7 +48,7 @@ def scripts():
 
 
 @contextmanager
-def shells(src, camp, enabled, bryan=False):
+def shells(src, camp, enabled, bryan=False, kim=False):
     if not enabled:
         yield {}
         return
@@ -84,6 +84,9 @@ def shells(src, camp, enabled, bryan=False):
                 row["object_events"]=[dict(original_gold["object_events"][0],
                     x=18,y=41,graphics_id="OBJ_EVENT_GFX_XGBA_SAJADI",
                     movement_type="MOVEMENT_TYPE_FACE_DOWN",script="XgbaImportedTrainerTalk")]
+            if room=="route" and kim:
+                row["object_events"].append(dict(row["object_events"][0],
+                    x=10,y=38,graphics_id="OBJ_EVENT_GFX_XGBA_KIM"))
             (dmap/"map.json").write_text(json.dumps(row,indent=2)+"\n")
             (dmap/"scripts.inc").write_text(f"{name}_MapScripts::\n    .byte 0\n"+
                 (scripts() if room=="gate" else ""))

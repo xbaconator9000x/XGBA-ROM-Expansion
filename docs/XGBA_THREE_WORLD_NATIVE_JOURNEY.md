@@ -144,3 +144,36 @@ For the shared-trainer route, run `xgba_hns_route35_preflight.py` and
 directories to the acceptance runner via `--route35` and `--bryan`.
 The repo contains no donor ROMs, original dialogue, game graphics, saves or
 extracted runtime pages.
+
+## Same-map trainer proof
+
+The opt-in `--kim` fixture adds the pinned Heart & Soul Route 35 trainer
+Kim (source trainer 321, object 1 at 10,38) alongside Bryan (source trainer
+31, object 2 at 18,41). Local object selection and native opponent
+selection are separate, and each trainer owns an independent native
+defeat flag. Only the field graphics need separate slots while both
+objects are in the room; text is loaded on interaction into one 256-byte
+buffer, and the portrait is copied on demand. The shell assigns its own
+local object IDs. The allocator here supports at most two field slots
+per room, not arbitrary imported population density.
+
+Use the prior private shared-trainer fixture with `--kim` when building
+alongside `--sajadi --route35 --bryan`. Generate Kim's private sidecar
+pages using `tools/xgba_hns_kim_preflight.py <source> <decoder> <out>` and
+pass `--kim <out>` to `tools/xgba_tre_native_acceptance.py`. The repo
+does not include the donor game, extracted bytes, saves, or a built ROM.
+
+The acceptance route fights Sajadi, enters Route 35 on foot, fights Kim,
+checks that Bryan has neither loaded a battle portrait nor been marked
+defeated, then fights Bryan. Both external portraits match the live
+graphics/palette. Back in Littleroot, native Save and a new-process
+Continue preserve all three defeat flags, the original gift, and the
+post-battle party. The feature-off branch still refuses Fly.
+
+This fixture uses 247,768 of 262,144 bytes linked EWRAM (94.52%), up
+2,344 bytes from the previous two-trainer build: one additional 2,336-byte
+field-art slot plus 8 bytes of acceptance counters. This is separate from
+free heap measured during battle: the smallest observed block was 2,892
+bytes during Kim's battle and 8,252 bytes during Bryan's and Sajadi's.
+These measurements are for this scripted playthrough; they are not a
+capacity guarantee for more NPCs, other battles, or untested routes.

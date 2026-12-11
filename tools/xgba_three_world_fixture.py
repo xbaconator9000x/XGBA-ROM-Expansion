@@ -145,9 +145,9 @@ def overworld(original):
       "Record the actual gameplay party across the three worlds")
     return s.replace(f"FlagGet({rocket.FLAG})",f"FlagGet({CLAIM_FLAG})")
 
-def build(src, sajadi=False, route35=False, bryan=False):
+def build(src, sajadi=False, route35=False, bryan=False, kim=False):
     with patched_source(src,"emerald",overworld_play=True,fly_ui_witness=True), tre_config():
-        with rocket.overlay(src,"emerald") as camp, goldenrod_shell(src,camp) as (gold,number), route35_fx.shells(src,camp,route35,bryan) as route:
+        with rocket.overlay(src,"emerald") as camp, goldenrod_shell(src,camp) as (gold,number), route35_fx.shells(src,camp,route35,bryan,kim) as route:
             base={
                 src/"data/maps"/camp.name/"scripts.inc":lambda s:s.replace(
                     "    msgbox XgbaTreReward_Intro","    callnative XgbaTreOriginalIntro").replace(
@@ -169,18 +169,18 @@ def build(src, sajadi=False, route35=False, bryan=False):
                 RUNTIME_3:lambda s:s.replace("XGBA_HNS_NPC_HEADER",str(RUNTIME_3.with_name("xgba_hns_npc_runtime.h"))),
             }
             if sajadi:
-                for path,edit in sajadi_fx.changes(src,camp,bryan).items():
+                for path,edit in sajadi_fx.changes(src,camp,bryan,kim).items():
                     prev=base.get(path,lambda s:s)
                     base[path]=lambda s,e=edit,p=prev:e(p(s))
                 path=src/"data/maps"/camp.name/"scripts.inc"
                 pending=base[path]
                 base[path]=lambda s:pending(s)+sajadi_fx.SCRIPTS
                 base[RUNTIME_3]=lambda s:(
-                    "#define XGBA_IMPORTED_TRAINERS\n"
+                    "#define XGBA_IMPORTED_TRAINERS\n"+("#define XGBA_IMPORTED_TRAINER_SLOT2\n" if kim else "")
                     + s.replace("XGBA_HNS_NPC_HEADER",str(RUNTIME_3.with_name("xgba_hns_npc_runtime.h")))
                        .replace("XGBA_IMPORTED_TRAINER_HEADER",str(RUNTIME_3.with_name("xgba_three_world_trainer_runtime.h"))))
                 shared=RUNTIME_3.with_name("xgba_three_world_trainer_runtime.h")
-                base[shared]=lambda s:s.replace("    /* XGBA_TRAINER_ROWS */",sajadi_fx.runtime_rows(sajadi_fx.TRAINERS+((sajadi_fx.BRYAN,) if bryan else ())))
+                base[shared]=lambda s:s.replace("    /* XGBA_TRAINER_ROWS */",sajadi_fx.runtime_rows(sajadi_fx.TRAINERS+((sajadi_fx.BRYAN,) if bryan else ())+((sajadi_fx.KIM,) if kim else ()),field_slots=2 if kim else 1))
                 base[src/"src/overworld.c"]=lambda s:sajadi_fx.lead(overworld(s)).replace(
                     "extern void XgbaThreeWorldObserveParty(void);",
                     "extern void XgbaImportedTrainerObserveDefeat(void);\nextern void XgbaThreeWorldObserveParty(void);").replace(
@@ -188,8 +188,11 @@ def build(src, sajadi=False, route35=False, bryan=False):
                 base[src/"src/event_object_movement.c"]=lambda s:_one(
                     rocket.load_rocket_external_palette(rocket.object_reload_observers(s)),
                     "static const struct SpritePalette sObjectEventSpritePalettes[] = {",
-                    "extern u16 gObjectEventPic_XgbaImportedTrainer[];\nstatic const struct SpritePalette sObjectEventSpritePalettes[] = {\n"
-                    "    {gObjectEventPic_XgbaImportedTrainer+1152, "+sajadi_fx.OBJ_TAG+"},",
+                    "extern u16 gObjectEventPic_XgbaImportedTrainer[];\n"+
+                    ("extern u16 gObjectEventPic_XgbaImportedTrainer2[];\n" if kim else "")+
+                    "static const struct SpritePalette sObjectEventSpritePalettes[] = {\n"
+                    "    {gObjectEventPic_XgbaImportedTrainer+1152, "+sajadi_fx.OBJ_TAG+"},"+
+                    ("\n    {gObjectEventPic_XgbaImportedTrainer2+1152, "+sajadi_fx.OBJ_TAG_2+"}," if kim else ""),
                     "Sajadi external field palette")
             if bryan:
                 previous_overworld=base[src/"src/overworld.c"]
@@ -199,7 +202,7 @@ def build(src, sajadi=False, route35=False, bryan=False):
                 base[RUNTIME_3]=lambda s:"#define XGBA_ROUTE35_FIXTURE\n"+previous(s)
             with replace_text(base):
                 subprocess.run(["make","emerald","-j5"],cwd=src,check=True)
-            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan)
+            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim)
 
 
 if __name__=="__main__":
@@ -209,7 +212,10 @@ if __name__=="__main__":
     ap.add_argument("--sajadi",action="store_true")
     ap.add_argument("--route35",action="store_true")
     ap.add_argument("--bryan",action="store_true")
+    ap.add_argument("--kim",action="store_true")
     args=ap.parse_args()
     if args.bryan and not (args.route35 and args.sajadi):
         ap.error("--bryan uses the same trainer table as Sajadi and requires Route 35")
-    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan),indent=2)+"\n")
+    if args.kim and not args.bryan:
+        ap.error("--kim requires --bryan to test same-map trainers")
+    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim),indent=2)+"\n")
