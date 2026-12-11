@@ -43,13 +43,21 @@ committed, the outgoing room's art remains active.
   deliberately not executed; the imported map is drawn correctly at rest.
 - There is no imported trainer battle in this build. The source audit finds
   14 directly identifiable single-trainer scripts on the two routes adjoining
-  Goldenrod. A connected-route battle must bind the original trainer roster,
+  Goldenrod. Route 35 shares a blocked outdoor seam with Goldenrod; its playable
+  path goes through the original gatehouse (source map 22:6). The preflight
+  verifies the gatehouse's reciprocal warps and exports private pages, with
+  one shared 476-entry outdoor metatile dictionary and Bryan's field art.
+  The warp transitions and battle are not yet wired. A connected-route battle
+  must bind the original trainer roster,
   appearance and independent defeat flag, not reinterpret the donor ID as
   an Emerald trainer. Opening the stock Littleroot NPC conversation before
   departure is also a separate acceptance step not yet asserted by this runner.
-- The private build uses about 95.6% of the normal GBA EWRAM link budget.
-  A larger campaign needs bounded resource leases and coexistence testing,
-  not resident buffers per map or world.
+- The memory revision removes the two duplicate grid/NPC buffers by copying
+  from an authenticated page into the existing native map buffer and sprite
+  staging slot. The same Emerald build drops from 250,488 to 242,816 bytes
+  of linked EWRAM (95.55% to 92.63%); the mGBA Fly, save, cold Continue and
+  provider-disabled refusal regression gates pass. This is not yet a heap
+  high-water measurement under battle load.
 
 ## Private reproduction
 

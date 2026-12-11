@@ -53,11 +53,15 @@ def widen_layers(block, attr):
     raise ValueError("Unsupported H&S source layer priority mode")
 
 
-def remap_layers(grid, border, definition_tables, attributes):
-    if (len(grid), len(border)) != (MAP_WIDTH * MAP_HEIGHT * 2, 8):
+def remap_layers(grid, border, definition_tables, attributes, *,
+                 width=MAP_WIDTH, height=MAP_HEIGHT, shared_ids=None):
+    if (len(grid), len(border)) != (width * height * 2, 8):
         raise ValueError("Goldenrod dimensions changed")
     original = words(grid + border)
-    keys = sorted({v & 1023 for v in original})
+    used = {v & 1023 for v in original}
+    keys = sorted(used if shared_ids is None else set(shared_ids))
+    if not used.issubset(keys):
+        raise ValueError("Shared metatile dictionary omits a referenced tile")
     if len(keys) > MAX_METATILES:
         raise ValueError("Goldenrod exceeds the common metatile window")
     indices = {key: i for i, key in enumerate(keys)}
@@ -73,14 +77,16 @@ def remap_layers(grid, border, definition_tables, attributes):
     return out[:len(grid)], out[len(grid):], blob.ljust(MAX_METATILES * 24, b"\0"), keys
 
 
-def source_tileset(rom, descriptor, decoder, scratch, expected_count, expected_callback):
+def source_tileset(rom, descriptor, decoder, scratch, expected_count, expected_callback, *,
+                   definition_count=None, palette_bytes=512):
     header = checked(rom, descriptor, 24)
     if header[0] != 1 or header[1] != (expected_count != SOURCE_SPLIT):
         raise ValueError("Unexpected source tileset flags")
     if struct.unpack_from("<I", header, 20)[0] != expected_callback:
         raise ValueError("Goldenrod animation callback changed")
     g, p, d, a = (pointer(rom, descriptor + offset) for offset in (4,8,12,16))
-    if g-p != 512 or d-a != expected_count*2:
+    definition_count = expected_count if definition_count is None else definition_count
+    if g-p != palette_bytes or d-a != definition_count*2:
         raise ValueError("Goldenrod tileset boundaries changed")
     span, size = smol_extent(*struct.unpack("<II", checked(rom, g, 8)))
     if size != expected_count*TILE_BYTES:
@@ -93,8 +99,8 @@ def source_tileset(rom, descriptor, decoder, scratch, expected_count, expected_c
     gfx = raw.read_bytes()
     if len(gfx) != size:
         raise ValueError("Goldenrod decoder output length mismatch")
-    return (gfx, checked(rom, p, 512),
-            words(checked(rom, d, expected_count * 16)), words(checked(rom, a, expected_count * 2)))
+    return (gfx, checked(rom, p, palette_bytes),
+            words(checked(rom, d, definition_count * 16)), words(checked(rom, a, definition_count * 2)))
 
 
 def original_obj(rom):

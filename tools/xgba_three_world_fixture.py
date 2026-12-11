@@ -110,8 +110,9 @@ def field(original,camp,gold):
            f"(mapHeader->mapLayoutId == {camp.layout_id} || mapHeader->mapLayoutId == {gold})")
     s=s.replace(f"gMapHeader.mapLayoutId != {camp.layout_id}",
            f"gMapHeader.mapLayoutId != {camp.layout_id} && gMapHeader.mapLayoutId != {gold}")
-    s=_one(s,'TreRead("tre.burned.map.00", sTreGrid, sizeof(sTreGrid))',
-           "TreRead(XgbaThreeWorldGridId(), sTreGrid, XgbaThreeWorldGridLength())","Authenticated current world grid")
+    s=_one(s, ' && XgbaTreRoomGrid() != NULL\n        && TreRead("tre.burned.map.00", sTreGrid, sizeof(sTreGrid)))\n    {\n        InitBackupMapLayoutData(XgbaTreRoomGrid(), mapLayout->width, mapLayout->height);\n    }',
+           ')\n        XgbaThreeWorldLoadGrid(mapLayout->width,mapLayout->height);', "Copy authenticated grid directly into native layout")
+    s=_one(s, 'XgbaTreRoomGrid() != NULL', 'XgbaThreeWorldLoaded()', "Use shared layout state")
     return _one(s, "    InitBackupMapLayoutConnections(mapHeader);",
         "    InitBackupMapLayoutConnections(mapHeader);","Existing warped-map connection lifecycle").replace(
         "    InitBackupMapLayoutData(mapLayout->map, mapLayout->width, mapLayout->height);\n    if ((mapHeader->mapLayoutId",

@@ -82,7 +82,7 @@ The more detailed development record is retained in the [historical README archi
 
 The next playable step is Goldenrod → the original gatehouse → Route 35 → Bird Keeper Bryan. It should validate real room traversal, the donor's roster and graphics, native battle entry and exit, and a persistent, source-specific defeat flag. The verified Fly and reward sequence is a regression check, not the next milestone. The long-term [full-content contract](docs/R47_COMPLETE_THREE_GAME_CONTENT_ACCEPTANCE.md) remains much broader than this slice.
 
-The verified build linked about 95.6% of the stock main work RAM (EWRAM). That is a link-budget reading, not peak battle memory. Before widening the route, reduce duplicate buffers and measure heap headroom through battle and return; don't keep whole maps loaded just because more maps fit in the external pack.
+The current verified build links 92.6% of the stock main work RAM (EWRAM), down from 95.6% after removing duplicate buffers. That is a link-budget reading, not peak battle memory. Before widening the route, measure heap headroom through battle and return; don't keep whole maps loaded just because more maps fit in the external pack.
 
 ## What this could mean for ROM hacking
 
