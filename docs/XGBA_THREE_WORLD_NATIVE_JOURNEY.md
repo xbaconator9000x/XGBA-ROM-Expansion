@@ -240,3 +240,32 @@ defeat intact. The expected provider rejection reason is verified on
 every attempt; neither Route 35 trainer initializes, no lease remains,
 and the initially blank private Flash buffer remains byte-for-byte unchanged.
 No donor data is modified or distributed.
+
+### Repeated native battle and blackout stress
+
+For repeated **fights**, not just crossings, run the mixed fixture with
+`--signoff loss --blackout-cycles 4` in place of the route-laps option.
+The harness sets the test lead to 1 HP and 1 Speed before each losing
+attempt, to make the intended opponent KO possible. All battle actions,
+blackouts, heal checkpoints, Fly menus, and returns use the native game.
+It restores the pre-fight Speed after the stock heal and never marks the
+opponent defeated or advances the route by writing a flag.
+
+The harness requires a new authenticated portrait load and a native
+faint on each attempt, a healed return to Petalburg with the TM retained
+and trainer undefeated, and the original Burned Tower path accessible
+again. All re-entries must recover the same total free heap and largest
+free block at the same checkpoint. It then wins against Sajadi and
+fights Kim and Bryan before saving in Littleroot. Cold Continue must
+restore the exact final party fingerprint, one TM/claim flag, all three
+defeat flags, and the usual no-rebattle check for Sajadi. The
+provider-disabled refusal remains part of the sign-off.
+
+The result records per-battle sample counts, total free and largest block
+minima, and the observed stage/frame of minimum free heap. That timing is
+relative to the overworld trainer interaction, not an LCD video time or
+a renderer performance measurement. The lowest sampled free heap in
+this run was 8,252 bytes across the seven battles; each of the four
+Burned Tower re-entries restored 87,840 free bytes in one block at the
+checkpoint. This does not supersede the isolated 2,892-byte result from
+a different Tentacruel fixture or establish a worst-case battle budget.

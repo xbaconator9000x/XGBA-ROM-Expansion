@@ -20,11 +20,16 @@ cli.add_argument("--mixed",action="store_true")
 cli.add_argument("--rocket-pages",type=Path)
 cli.add_argument("--rocket-preflight",type=Path)
 cli.add_argument("--signoff",choices=("loss","missing"))
+cli.add_argument("--blackout-cycles",type=int,choices=range(1,9),default=1,
+                 help="Explicitly stress repeated native loss, heal and re-entry in one process")
 cli.add_argument("--preserved-flash",type=Path,help="Private valid baseline Flash file for the missing-page test")
 cli.add_argument("--keep-flash",type=Path,help="Copy verified Flash to this private path after native cold Continue")
 cli.add_argument("--mixed-party-fault",choices=("missing","corrupt"))
 cli.add_argument("--mixed-stress-laps",type=int,choices=range(1,17),default=1,metavar="1..16")
 args=cli.parse_args()
+if args.blackout_cycles>1 and args.signoff!="loss":
+ cli.error("--blackout-cycles requires --signoff loss")
+os.environ["XGBA_NATIVE_BLACKOUTS"]=str(args.blackout_cycles)
 if args.mixed_party_fault and (not args.mixed or args.signoff or args.keep_flash):
  cli.error("--mixed-party-fault requires --mixed and is independent of sign-off or exported saves")
 if args.mixed_stress_laps > 1 and (not args.mixed or args.signoff or args.mixed_party_fault):
@@ -203,10 +208,12 @@ try:
    print(next(line for line in r.stdout.splitlines() if line.startswith(key)), "flash_unchanged=1",flush=True)
    continue
   if stage=="positive" and args.signoff=="loss":
-   for line in (line for line in r.stdout.splitlines() if line.startswith("PASS_XGBA_SAJADI_BLACKOUT")):
-    print(line,flush=True)
-   if "PASS_XGBA_SAJADI_BLACKOUT_REENTRY" not in r.stdout:
-    raise AssertionError("Missing same-session native blackout re-entry")
+   lines=[line for line in r.stdout.splitlines() if line.startswith("PASS_XGBA_SAJADI_BLACKOUT")]
+   for cycle in range(1,args.blackout_cycles+1):
+    for mark in ("PASS_XGBA_SAJADI_BLACKOUT","PASS_XGBA_SAJADI_BLACKOUT_REENTRY"):
+     if sum(line.startswith(f"{mark} cycle={cycle} ") for line in lines)!=1:
+      raise AssertionError(f"Missing separate native {mark} witness for cycle {cycle}")
+   for line in lines: print(line,flush=True)
    heap=next((line for line in r.stdout.splitlines() if line.startswith("PASS_XGBA_SAJADI_RETURN_HEAP")),None)
    if not heap: raise AssertionError("Missing passive final return heap measurement")
    print(heap,flush=True)
