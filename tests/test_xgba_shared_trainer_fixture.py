@@ -1,0 +1,33 @@
+from pathlib import Path
+import sys
+import unittest
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
+from xgba_tre_sajadi_fixture import BRYAN, TRAINERS, runtime_rows, SCRIPTS
+from xgba_three_world_route35 import CROSSINGS, DESTINATIONS, coordinate_events
+
+
+class SharedTrainerFixtureTest(unittest.TestCase):
+    def test_independent_native_keys_via_one_dispatcher(self):
+        rows=runtime_rows(TRAINERS+(BRYAN,))
+        for original in ("tre.burned.sajadi","hns.route35.bryan"):
+            for kind in ("field","text","portrait"):
+                self.assertIn(f'"{original}.{kind}.00"',rows)
+        self.assertIn("TRAINER_XGBA_SAJADI",rows)
+        self.assertIn("TRAINER_XGBA_BRYAN",rows)
+        self.assertEqual(SCRIPTS.count("callnative XgbaImportedTrainerStart"),1)
+        self.assertNotIn("BRYAN",SCRIPTS)
+        self.assertNotIn("SAJADI",SCRIPTS)
+
+    def test_duplicate_room_or_native_flag_refused(self):
+        with self.assertRaises(ValueError):
+            runtime_rows(TRAINERS+(dict(BRYAN,world=1),))
+        with self.assertRaises(ValueError):
+            runtime_rows(TRAINERS+(dict(BRYAN,engine=TRAINERS[0]["engine"]),))
+
+    def test_original_trigger_coordinates_do_not_ping_pong(self):
+        self.assertEqual({(r["x"],r["y"]) for r in coordinate_events("gold")},{(33,7),(34,7)})
+        self.assertEqual({(r["x"],r["y"]) for r in coordinate_events("gate")},{(7,9),(7,1)})
+        self.assertEqual({(r["x"],r["y"]) for r in coordinate_events("route")},{(13,48),(14,48)})
+        for area, _, x, y in DESTINATIONS.values():
+            room={2:"gold",3:"gate",4:"route"}[area]
+            self.assertNotIn((x,y),[(x,y) for x,y,_ in CROSSINGS[room]])

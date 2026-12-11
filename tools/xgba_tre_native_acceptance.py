@@ -13,6 +13,8 @@ cli.add_argument("--private-input",type=Path,required=True)
 cli.add_argument("--emulator",type=Path,required=True)
 cli.add_argument("--goldenrod",type=Path)
 cli.add_argument("--sajadi",type=Path)
+cli.add_argument("--route35",type=Path)
+cli.add_argument("--bryan",type=Path)
 cli.add_argument("--rocket-pages",type=Path)
 cli.add_argument("--rocket-preflight",type=Path)
 cli.add_argument("--signoff",choices=("loss","missing"))
@@ -34,6 +36,16 @@ import xgba_expansion_native_acceptance as a, xgba_resource_sidecar as s, xgba_m
 rom=priv/('three-world-private.gba' if three else 'ported-private.gba')
 ident=json.loads((priv/'emerald-identity.json').read_text())
 symbol=subprocess.check_output(['arm-none-eabi-nm','-g',rom.with_suffix('.elf')],text=True)
+if bool(args.route35)!=bool(ident.get("route35")):
+ cli.error("Route 35 requires matching private pages and native fixture")
+if bool(args.bryan)!=bool(ident.get("bryan")):
+ cli.error("Bryan requires matching private pages and native fixture")
+if args.bryan:
+ os.environ["XGBA_NATIVE_BRYAN"]="1"
+if args.route35:
+ if not three or ident["route35"]!={"gate":[788,59],"route":[789,60]}:
+  cli.error("Native Route 35 fixture layouts changed")
+ os.environ["XGBA_NATIVE_ROUTE35"]="1"
 probe=int([r.split()[0] for r in symbol.splitlines() if r.endswith(' gXgbaExpansionProof')][0],16)
 addresses=a.rocket_fly_addresses(symbol)
 if three:
@@ -41,7 +53,7 @@ if three:
  addresses+= (gold_witness,)
 if args.sajadi:
  if not three or not ident.get("sajadi"):cli.error("Sajadi expects the native battle-enabled three-world build")
- for name in ('gXgbaSajadiWitness','gHeap'):
+ for name in ('gXgbaImportedTrainerWitness','gHeap'):
   addresses+=(int([r.split()[0] for r in symbol.splitlines() if r.endswith(' '+name)][0],16),)
 if args.signoff == "loss":
  player_party=int([r.split()[0] for r in symbol.splitlines() if r.endswith(' gParties')][0],16)
@@ -90,9 +102,14 @@ if three:
  resources.append(dict(id="tre.burned.dialogue.00",offset=offset,length=len(raw_dialogue),
                        sha256=hashlib.sha256(raw_dialogue).hexdigest()))
  gold=args.goldenrod.resolve()
- for row in json.loads((gold/'private-manifest.json').read_text())['pages']:
-  p=gold/row['file']
-  if p.parent != gold or p.name != row['file']:
+ route=args.route35.resolve() if args.route35 else None
+ sources=[(gold,row) for row in json.loads((gold/'private-manifest.json').read_text())['pages']
+          if not route or row["id"] in ("hns.goldenrod.npc.00","hns.goldenrod.event.00")]
+ if route:
+  sources.extend((route,row) for row in json.loads((route/'private-manifest.json').read_text())['pages'])
+ for bank,row in sources:
+  p=bank/row['file']
+  if p.parent != bank or p.name != row['file']:
    raise AssertionError("Unexpected Goldenrod host path")
   data=p.read_bytes()
   if len(data)!=row['length'] or hashlib.sha256(data).hexdigest()!=row['sha256']:
@@ -101,16 +118,20 @@ if three:
    offset=out.tell()
    out.write(data)
   resources.append(dict(id=row['id'],offset=offset,length=len(data),sha256=row['sha256']))
- for k,name in [('m','grid'),('p','primary'),('s','secondary')]:
-  original=next(e for e in resources if e['id']==f'hns.goldenrod.{name}.00')
-  resources.append(dict(original,id=f"rhh.{k}.{ident['goldenrod_layout']:04x}.00"))
-if args.sajadi:
- root=args.sajadi.resolve()
+ maps=[("goldenrod",ident["goldenrod_layout"],"johto_outdoor" if route else "goldenrod")]
+ if route: maps.extend((("route35gate",788,"route35gate"),("route35",789,"johto_outdoor")))
+ for name,layout,tiles in maps:
+  for kind,page,area in (("m","grid",name),("p","primary",tiles),("s","secondary",tiles)):
+   original=next(e for e in resources if e["id"]==f"hns.{area}.{page}.00")
+   resources.append(dict(original,id=f"rhh.{kind}.{layout:04x}.00"))
+for trainer,prefix in ((args.sajadi,"tre.burned.sajadi."),(args.bryan,"hns.route35.bryan.")):
+ if not trainer: continue
+ root=trainer.resolve()
  for row in json.loads((root/'private-manifest.json').read_text())['pages']:
   if args.signoff == "missing" and row["id"] == "tre.burned.sajadi.portrait.00":
    continue
   f=root/row['file']
-  if f.parent!=root or not row['id'].startswith('tre.burned.sajadi.'):
+  if f.parent!=root or not row['id'].startswith(prefix):
    raise ValueError("Unexpected Sajadi resource")
   data=f.read_bytes()
   if len(data)!=row['length'] or hashlib.sha256(data).hexdigest()!=row['sha256']:
@@ -154,6 +175,16 @@ try:
             "negative": "PASS_XGBA_ROCKET_FLY_FIRST_LEG target=emerald enabled=0"}[stage]
   if marker not in r.stdout:
    raise AssertionError(f"{stage} did not produce the expected native witness")
+  if args.bryan and stage in ("positive","cold"):
+   key="PASS_XGBA_NATIVE_BRYAN" if stage=="positive" else "PASS_XGBA_NATIVE_BRYAN_COLD"
+   line=next((line for line in r.stdout.splitlines() if line.startswith(key+" ")),None)
+   if not line: raise AssertionError("Missing Bryan's distinct native battle witness")
+   print(line,flush=True)
+  if args.route35 and stage=="positive":
+   key="PASS_XGBA_NATIVE_ROUTE35"
+   line=next((line for line in r.stdout.splitlines() if line.startswith(key)),None)
+   if not line: raise AssertionError("Missing actual Route 35 crossings")
+   print(line,flush=True)
   if three and stage == 'positive' and 'PASS_XGBA_THREE_WORLD_ROUTE' not in r.stdout:
    raise AssertionError("No three-world Fly and original Goldenrod dialogue witness")
   if args.sajadi and stage in ('positive','cold'):

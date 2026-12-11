@@ -8,6 +8,14 @@ My longer-term aim is to make this usable for ROM hacking: not just custom-built
 
 ## Status: a playable three-world round trip
 
+**Shared-trainer draft:** The original Heart & Soul gatehouse now connects
+Goldenrod and Route 35 in both directions. The native mGBA journey beats
+both Sajadi and Bird Keeper Bryan using one shared trainer path, returns
+to Littleroot, and preserves both defeat flags and the TM after a fresh
+Continue. Bryan's original portrait and palette are verified against the
+target's live sprite memory. See the [fixture and coverage notes](docs/XGBA_THREE_WORLD_NATIVE_JOURNEY.md#shared-trainer-route-35-proof).
+
+
 **Verified on 11 December 2026 in patched mGBA:** Start in Emerald's Littleroot Town, Fly to the original Team Rocket Edition Burned Tower, claim the exorcist's Will-O-Wisp TM, Fly to Heart & Soul's Goldenrod City, speak to the original Youngster, then Fly back to Littleroot. The battle-enabled run also defeats Firebreather Sajadi in Burned Tower before leaving for Goldenrod. These are native game inputs and screens, not a separate map viewer. Both foreign maps and NPC art are loaded from external resource packs.
 
 The stock Emerald Save menu wrote the result to Flash. Continue in a fresh emulator process recovered the original party bytes, the TM and its claim flag. Returning to the exorcist after restart refused a second reward. The battle-enabled run also recovered the native trainer defeat flag and exact post-battle party bytes. With the expansion pack disabled, Fly refused before the first foreign warp.

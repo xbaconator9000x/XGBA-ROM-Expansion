@@ -5,7 +5,7 @@
  */
 #include "script.h"
 #include "event_data.h"
-#ifdef XGBA_SAJADI_FIXTURE
+#ifdef XGBA_IMPORTED_TRAINERS
 #include "constants/flags.h"
 #include "constants/opponents.h"
 #include "battle_setup.h"
@@ -53,83 +53,50 @@ static bool8 TreRead(const char *id, void *dst, u32 size)
     return page!=NULL;
 }
 
-#ifdef XGBA_SAJADI_FIXTURE
-extern u16 gObjectEventPic_XgbaSajadi[];
-EWRAM_DATA ALIGNED(4) u8 gXgbaSajadiText[256]={0};
-EWRAM_DATA volatile u32 gXgbaSajadiWitness[2]={0,0};
-
-bool8 XgbaSajadiPortrait(void *dest, u16 *palette)
-{
-    bool8 ok=FALSE;
-    if (sWorld!=1u || gSaveBlock1Ptr->location.mapGroup!=sWorldGroup ||
-        gSaveBlock1Ptr->location.mapNum!=sWorldMap) return FALSE;
-    if (XgbaExpansionPageAcquire("tre.burned.sajadi.portrait.00",2080u)==2080u)
-    {
-        const u8 *page=XgbaExpansionPageData();
-        if (page)
-        {
-            CpuCopy16(page,dest,2048u);
-            CpuCopy16(page+2048u,palette,32u);
-            ++gXgbaSajadiWitness[0];
-            ok=TRUE;
-        }
-    }
-    XgbaExpansionPageRelease();
-    return ok;
-}
-
-bool8 XgbaSajadiUsesIndoorArena(void)
-{
-    return sWorld==1u && gSaveBlock1Ptr->location.mapGroup==sWorldGroup &&
-        gSaveBlock1Ptr->location.mapNum==sWorldMap &&
-        TRAINER_BATTLE_PARAM.opponentA==TRAINER_XGBA_SAJADI;
-}
-
-void XgbaSajadiStartBattle(struct ScriptContext *ctx)
-{
-    (void)ctx;
-    gSpecialVar_Result=FALSE;
-    if (sWorld!=1u || gSpecialVar_LastTalked!=2u ||
-        gSaveBlock1Ptr->location.mapGroup!=sWorldGroup ||
-        gSaveBlock1Ptr->location.mapNum!=sWorldMap ||
-        FlagGet(TRAINER_FLAGS_START+TRAINER_XGBA_SAJADI))
-        return;
-    /* Refuse before waitstate or battle setup if the portrait cannot be
-     * authenticated. Keep the single page lease available to the field. */
-    if (!TreRead("tre.burned.sajadi.portrait.00",NULL,2080u))
-        return;
-    gSpecialVar_Result=TRUE;
-    InitTrainerBattleParameter();
-    TRAINER_BATTLE_PARAM.opponentA=TRAINER_XGBA_SAJADI;
-    TRAINER_BATTLE_PARAM.objEventLocalIdA=2u;
-    TRAINER_BATTLE_PARAM.defeatTextA=gXgbaSajadiText+128;
-    BattleSetup_StartTrainerBattle();
-}
-
-void XgbaSajadiObserveDefeat(void)
-{
-    gXgbaSajadiWitness[1]=FlagGet(TRAINER_FLAGS_START+TRAINER_XGBA_SAJADI);
-}
+#ifdef XGBA_IMPORTED_TRAINERS
+#include "XGBA_IMPORTED_TRAINER_HEADER"
 #endif
 
-static bool8 XgbaThreeWorldGrid(bool8 gold, u16 width, u16 height)
+struct XgbaRoomPages {
+    const char *grid,*border,*layers,*palette,*primary,*secondary;
+    u16 cells,metatiles;
+};
+
+static const struct XgbaRoomPages sRoomPages[] = {
+    {0},
+    {"tre.burned.map.00","tre.burned.border.00","tre.burned.layers.00","tre.burned.palette.00",
+     "tre.burned.primary.00","tre.burned.secondary.00",342u,64u},
+#ifdef XGBA_ROUTE35_FIXTURE
+    {"hns.goldenrod.grid.00","hns.goldenrod.border.00","hns.johto_outdoor.layers.00","hns.johto_outdoor.palette.00",
+     "hns.johto_outdoor.primary.00","hns.johto_outdoor.secondary.00",2668u,476u},
+    {"hns.route35gate.grid.00","hns.route35gate.border.00","hns.route35gate.layers.00","hns.route35gate.palette.00",
+     "hns.route35gate.primary.00","hns.route35gate.secondary.00",180u,42u},
+    {"hns.route35.grid.00","hns.route35.border.00","hns.johto_outdoor.layers.00","hns.johto_outdoor.palette.00",
+     "hns.johto_outdoor.primary.00","hns.johto_outdoor.secondary.00",1960u,476u},
+#else
+    {"hns.goldenrod.grid.00","hns.goldenrod.border.00","hns.goldenrod.layers.00","hns.goldenrod.palette.00",
+     "hns.goldenrod.primary.00","hns.goldenrod.secondary.00",2668u,512u},
+#endif
+};
+
+static bool8 XgbaThreeWorldGrid(u8 world, u16 width, u16 height)
 {
-    const char *id = gold ? "hns.goldenrod.grid.00" : "tre.burned.map.00";
-    const u32 count = gold ? 2668u : 342u;
-    const u32 limit = gold ? 512u : 64u;
+    const struct XgbaRoomPages *p;
     bool8 ok = FALSE;
-    if (XgbaExpansionPageAcquire(id,count*2u)==count*2u)
+    if (!world || world>=ARRAY_COUNT(sRoomPages)) return FALSE;
+    p=sRoomPages+world;
+    if (XgbaExpansionPageAcquire(p->grid,p->cells*2u)==p->cells*2u)
     {
         const u16 *grid = (const u16 *)XgbaExpansionPageData();
         if (grid)
         {
             u32 i;
-            for (i=0;i<count;i++)
-                if ((grid[i]&0x3ffu)>=limit) break;
-            ok=i==count;
+            for (i=0;i<p->cells;i++)
+                if ((grid[i]&0x3ffu)>=p->metatiles) break;
+            ok=i==p->cells;
             if (ok && width && height)
             {
-                ok=(u32)width*height==count;
+                ok=(u32)width*height==p->cells;
                 if (ok) InitBackupMapLayoutData(grid,width,height);
             }
         }
@@ -140,24 +107,31 @@ static bool8 XgbaThreeWorldGrid(bool8 gold, u16 width, u16 height)
 
 static void XgbaThreeWorldLoadGrid(u16 width, u16 height)
 {
-    if (sWorld && !XgbaThreeWorldGrid(sWorld==2u,width,height))
+    if (sWorld && !XgbaThreeWorldGrid(sWorld,width,height))
         sWorld=0;
+}
+
+static bool8 XgbaThreeWorldRoomResources(u8 world,bool8 preflight)
+{
+    const struct XgbaRoomPages *p;
+    if (!world || world>=ARRAY_COUNT(sRoomPages)) return FALSE;
+    p=sRoomPages+world;
+    return XgbaThreeWorldGrid(world,0,0)
+        && TreRead(p->border,preflight?NULL:sWorldBorder,sizeof(sWorldBorder))
+        && TreRead(p->layers,preflight?NULL:sWorldLayers,world==1u?64u*24u:512u*24u)
+        && TreRead(p->palette,preflight?NULL:sWorldColours,sizeof(sWorldColours))
+        && TreRead(p->primary,NULL,16384u)
+        && TreRead(p->secondary,NULL,16384u);
 }
 
 static bool8 XgbaThreeWorldActivate(u8 world,u8 group,u8 number)
 {
-    const u32 gold=world==2u;
-    const u32 limit=gold ? 512u : 64u;
-    u32 i;
+    const bool8 gold=world==2u;
+    u32 i,limit;
     sWorld=0;
-    if (world!=1u && world!=2u) return FALSE;
-    if (!XgbaThreeWorldGrid(gold,0,0)
-     || !TreRead(gold?"hns.goldenrod.border.00":"tre.burned.border.00",sWorldBorder,sizeof(sWorldBorder))
-     || !TreRead(gold?"hns.goldenrod.layers.00":"tre.burned.layers.00",sWorldLayers,limit*24u)
-     || !TreRead(gold?"hns.goldenrod.palette.00":"tre.burned.palette.00",sWorldColours,sizeof(sWorldColours))
-     || !TreRead(gold?"hns.goldenrod.primary.00":"tre.burned.primary.00",NULL,16384u)
-     || !TreRead(gold?"hns.goldenrod.secondary.00":"tre.burned.secondary.00",NULL,16384u))
+    if (!XgbaThreeWorldRoomResources(world,FALSE))
         return FALSE;
+    limit=sRoomPages[world].metatiles;
     for (i=0;i<4u;i++)
         if ((sWorldBorder[i]&0x3ffu)>=limit) return FALSE;
     for (i=0;i<limit*12u;i++)
@@ -165,14 +139,8 @@ static bool8 XgbaThreeWorldActivate(u8 world,u8 group,u8 number)
     if (gold && (!TreRead("hns.goldenrod.event.00",sWorldHnsEvent,256) ||
            !XgbaHnsRelocateNpc(sWorldHnsEvent,256,(u32)(sWorldHnsEvent+41))))
         return FALSE;
-    if (!gold)
+    if (world==1u)
     {
-#ifdef XGBA_SAJADI_FIXTURE
-        if (!TreRead("tre.burned.sajadi.field.00",gObjectEventPic_XgbaSajadi,2336u)
-            || !TreRead("tre.burned.sajadi.text.00",gXgbaSajadiText,256u)
-            || gXgbaSajadiText[127]!=0xffu || gXgbaSajadiText[255]!=0xffu)
-            return FALSE;
-#endif
         if (!TreRead("tre.burned.dialogue.00",sWorldTreDialogue,384u)) return FALSE;
         for (i=0;i<3u;i++)
         {
@@ -188,7 +156,11 @@ static bool8 XgbaThreeWorldActivate(u8 world,u8 group,u8 number)
             sWorldTreTextCall[i][8]=3u; /* return to the bounded native gift wrapper */
         }
     }
-    if (!TreRead(gold?"hns.goldenrod.npc.00":"tre.burned.npc.00",gObjectEventPic_RocketM,2336u))
+#ifdef XGBA_IMPORTED_TRAINERS
+    if (!XgbaImportedTrainerLoad(world,FALSE))
+        return FALSE;
+#endif
+    if (world<=2u && !TreRead(gold?"hns.goldenrod.npc.00":"tre.burned.npc.00",gObjectEventPic_RocketM,2336u))
         return FALSE;
     sWorldGroup=group;
     sWorldMap=number;
@@ -198,23 +170,15 @@ static bool8 XgbaThreeWorldActivate(u8 world,u8 group,u8 number)
 
 bool8 XgbaThreeWorldQueue(u8 world,u8 group,u8 number)
 {
-    const bool8 gold=world==2u;
     sPendingWorld=0u;
-    if (world!=1u && !gold) return FALSE;
-    /* Check all assets; keep the currently visible room intact until warp. */
-    if (!TreRead(gold?"hns.goldenrod.grid.00":"tre.burned.map.00",NULL,gold?5336u:684u)
-     || !TreRead(gold?"hns.goldenrod.border.00":"tre.burned.border.00",NULL,8u)
-     || !TreRead(gold?"hns.goldenrod.layers.00":"tre.burned.layers.00",NULL,gold?12288u:1536u)
-     || !TreRead(gold?"hns.goldenrod.palette.00":"tre.burned.palette.00",NULL,416u)
-     || !TreRead(gold?"hns.goldenrod.npc.00":"tre.burned.npc.00",NULL,2336u)
-     || !TreRead(gold?"hns.goldenrod.primary.00":"tre.burned.primary.00",NULL,16384u)
-     || !TreRead(gold?"hns.goldenrod.secondary.00":"tre.burned.secondary.00",NULL,16384u)
-     || (gold && !TreRead("hns.goldenrod.event.00",NULL,256u))
-     || (!gold && !TreRead("tre.burned.dialogue.00",NULL,384u))) return FALSE;
-#ifdef XGBA_SAJADI_FIXTURE
-    if (!gold && (!TreRead("tre.burned.sajadi.field.00",NULL,2336u)
-               || !TreRead("tre.burned.sajadi.text.00",NULL,256u)
-               || !TreRead("tre.burned.sajadi.portrait.00",NULL,2080u)))
+    if (!XgbaThreeWorldRoomResources(world,TRUE) ||
+        (world==1u && (!TreRead("tre.burned.npc.00",NULL,2336u) ||
+                      !TreRead("tre.burned.dialogue.00",NULL,384u))) ||
+        (world==2u && (!TreRead("hns.goldenrod.npc.00",NULL,2336u) ||
+                      !TreRead("hns.goldenrod.event.00",NULL,256u))))
+        return FALSE;
+#ifdef XGBA_IMPORTED_TRAINERS
+    if (!XgbaImportedTrainerLoad(world,TRUE))
         return FALSE;
 #endif
     sPendingWorld=world;
@@ -222,6 +186,27 @@ bool8 XgbaThreeWorldQueue(u8 world,u8 group,u8 number)
     sPendingMap=number;
     return TRUE;
 }
+
+#ifdef XGBA_ROUTE35_FIXTURE
+void XgbaThreeWorldQueueCrossing(struct ScriptContext *ctx)
+{
+    const u16 world=gSpecialVar_0x8000;
+    u16 map;
+    (void)ctx;
+    gSpecialVar_Result=FALSE;
+    if (sWorld==3u && world==2u)
+        map=MAP_XGBA_GOLDENROD;
+    else if ((sWorld==2u || sWorld==4u) && world==3u)
+        map=MAP_XGBA_ROUTE35_GATE;
+    else if (sWorld==3u && world==4u)
+        map=MAP_XGBA_ROUTE35;
+    else
+        return;
+    if (gSaveBlock1Ptr->location.mapGroup==sWorldGroup &&
+        gSaveBlock1Ptr->location.mapNum==sWorldMap)
+        gSpecialVar_Result=XgbaThreeWorldQueue(world,MAP_GROUP(map),MAP_NUM(map));
+}
+#endif
 
 void XgbaThreeWorldBindDestination(u8 group,u8 number)
 {
@@ -238,10 +223,17 @@ void XgbaThreeWorldBindDestination(u8 group,u8 number)
 const u16 *XgbaTreRoomBgWords(u8 group,u8 number,u16 metatile)
 {
     if (!sWorld || group!=sWorldGroup || number!=sWorldMap ||
-            metatile>=(sWorld==2 ? 512u : 64u)) return NULL;
+            metatile>=sRoomPages[sWorld].metatiles) return NULL;
     return sWorldLayers+metatile*12u;
 }
 static bool8 XgbaThreeWorldLoaded(void) { return sWorld != 0; }
+/* Native shell callbacks must not overwrite the active donor's tile pages. */
+bool8 XgbaThreeWorldOwnsTileBanks(void)
+{
+    return sWorld && gSaveBlock1Ptr->location.mapGroup==sWorldGroup &&
+        gSaveBlock1Ptr->location.mapNum==sWorldMap;
+}
+
 const u16 *XgbaTreRoomBorder(void) { return sWorld?sWorldBorder:NULL; }
 const u16 *XgbaTreRoomPalette(void) { return sWorld?sWorldColours:NULL; }
 

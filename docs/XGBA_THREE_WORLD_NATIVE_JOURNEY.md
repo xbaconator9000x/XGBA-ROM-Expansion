@@ -68,6 +68,38 @@ map header and Fly behaviour are unchanged. The original encounter in mGBA
 showed 37 fully black frames versus 35 in the target, so the transition was
 left alone.
 
+## Shared trainer Route 35 proof
+
+The additional private fixture uses Heart & Soul v2.0.6 Goldenrod, its
+actual Gatehouse (22:6), and Route 35 (0:17). Four native D-pad crossings
+exercise both directions through the original door coordinates, with
+landing tiles one step away from the reciprocal trigger. The 476-entry
+outdoor metatile dictionary and both outdoor art banks are shared; the
+gatehouse loads its own banks into the same working slots. The native shell's
+Emerald tile animations are suppressed while the donor owns those slots, so
+stock animation frames cannot overwrite its art; donor animation remains off. This is a
+bounded adaptation of those crossings, not a port of the original map
+script interpreter or all exits. Source graphics stay external.
+
+Sajadi and Bird Keeper Bryan now share the same room/object lookup,
+preflight, dialogue wrapper, battle start, portrait loader and defeat
+observer. Separate source IDs and data rows bind distinct stock Emerald
+trainer slots and persistent flags. Only the current room's trainer uses
+the one external OBJ staging slot and text buffer. Bryan is original
+source trainer 31 and uses the verified roster Murkrow Lv23, Pidgey Lv16,
+and Pidgeotto Lv18. His 64×64 4bpp portrait and RGB555 palette matched
+the original encounter's native OBJ and the imported target's live
+OBJ. The Emerald engine supplies move resolution, AI, and battle
+backdrop; the source encounter's rules are not transplanted.
+
+The test walks from Goldenrod through the gatehouse, reaches Bryan by
+D-pad, wins a real native battle, walks back through both doorways, Flies
+home, saves and cold-continues. Both native defeat flags, one TM and the
+post-battle party digest survive. The two-trainer build links 245,424 B
+EWRAM (93.62%). These checks don't establish general support for all
+trainer formats, sprite callbacks, tall-grass encounters, or original
+campaign progression.
+
 ## Why this is not just another map
 
 Rocket's room stores three background layers per metatile. Goldenrod stores
@@ -84,17 +116,9 @@ committed, the outgoing room's art remains active.
 - The Goldenrod source identifies a primary tileset animation callback.
   That callback, the other map events, and foreign field actions are
   deliberately not executed; the imported map is drawn correctly at rest.
-- Beyond the opt-in Burned Tower battle, the source audit finds
-  14 directly identifiable single-trainer scripts on the two routes adjoining
-  Goldenrod. Route 35 shares a blocked outdoor seam with Goldenrod; its playable
-  path goes through the original gatehouse (source map 22:6). The preflight
-  verifies the gatehouse's reciprocal warps and exports private pages, with
-  one shared 476-entry outdoor metatile dictionary and Bryan's field art.
-  The warp transitions and battle are not yet wired. A connected-route battle
-  must bind the original trainer roster,
-  appearance and independent defeat flag, not reinterpret the donor ID as
-  an Emerald trainer. Opening the stock Littleroot NPC conversation before
-  departure is also a separate acceptance step not yet asserted by this runner.
+- Original source events outside the two verified encounters and the
+  exorcist/Youngster remain unported. Opening the stock Littleroot NPC
+  conversation before departure is not yet asserted by this runner.
 - The memory revision removes the two duplicate grid/NPC buffers by copying
   from an authenticated page into the existing native map buffer and sprite
   staging slot. The same Emerald build drops from 250,488 to 242,816 bytes
@@ -114,5 +138,9 @@ private pack inputs, unmodified ELF from that build, and pinned patched mGBA. Fo
 add `--signoff loss --keep-flash <private-flash-output>`. In a separate
 private input directory rerun with `--signoff missing --preserved-flash
 <private-flash-output>` to test refusal from known-good progress.
+For the shared-trainer route, run `xgba_hns_route35_preflight.py` and
+`xgba_hns_bryan_preflight.py` with the pinned donor and build with
+`--sajadi --route35 --bryan`. Pass the private Route 35 and Bryan manifest
+directories to the acceptance runner via `--route35` and `--bryan`.
 The repo contains no donor ROMs, original dialogue, game graphics, saves or
 extracted runtime pages.

@@ -12,6 +12,7 @@ import xgba_expansion_rocket_fixture as rocket
 from xgba_expansion_source_adapter import patched_source, _one
 import xgba_rocket_save_ui_witness as save_ui
 import xgba_tre_sajadi_fixture as sajadi_fx
+import xgba_three_world_route35 as route35_fx
 from xgba_tre_room_port import patched_field_camera
 from xgba_tre_emerald_fixture import (tre_config, replace_text, patch_field_data,
                                      patch_menu, CLAIM_FLAG, RUNTIME)
@@ -101,16 +102,16 @@ def fly(original,camp):
                 else if (XgbaRocketMenuIsHome(tempRegionMap->mapSecId))""","Goldenrod native Fly warp")
 
 
-def field(original,camp,gold):
+def field(original,camp,gold,route):
     s=patch_field_data(original,camp)
     s=_one(s,f'#include "{RUNTIME.as_posix()}"',
         f'#include "{RUNTIME_3.as_posix()}"',"Load shared three-world staging")
-    s=s.replace(f"gMapHeader.mapLayoutId == {camp.layout_id}",
-           f"(gMapHeader.mapLayoutId == {camp.layout_id} || gMapHeader.mapLayoutId == {gold})")
-    s=s.replace(f"mapHeader->mapLayoutId == {camp.layout_id}",
-           f"(mapHeader->mapLayoutId == {camp.layout_id} || mapHeader->mapLayoutId == {gold})")
-    s=s.replace(f"gMapHeader.mapLayoutId != {camp.layout_id}",
-           f"gMapHeader.mapLayoutId != {camp.layout_id} && gMapHeader.mapLayoutId != {gold}")
+    layouts=(camp.layout_id,gold,*(v[0] for v in route.values()))
+    for header in ("gMapHeader.","mapHeader->"):
+        field_id=header+"mapLayoutId"
+        for op,joiner in (("=="," || "),("!="," && ")):
+            expr=joiner.join(f"{field_id} {op} {i}" for i in layouts)
+            s=s.replace(f"{field_id} {op} {camp.layout_id}",f"({expr})")
     s=_one(s, ' && XgbaTreRoomGrid() != NULL\n        && TreRead("tre.burned.map.00", sTreGrid, sizeof(sTreGrid)))\n    {\n        InitBackupMapLayoutData(XgbaTreRoomGrid(), mapLayout->width, mapLayout->height);\n    }',
            ')\n        XgbaThreeWorldLoadGrid(mapLayout->width,mapLayout->height);', "Copy authenticated grid directly into native layout")
     s=_one(s, 'XgbaTreRoomGrid() != NULL', 'XgbaThreeWorldLoaded()', "Use shared layout state")
@@ -119,6 +120,17 @@ def field(original,camp,gold):
         "    InitBackupMapLayoutData(mapLayout->map, mapLayout->width, mapLayout->height);\n    if ((mapHeader->mapLayoutId",
         "    XgbaThreeWorldBindDestination(gSaveBlock1Ptr->location.mapGroup,gSaveBlock1Ptr->location.mapNum);\n"
         "    InitBackupMapLayoutData(mapLayout->map, mapLayout->width, mapLayout->height);\n    if ((mapHeader->mapLayoutId",1)
+
+
+def tile_animations(original):
+    anchor="void InitTilesetAnimations(void)\n{"
+    hooked=_one(original,anchor,"extern bool8 XgbaThreeWorldOwnsTileBanks(void);\n\n"+anchor,
+                "Foreign tile bank ownership declaration")
+    for kind in ("primary","secondary"):
+        guard=f"    if (gMapHeader.mapLayout->{kind}Tileset && gMapHeader.mapLayout->{kind}Tileset->callback)"
+        hooked=_one(hooked,guard,guard.replace("if (","if (!XgbaThreeWorldOwnsTileBanks() && ",1),
+                    f"Prevent stock {kind} animation callbacks writing into donor tile banks")
+    return hooked
 
 
 def overworld(original):
@@ -133,9 +145,9 @@ def overworld(original):
       "Record the actual gameplay party across the three worlds")
     return s.replace(f"FlagGet({rocket.FLAG})",f"FlagGet({CLAIM_FLAG})")
 
-def build(src, sajadi=False):
+def build(src, sajadi=False, route35=False, bryan=False):
     with patched_source(src,"emerald",overworld_play=True,fly_ui_witness=True), tre_config():
-        with rocket.overlay(src,"emerald") as camp, goldenrod_shell(src,camp) as (gold,number):
+        with rocket.overlay(src,"emerald") as camp, goldenrod_shell(src,camp) as (gold,number), route35_fx.shells(src,camp,route35,bryan) as route:
             base={
                 src/"data/maps"/camp.name/"scripts.inc":lambda s:s.replace(
                     "    msgbox XgbaTreReward_Intro","    callnative XgbaTreOriginalIntro").replace(
@@ -143,8 +155,9 @@ def build(src, sajadi=False):
                     "    msgbox XgbaTreReward_Info","    callnative XgbaTreOriginalRepeat"),
 
                 src/"include/constants/tms_hms.h":lambda s:_one(s,"    F(OVERHEAT)\n","    F(OVERHEAT) \\\n    F(WILL_O_WISP)\n","semantic TM51"),
-                src/"src/fieldmap.c":lambda s: field(s,camp,gold),
+                src/"src/fieldmap.c":lambda s: field(s,camp,gold,route),
                 src/"src/field_camera.c":patched_field_camera,
+                src/"src/tileset_anims.c":tile_animations,
                 src/"src/region_map.c":lambda s:fly(s,camp),
                 src/"src/event_object_movement.c":lambda s:rocket.load_rocket_external_palette(rocket.object_reload_observers(s)),
                 src/"src/field_effect.c":rocket.travel_observers,
@@ -156,26 +169,37 @@ def build(src, sajadi=False):
                 RUNTIME_3:lambda s:s.replace("XGBA_HNS_NPC_HEADER",str(RUNTIME_3.with_name("xgba_hns_npc_runtime.h"))),
             }
             if sajadi:
-                for path,edit in sajadi_fx.changes(src,camp).items():
+                for path,edit in sajadi_fx.changes(src,camp,bryan).items():
                     prev=base.get(path,lambda s:s)
                     base[path]=lambda s,e=edit,p=prev:e(p(s))
                 path=src/"data/maps"/camp.name/"scripts.inc"
                 pending=base[path]
                 base[path]=lambda s:pending(s)+sajadi_fx.SCRIPTS
-                base[RUNTIME_3]=lambda s:"#define XGBA_SAJADI_FIXTURE\n"+s.replace("XGBA_HNS_NPC_HEADER",str(RUNTIME_3.with_name("xgba_hns_npc_runtime.h")))
+                base[RUNTIME_3]=lambda s:(
+                    "#define XGBA_IMPORTED_TRAINERS\n"
+                    + s.replace("XGBA_HNS_NPC_HEADER",str(RUNTIME_3.with_name("xgba_hns_npc_runtime.h")))
+                       .replace("XGBA_IMPORTED_TRAINER_HEADER",str(RUNTIME_3.with_name("xgba_three_world_trainer_runtime.h"))))
+                shared=RUNTIME_3.with_name("xgba_three_world_trainer_runtime.h")
+                base[shared]=lambda s:s.replace("    /* XGBA_TRAINER_ROWS */",sajadi_fx.runtime_rows(sajadi_fx.TRAINERS+((sajadi_fx.BRYAN,) if bryan else ())))
                 base[src/"src/overworld.c"]=lambda s:sajadi_fx.lead(overworld(s)).replace(
                     "extern void XgbaThreeWorldObserveParty(void);",
-                    "extern void XgbaSajadiObserveDefeat(void);\nextern void XgbaThreeWorldObserveParty(void);").replace(
-                    "    XgbaThreeWorldObserveParty();","    XgbaThreeWorldObserveParty();\n    XgbaSajadiObserveDefeat();")
+                    "extern void XgbaImportedTrainerObserveDefeat(void);\nextern void XgbaThreeWorldObserveParty(void);").replace(
+                    "    XgbaThreeWorldObserveParty();","    XgbaThreeWorldObserveParty();\n    XgbaImportedTrainerObserveDefeat();")
                 base[src/"src/event_object_movement.c"]=lambda s:_one(
                     rocket.load_rocket_external_palette(rocket.object_reload_observers(s)),
                     "static const struct SpritePalette sObjectEventSpritePalettes[] = {",
-                    "extern u16 gObjectEventPic_XgbaSajadi[];\nstatic const struct SpritePalette sObjectEventSpritePalettes[] = {\n"
-                    "    {gObjectEventPic_XgbaSajadi+1152, "+sajadi_fx.OBJ_TAG+"},",
+                    "extern u16 gObjectEventPic_XgbaImportedTrainer[];\nstatic const struct SpritePalette sObjectEventSpritePalettes[] = {\n"
+                    "    {gObjectEventPic_XgbaImportedTrainer+1152, "+sajadi_fx.OBJ_TAG+"},",
                     "Sajadi external field palette")
+            if bryan:
+                previous_overworld=base[src/"src/overworld.c"]
+                base[src/"src/overworld.c"]=lambda s:previous_overworld(s).replace("MOVE_PSYCHIC, 0","MOVE_POWER_GEM, 0")
+            if route35:
+                previous=base[RUNTIME_3]
+                base[RUNTIME_3]=lambda s:"#define XGBA_ROUTE35_FIXTURE\n"+previous(s)
             with replace_text(base):
                 subprocess.run(["make","emerald","-j5"],cwd=src,check=True)
-            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi)
+            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan)
 
 
 if __name__=="__main__":
@@ -183,5 +207,9 @@ if __name__=="__main__":
     ap.add_argument("source",type=Path)
     ap.add_argument("private_identity",type=Path)
     ap.add_argument("--sajadi",action="store_true")
+    ap.add_argument("--route35",action="store_true")
+    ap.add_argument("--bryan",action="store_true")
     args=ap.parse_args()
-    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi),indent=2)+"\n")
+    if args.bryan and not (args.route35 and args.sajadi):
+        ap.error("--bryan uses the same trainer table as Sajadi and requires Route 35")
+    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan),indent=2)+"\n")

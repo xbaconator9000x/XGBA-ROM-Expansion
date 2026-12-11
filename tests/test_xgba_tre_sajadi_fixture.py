@@ -14,8 +14,8 @@ class BurnedTowerBattleFixtureTest(unittest.TestCase):
         self.assertEqual(ROSTER,((126,72),(219,73),(110,73),(126,74)))
         for mon,lvl in (('MAGMAR',72),('MAGCARGO',73),('WEEZING',73),('MAGMAR',74)):
             self.assertIn(f'SPECIES_{mon}, .lvl = {lvl}',ENTRY)
-        self.assertIn('goto_if_defeated TRAINER_XGBA_SAJADI',SCRIPTS)
-        self.assertIn('msgbox gXgbaSajadiText',SCRIPTS)
+        self.assertIn('callnative XgbaImportedTrainerCheck',SCRIPTS)
+        self.assertIn('msgbox gXgbaImportedTrainerText',SCRIPTS)
 
     def test_keeps_exorcist_and_adds_trainer_where_found_in_source(self):
         base={"object_events":[{"x":14,"y":3,"script":"Gift"}]}
