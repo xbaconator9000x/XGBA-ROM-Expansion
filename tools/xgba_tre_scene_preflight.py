@@ -24,6 +24,9 @@ GROUP, MAP, NPC_ID = 8, 2, 6
 PRIMARY_SPLIT = 640
 METATILE_BYTES = 24  # Three 2x2 layers of u16 tile references.
 ORIGINAL_ITEM, ORIGINAL_FLAG = 673, 3874
+DONOR_GFX_TABLE = 0x5D0B18
+DONOR_OBJ_PALETTE_RECORD = 0x5C2BD4
+NPC_FRAME_BYTES, NPC_FRAME_COUNT = 256, 9
 
 
 def smol_extent(h0: int, h1: int) -> tuple[int, int]:
@@ -80,6 +83,37 @@ def tileset(rom, descriptor, decoder, work, boundaries):
     return {"tiles.4bpp": decoded, "palettes.gbapal": checked(rom, p, 416),
             "metatiles.bin": checked(rom, d, count * METATILE_BYTES),
             "attributes.bin": checked(rom, a, count * 2)}
+
+
+def original_npc_art(rom, gfx_id):
+    """Resolve the source graphics descriptor and tagged RGB555 palette."""
+    def ref(offset, size):
+        target = rom.pointer(struct.unpack("<I", checked(rom, offset, 4))[0], size)
+        if target is None:
+            raise ValueError("NPC resource pointer outside pinned source")
+        return target
+
+    info = ref(DONOR_GFX_TABLE + gfx_id * 4, 36)
+    _, tag, _, size, width, height = struct.unpack("<6H", checked(rom, info, 12))
+    if (tag, size, width, height) != (0x1127, NPC_FRAME_BYTES, 16, 32):
+        raise ValueError("Source NPC graphics metadata changed")
+    images = ref(info + 28, NPC_FRAME_COUNT * 8)
+    palette = ref(DONOR_OBJ_PALETTE_RECORD, 32)
+    if struct.unpack("<H", checked(rom, DONOR_OBJ_PALETTE_RECORD + 4, 2))[0] != tag:
+        raise ValueError("Source NPC palette tag changed")
+    frames = []
+    for i in range(NPC_FRAME_COUNT):
+        struct_offset = images + 8 * i
+        start = ref(struct_offset, size)
+        if struct.unpack("<I", checked(rom, struct_offset + 4, 4))[0] != size:
+            raise ValueError("Unexpected source NPC frame size or padding")
+        frames.append(bytes(checked(rom, start, size)))
+    if len(set(frames)) != NPC_FRAME_COUNT:
+        raise ValueError("Expected distinct source NPC animation frames")
+    colours = checked(rom, palette, 32)
+    if any(t & 0x8000 for t, in struct.iter_unpack("<H", colours)):
+        raise ValueError("Expected source NPC palette in RGB555")
+    return {"npc.frames.4bpp": b"".join(frames), "npc.palette.gbapal": colours}
 
 
 def original_event(rom, scene):
@@ -158,7 +192,7 @@ def export(rom_path, decoder, out):
         entry &= 1023
         if entry >= PRIMARY_SPLIT + len(secondary["metatiles.bin"]) // METATILE_BYTES:
             raise ValueError("Source map references out-of-range custom metatile")
-    payloads = {"map.bin": grid, "border.bin": border, **event,
+    payloads = {"map.bin": grid, "border.bin": border, **event, **original_npc_art(rom, gfx),
                 **{f"primary-{k}": v for k, v in primary.items()},
                 **{f"secondary-{k}": v for k, v in secondary.items()}}
     if out.exists() and any(out.iterdir()):
@@ -177,7 +211,7 @@ def export(rom_path, decoder, out):
              "npc_xy": position, "item_source_id": ORIGINAL_ITEM, "flag_source_id": ORIGINAL_FLAG,
              "graph_command_count": graph["recognized_commands"], "pages": pieces,
              "metatile_bytes": METATILE_BYTES,
-             "npc_art_extracted": False, "native_event_execution_verified": False,
+             "npc_art_extracted": True, "native_event_execution_verified": False,
              "private_do_not_publish": True}
     (out / "private-scene-proof.json").write_text(json.dumps(proof, indent=2) + "\n")
     return proof
