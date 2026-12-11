@@ -5,7 +5,7 @@
 
 enum { ROCKET_READY, ROCKET_CURSOR, ROCKET_ATTEMPT, ROCKET_REFUSAL,
        ROCKET_CONFIRM, ROCKET_DISPATCH, ROCKET_CANCEL, ROCKET_FIELD,
-       ROCKET_REWARD, ROCKET_DUPLICATE, ROCKET_TRAVEL_STAGE, ROCKET_SYMBOL_COUNT };
+       ROCKET_REWARD, ROCKET_DUPLICATE, ROCKET_TRAVEL_STAGE, ROCKET_EFFECT_DETAIL, ROCKET_SYMBOL_COUNT };
 
 /* Only enabled gameplay is recorded here. Each PNG is the actual LCD sampled
  * every five emulated frames, in chronological order, never a composited shot. */
@@ -174,19 +174,21 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         rocket_press(core,1u,2);
         if (RR(ROCKET_CONFIRM)!=2u || RR(ROCKET_DISPATCH)!=1u)
             fail("Return Fly did not record a second native confirmation");
-        uint32_t last_stage=RR(ROCKET_TRAVEL_STAGE);
+        uint32_t last_stage=RR(ROCKET_TRAVEL_STAGE), last_detail=RR(ROCKET_EFFECT_DETAIL);
         for (unsigned f=0;f<900u && (RP(RHH_LIVE_LAYOUT)!=10u
                 || !(RR(ROCKET_FIELD)&0x80000000u));++f) {
             rocket_step(core,0,1);
             const uint32_t stage=RR(ROCKET_TRAVEL_STAGE);
-            if (stage!=last_stage || RR(ROCKET_CONFIRM)!=2u || !(f%120u))
+            const uint32_t detail=RR(ROCKET_EFFECT_DETAIL);
+            if (detail!=last_detail || stage!=last_stage || RR(ROCKET_CONFIRM)!=2u || !(f%120u))
                 fprintf(stderr,"RHH Rocket return transition: t=%u old=%u stage=%u layout=%u "
-                        "confirm=%u dispatch=%u reads=%u failures=%u\n",f,last_stage,stage,
+                        "confirm=%u dispatch=%u effect=%08x prior_effect=%08x reads=%u failures=%u\n",f,last_stage,stage,
                         RP(RHH_LIVE_LAYOUT),RR(ROCKET_CONFIRM),RR(ROCKET_DISPATCH),
-                        device->successful_reads,device->failed_reads);
+                        detail,last_detail,device->successful_reads,device->failed_reads);
             if (RR(ROCKET_CONFIRM)!=2u)
                 fail("Return Fly lost the running game state before landing");
             last_stage=stage;
+            last_detail=detail;
         }
         rocket_step(core,0,64);
         fprintf(stderr,"RHH Rocket return: layout=%u x=%u y=%u confirmations=%u dispatches=%u field=%08x\n",

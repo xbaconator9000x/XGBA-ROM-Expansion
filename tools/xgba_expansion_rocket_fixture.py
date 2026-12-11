@@ -250,7 +250,32 @@ def travel_observers(original: str) -> str:
             "static void FieldCallback_FlyIntoMap(void)\n{\n    gXgbaRocketTravelStage = 6u;"),
     ):
         chunk = _one(chunk, match, replacement, f"Rocket native {name}")
-    return text[:start] + chunk + text[end:]
+    text = text[:start] + chunk + text[end:]
+    text = _one(text, "EWRAM_DATA volatile u32 gXgbaRocketTravelStage = 0;",
+                "EWRAM_DATA volatile u32 gXgbaRocketTravelStage = 0;\n"
+                "EWRAM_DATA volatile u32 gXgbaRocketFlyEffectDetail = 0;",
+                "Rocket departure effect witness")
+    text = _one(text,
+                "    sFlyOutFieldEffectFuncs[gTasks[taskId].tState](&gTasks[taskId]);",
+                "    gXgbaRocketFlyEffectDetail = 0x10000000u | (u16)gTasks[taskId].tState;\n"
+                "    sFlyOutFieldEffectFuncs[gTasks[taskId].tState](&gTasks[taskId]);",
+                "Rocket stock Fly departure task state")
+    text = _one(text,
+                "    gTasks[taskId].tMonSpriteId = InitFieldMoveMonSprite("
+                "gFieldEffectArguments[0], gFieldEffectArguments[1], gFieldEffectArguments[2]);",
+                "    gXgbaRocketFlyEffectDetail = 0x20000000u | (u16)gFieldEffectArguments[0];\n"
+                "    gTasks[taskId].tMonSpriteId = InitFieldMoveMonSprite("
+                "gFieldEffectArguments[0], gFieldEffectArguments[1], gFieldEffectArguments[2]);\n"
+                "    gXgbaRocketFlyEffectDetail = 0x30000000u"
+                " | ((u16)gFieldEffectArguments[0] << 8) | (u8)gTasks[taskId].tMonSpriteId;",
+                "Rocket stock Pokémon render species and sprite slot")
+    text = _one(text,
+                "    sFieldMoveShowMonOutdoorsEffectFuncs[gTasks[taskId].tState](&gTasks[taskId]);",
+                "    gXgbaRocketFlyEffectDetail = 0x40000000u"
+                " | ((u8)gTasks[taskId].tMonSpriteId << 8) | (u8)gTasks[taskId].tState;\n"
+                "    sFieldMoveShowMonOutdoorsEffectFuncs[gTasks[taskId].tState](&gTasks[taskId]);",
+                "Rocket outdoor Pokémon banner task state")
+    return text
 
 
 def fly_routes(original: str, camp: Camp) -> str:
