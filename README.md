@@ -82,6 +82,14 @@ The more detailed development record is retained in the [historical README archi
 
 Burned Tower now has a real trainer encounter on the three-world draft: enter through Fly, use the gift event, find and defeat Sajadi, return to the room, then continue through Goldenrod and save in Littleroot. The trainer portrait and palette matched the original Rocket Edition data in live GBA sprite memory. A fresh emulator Continue kept the trainer defeat flag, Gift TM and post-battle party.
 
+The private sign-off run also loses that first battle, blacks out in Petalburg,
+keeps the TM, flies back and wins the rematch. After saving, a fresh Continue
+can talk to the defeated trainer without starting another fight. A separate
+boot with the portrait page deliberately absent refuses travel without
+changing any bytes of the known-good Flash save. The encounter uses the native
+indoor battle arena; the original 37-frame black hold is comparable to the
+target's 35 frames, so timing was not shortened.
+
 The battle-enabled build links 93.6% of stock main work RAM (EWRAM). In this single battle, the smallest observed free heap was **8,252 bytes**, all in one block, with the external page reserve kept separate. That does not establish capacity for larger battles or more simultaneous assets. The next route-scale work (including Goldenrod's gatehouse and Route 35) remains separate from this verified encounter.
 
 ## What this could mean for ROM hacking

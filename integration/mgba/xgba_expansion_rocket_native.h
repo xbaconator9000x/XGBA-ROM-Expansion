@@ -159,6 +159,20 @@ static bool rocket_sajadi_heap(struct mCore *core,uint32_t heap,uint32_t *availa
     return false;
 }
 
+struct RocketHeapMinimum {
+    uint32_t free, largest, count;
+};
+
+static void rocket_heap_sample(struct mCore *core,uint32_t address,struct RocketHeapMinimum *minimum)
+{
+    uint32_t free,largest;
+    if (rocket_sajadi_heap(core,address,&free,&largest)) {
+        if (free<minimum->free) minimum->free=free;
+        if (largest<minimum->largest) minimum->largest=largest;
+        ++minimum->count;
+    }
+}
+
 static bool rocket_sajadi_portrait_in_oam(struct mCore *core,const uint8_t art[2080])
 {
     for (unsigned i=0;i<128u;++i) {
@@ -186,15 +200,23 @@ static bool rocket_sajadi_portrait_in_oam(struct mCore *core,const uint8_t art[2
     return false;
 }
 
-static void rocket_sajadi_battle(struct mCore *core,uint32_t probe,const char *directory,
-        int enabled,uint32_t witness,uint32_t heap,const struct ResourceFile *resource)
+static void rocket_sajadi_approach(struct mCore *core,uint32_t probe)
 {
     const unsigned path[][3]={{1u<<5,12,4},{1u<<7,12,5},{1u<<5,11,5},{1u<<7,11,11},
         {1u<<5,5,11},{1u<<6,5,9},{1u<<5,2,9},{1u<<7,2,10}};
+    rocket_sajadi_walk(core,probe,786u,path,sizeof(path)/sizeof(*path));
+    rocket_step(core,1u<<5,10);
+    rocket_step(core,0,20);
+}
+
+static void rocket_sajadi_battle(struct mCore *core,uint32_t probe,const char *directory,
+        int enabled,uint32_t witness,uint32_t heap,const struct ResourceFile *resource)
+{
     uint32_t min_free=UINT32_MAX,min_largest=UINT32_MAX;
     unsigned heap_samples=0;
     uint8_t portrait[2080];
     bool portrait_seen=false;
+    const uint32_t prior_portrait_loads=core->busRead32(core,witness);
     const struct ExtraResourceFile *art=NULL;
     for (unsigned i=0;i<resource->extra_count;++i)
         if (!strcmp(resource->extra[i].id,"tre.burned.sajadi.portrait.00"))
@@ -204,16 +226,14 @@ static void rocket_sajadi_battle(struct mCore *core,uint32_t probe,const char *d
         fread(portrait,1,sizeof(portrait),f)!=sizeof(portrait))
         fail("Missing original Sajadi portrait bytes for native OAM comparison");
     fclose(f);
-    rocket_sajadi_walk(core,probe,786u,path,sizeof(path)/sizeof(*path));
-    rocket_step(core,1u<<5,10); /* Face the trainer on the blocked adjacent square. */
-    rocket_step(core,0,20);
+    rocket_sajadi_approach(core,probe);
     rocket_press(core,1u,130);
     rhh_overworld_screen(core,directory,"emerald","sajadi-01-original-intro",enabled);
     for (unsigned a=0; a<920u && !core->busRead32(core,witness+4u); ++a) {
         for (unsigned f=0;f<14u;++f) {
             uint32_t free_bytes,largest;
             rocket_step(core,f==0u?1u:0u,1);
-            if (!portrait_seen && core->busRead32(core,witness) && rocket_sajadi_portrait_in_oam(core,portrait)) {
+            if (!portrait_seen && core->busRead32(core,witness)>prior_portrait_loads && rocket_sajadi_portrait_in_oam(core,portrait)) {
                 portrait_seen=true;
                 rhh_overworld_screen(core,directory,"emerald","sajadi-02-original-portrait",enabled);
             }
@@ -235,17 +255,40 @@ static void rocket_sajadi_battle(struct mCore *core,uint32_t probe,const char *d
     rhh_overworld_screen(core,directory,"emerald","sajadi-03-return-to-tower",enabled);
 }
 
+static void rocket_sajadi_missing(struct mCore *core,uint32_t probe,const uint32_t *addr,
+        unsigned sajadiSym,const struct XgbaGbaDevice *device,uint32_t expected_field)
+{
+#define MISSING_WITNESS(i) core->busRead32(core,addr[(i)])
+    if (device->failed_reads!=1u || device->provider_not_found!=1u ||
+        MISSING_WITNESS(ROCKET_REFUSAL)!=1u || MISSING_WITNESS(ROCKET_CONFIRM) ||
+        MISSING_WITNESS(ROCKET_DISPATCH) || MISSING_WITNESS(sajadiSym) ||
+        core->busRead32(core,probe+RHH_PAGE_RESIDENT) ||
+        core->busRead32(core,probe+RHH_LEASE_OWNER) || MISSING_WITNESS(ROCKET_SAVE_WRITES))
+        fail("Missing external portrait failed to refuse before overworld travel");
+    rocket_press(core,1u<<1,100);
+    rocket_press(core,1u<<1,100);
+    rocket_press(core,1u<<1,25);
+    if (MISSING_WITNESS(ROCKET_CANCEL)!=1u || core->busRead32(core,probe+RHH_LIVE_LAYOUT)!=10u ||
+        MISSING_WITNESS(ROCKET_FIELD)!=expected_field || MISSING_WITNESS(ROCKET_SAVE_WRITES))
+        fail("Missing portrait left home controls locked or modified the save");
+    puts("PASS_XGBA_SAJADI_MISSING_PORTRAIT refused=1 native_battle=0 guest_save_writes=0");
+#undef MISSING_WITNESS
+}
+
 static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         const char *addresses, const char *directory, const struct XgbaGbaDevice *device,
         const struct ResourceFile *resource, int enabled, bool write_flash, bool cold_continue)
 {
     bool three=false, sajadi=false;
+    const char *signoff = getenv("XGBA_SAJADI_SIGNOFF");
+    const bool loss = signoff && !strcmp(signoff,"loss");
+    const bool missing = signoff && !strcmp(signoff,"missing");
     for (unsigned i=0;i<resource->extra_count;++i) {
         if (!strcmp(resource->extra[i].id,"hns.goldenrod.grid.00")) three=true;
-        if (!strcmp(resource->extra[i].id,"tre.burned.sajadi.portrait.00")) sajadi=true;
+        if (!strcmp(resource->extra[i].id,"tre.burned.sajadi.field.00")) sajadi=true;
     }
-    const unsigned symbols=ROCKET_SYMBOL_COUNT+(three?1u:0u)+(sajadi?2u:0u);
-    uint32_t addr[ROCKET_SYMBOL_COUNT+3u];
+    const unsigned symbols=ROCKET_SYMBOL_COUNT+(three?1u:0u)+(sajadi?2u:0u)+(loss?1u:0u);
+    uint32_t addr[ROCKET_SYMBOL_COUNT+4u];
     const unsigned sajadiSym=ROCKET_SYMBOL_COUNT+1u;
     const char *value = addresses;
     for (unsigned i=0; i<symbols; ++i) {
@@ -301,6 +344,10 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
             if (RR(ROCKET_CURSOR)!=1u)
                 fail("Cold Burned Tower Fly cursor did not reach the external slot");
             rocket_press(core,1u,2);
+            if (missing) {
+                rocket_sajadi_missing(core,probe,addr,sajadiSym,device,0x80010001u);
+                return;
+            }
             for (unsigned n=0;n<1500u &&
                     (RR(ROCKET_FIELD_LAYOUT)!=786u || !(RR(ROCKET_FIELD)&0x80000000u));++n)
                 rocket_step(core,0,1);
@@ -313,6 +360,16 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                     (RR(ROCKET_FIELD)&0x1ffffu)!=0x10001u || device->failed_reads)
                 fail("Burned Tower cold revisit did not refuse a duplicate reward");
             puts("PASS_XGBA_TRE_COLD_REVISIT will_o_wisp=1 duplicate_refusal=1");
+            if (sajadi) {
+                for (unsigned n=0;n<20u && !(RR(ROCKET_FIELD)&0x80000000u);++n)
+                    rocket_press(core,1u,150);
+                rocket_sajadi_approach(core,probe);
+                rocket_press(core,1u,180);
+                if (RR(sajadiSym) || core->busRead32(core,addr[sajadiSym]+4u)!=1u ||
+                    RR(ROCKET_FIELD)!=0x80010001u || device->failed_reads)
+                    fail("Cold revisit of defeated trainer unexpectedly restarted a battle or locked the field");
+                puts("PASS_XGBA_SAJADI_COLD_REVISIT native_rebattle=0 controls_unlocked=1");
+            }
         }
         return;
     }
@@ -341,7 +398,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
             fail("Rocket Fly witness changed before any player input");
     rocket_step(core,0,90); /* let the location popup and native fade finish */
     uint32_t expected_party=three?core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u):0u;
-    if (enabled) {
+    if (enabled && !signoff) {
         rocket_record_directory=directory;
         rocket_record_ticks=0;
         rocket_record_limit=sajadi ? 22000u : three ? 12000u : tre ? 5400u : 3600u;
@@ -360,6 +417,10 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
     rocket_press(core,1u,2);
     if (RR(ROCKET_ATTEMPT)!=1u)
         fail("Rocket test did not record exactly one physical A attempt");
+    if (enabled && missing) {
+        rocket_sajadi_missing(core,probe,addr,sajadiSym,device,0x80000000u);
+        return;
+    }
     if (enabled) {
         if (RR(ROCKET_REFUSAL) || RR(ROCKET_CONFIRM)!=1u || RR(ROCKET_DISPATCH)
                 || camp->complete_reads!=1u || sprite->complete_reads!=1u)
@@ -445,6 +506,55 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                 fail("Rocket NPC dialogue did not close with exactly one item and set flag");
         }
 
+        if (sajadi && loss) {
+            const uint32_t party=addr[sajadiSym+2u], hp=party+86u, speed=party+94u;
+            rocket_sajadi_approach(core,probe);
+            /* Test setup only: one HP and low speed. The actual KO,
+             * blackout, healing and return are ordinary game code. */
+            if (core->busRead16(core,hp)<2u || core->busRead16(core,speed)<2u)
+                fail("Weak-party setup did not find the expected live lead");
+            const uint16_t original_speed=core->busRead16(core,speed);
+            core->busWrite16(core,hp,1u);
+            core->busWrite16(core,speed,1u);
+            rocket_press(core,1u,130);
+            unsigned samples=0, min_free=UINT32_MAX, min_largest=UINT32_MAX;
+            bool faint=false;
+            for (unsigned t=0;t<45000u;++t) {
+                uint32_t free,largest;
+                rocket_step(core,t%14u==0u?1u:0u,1);
+                faint |= core->busRead16(core,hp)==0u;
+                if (RR(sajadiSym) && rocket_sajadi_heap(core,addr[sajadiSym+1u],&free,&largest)) {
+                    ++samples;
+                    if (free<min_free) min_free=free;
+                    if (largest<min_largest) min_largest=largest;
+                }
+                if (faint && RP(RHH_LIVE_LAYOUT)!=786u && RR(ROCKET_FIELD)==0x80010001u &&
+                    core->busRead16(core,hp)>1u) break;
+            }
+            fprintf(stderr,"RHH Sajadi blackout: layout=%u pos=%u,%u field=%08x HP=%u load=%u defeat=%u faint=%u\n",
+               RP(RHH_LIVE_LAYOUT),RP(RHH_LIVE_X),RP(RHH_LIVE_Y),RR(ROCKET_FIELD),
+               core->busRead16(core,hp),RR(sajadiSym),core->busRead32(core,addr[sajadiSym]+4u),faint);
+            if (!faint || !samples || !RR(sajadiSym) || core->busRead32(core,addr[sajadiSym]+4u) ||
+                RP(RHH_LIVE_LAYOUT)!=1u || RR(ROCKET_FIELD)!=0x80010001u || core->busRead16(core,hp)<2u)
+                fail("Native blackout did not recover in Petalburg with one item and an undefeated trainer");
+            core->busWrite16(core,speed,original_speed);
+            printf("PASS_XGBA_SAJADI_BLACKOUT respawn=1 trainer_defeat=0 min_free=%u min_largest=%u heap_samples=%u\n",
+                min_free,min_largest,samples);
+            rocket_open_fly(core);
+            if (RR(ROCKET_CURSOR)!=7u) fail("Blackout recovery did not reopen Fly at Petalburg");
+            for (unsigned n=0;n<3u;++n) rocket_press(core,1u<<4,20);
+            if (RR(ROCKET_CURSOR)!=1u) fail("Blackout recovery did not find the expansion Fly slot");
+            rocket_press(core,1u,2);
+            for (unsigned n=0;n<1500u &&
+                    (RP(RHH_LIVE_LAYOUT)!=786u || RR(ROCKET_FIELD)!=0x80010001u);++n)
+                rocket_step(core,0,1);
+            if (RP(RHH_LIVE_LAYOUT)!=786u || RR(ROCKET_FIELD)!=0x80010001u || RP(RHH_LEASE_OWNER))
+                fail("Could not return to Burned Tower after native blackout");
+            /* The battle path starts adjacent to the exorcist, at (14,4). */
+            rocket_sajadi_walk(core,probe,786u,(const unsigned [][3]){{1u<<6,14,4}},1);
+            puts("PASS_XGBA_SAJADI_BLACKOUT_REENTRY same_session=1 will_o_wisp=1");
+            expected_party=core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u);
+        }
         if (sajadi) {
             rocket_sajadi_battle(core,probe,directory,enabled,addr[sajadiSym],addr[sajadiSym+1u],resource);
             const uint32_t trained_party=core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u);
@@ -465,7 +575,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                 (RP(RHH_LIVE_LAYOUT)!=787u || !(RR(ROCKET_FIELD)&0x80000000u));++n)
                 rocket_step(core,0,1);
             if (RP(RHH_LIVE_LAYOUT)!=787u || RP(RHH_LIVE_X)!=39u || RP(RHH_LIVE_Y)!=24u ||
-                    RR(ROCKET_FIELD)!=0x80010001u || RR(ROCKET_DISPATCH)!=2u ||
+                    RR(ROCKET_FIELD)!=0x80010001u || RR(ROCKET_DISPATCH)!=(2u+(loss?1u:0u)) ||
                     !rocket_sprite_in_oam(core,addr[ROCKET_SPRITE_BUFFER],addr[ROCKET_UNFADED_PALETTES],addr[ROCKET_FADED_PALETTES]))
                 fail("Three-world run did not land in Goldenrod with its authentic NPC and inventory");
             rhh_overworld_screen(core,directory,"emerald","goldenrod-arrival",enabled);
@@ -493,7 +603,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         if (RR(ROCKET_CURSOR)!=0u)
             fail("Return Fly did not move the map cursor to Littleroot");
         rocket_press(core,1u,2);
-        if (RR(ROCKET_CONFIRM)!=(three?3u:2u) || RR(ROCKET_DISPATCH)!=(three?2u:1u))
+        if (RR(ROCKET_CONFIRM)!=(three?3u+(loss?1u:0u):2u) || RR(ROCKET_DISPATCH)!=(three?2u+(loss?1u:0u):1u))
             fail("Return Fly did not record a second native confirmation");
         uint32_t last_stage=RR(ROCKET_TRAVEL_STAGE), last_detail=RR(ROCKET_EFFECT_DETAIL);
         const struct GBA *gba=core->board;
@@ -501,29 +611,37 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
             addr[ROCKET_RELOAD_OBJECT],addr[ROCKET_RELOAD_POINTER],0};
         struct mLogger *prior_logger=mLogGetContext();
         mLogSetDefaultLogger(&faults.logger);
+        struct RocketHeapMinimum return_heap={UINT32_MAX,UINT32_MAX,0u};
         for (unsigned f=0;f<900u && (RP(RHH_LIVE_LAYOUT)!=10u
                 || !(RR(ROCKET_FIELD)&0x80000000u));++f) {
             rocket_step(core,0,1);
+            if (sajadi && loss)
+                rocket_heap_sample(core,addr[sajadiSym+1u],&return_heap);
             const uint32_t stage=RR(ROCKET_TRAVEL_STAGE);
             const uint32_t detail=RR(ROCKET_EFFECT_DETAIL);
-            if (detail!=last_detail || stage!=last_stage || RR(ROCKET_CONFIRM)!=(three?3u:2u) || !(f%120u))
+            if (detail!=last_detail || stage!=last_stage || RR(ROCKET_CONFIRM)!=(three?3u+(loss?1u:0u):2u) || !(f%120u))
                 fprintf(stderr,"RHH Rocket return transition: t=%u old=%u stage=%u layout=%u "
                         "confirm=%u dispatch=%u effect=%08x prior_effect=%08x reads=%u failures=%u\n",f,last_stage,stage,
                         RP(RHH_LIVE_LAYOUT),RR(ROCKET_CONFIRM),RR(ROCKET_DISPATCH),
                         detail,last_detail,device->successful_reads,device->failed_reads);
-            if (RR(ROCKET_CONFIRM)!=(three?3u:2u))
+            if (RR(ROCKET_CONFIRM)!=(three?3u+(loss?1u:0u):2u))
                 fail("Return Fly lost the running game state before landing");
             last_stage=stage;
             last_detail=detail;
         }
         mLogSetDefaultLogger(prior_logger);
+        if (sajadi && loss) {
+            if (!return_heap.count) fail("No initialized native heap samples during final Fly");
+            printf("PASS_XGBA_SAJADI_RETURN_HEAP min_free=%u min_largest=%u heap_samples=%u\n",
+                return_heap.free,return_heap.largest,return_heap.count);
+        }
         rocket_step(core,0,64);
         fprintf(stderr,"RHH Rocket return: layout=%u x=%u y=%u confirmations=%u dispatches=%u field=%08x\n",
                 RP(RHH_LIVE_LAYOUT),RP(RHH_LIVE_X),RP(RHH_LIVE_Y),
                 RR(ROCKET_CONFIRM),RR(ROCKET_DISPATCH),RR(ROCKET_FIELD));
         if (RP(RHH_LIVE_LAYOUT)!=10u || RP(RHH_LIVE_X)!=10u || RP(RHH_LIVE_Y)!=4u
-                || RR(ROCKET_CONFIRM)!=(three?3u:2u) || RR(ROCKET_DISPATCH)!=(three?3u:2u)
-                || RR(ROCKET_ATTEMPT)!=1u || RR(ROCKET_REFUSAL)
+                || RR(ROCKET_CONFIRM)!=(three?3u+(loss?1u:0u):2u) || RR(ROCKET_DISPATCH)!=(three?3u+(loss?1u:0u):2u)
+                || RR(ROCKET_ATTEMPT)!=(1u+(loss?1u:0u)) || RR(ROCKET_REFUSAL)
                 || RR(ROCKET_CANCEL) || RR(ROCKET_FIELD)!=0x80010001u
                 || RR(ROCKET_REWARD)!=1u || RR(ROCKET_DUPLICATE)!=1u
                 || device->failed_reads || faults.reports || RP(RHH_PAGE_RESIDENT)

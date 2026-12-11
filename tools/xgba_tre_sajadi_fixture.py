@@ -13,10 +13,16 @@ XgbaBurned_Sajadi::
     goto_if_defeated TRAINER_XGBA_SAJADI, XgbaSajadiRelease
     msgbox gXgbaSajadiText, MSGBOX_DEFAULT
     callnative XgbaSajadiStartBattle
+    goto_if_eq VAR_RESULT, FALSE, XgbaSajadiUnavailable
     waitstate
 XgbaSajadiRelease::
     release
     end
+XgbaSajadiUnavailable::
+    msgbox XgbaSajadiUnavailableText, MSGBOX_DEFAULT
+    goto XgbaSajadiRelease
+XgbaSajadiUnavailableText:
+    .string "The expansion battle is unavailable.$"
 """
 ENTRY = """
     [DIFFICULTY_NORMAL][TRAINER_XGBA_SAJADI] =
@@ -76,6 +82,15 @@ def portrait(text):
     return text[:i]+"extern bool8 XgbaSajadiPortrait(void *dest,u16 *palette);\n"+tail+text[text.index("\n}",i):]
 
 
+def environment(text):
+    anchor = "enum BattleEnvironments BattleSetup_GetEnvironmentId(void)\n{"
+    return _one(text, anchor, """extern bool8 XgbaSajadiUsesIndoorArena(void);
+
+""" + anchor + """
+    if ((gBattleTypeFlags & BATTLE_TYPE_TRAINER) && XgbaSajadiUsesIndoorArena())
+        return BATTLE_ENVIRONMENT_BUILDING;""", "Keep Burned Tower trainer arena indoors")
+
+
 def lead(text):
     return _one(text.replace("ScriptGiveMon(SPECIES_TAILLOW, 5, ITEM_NONE);","ScriptGiveMon(SPECIES_RAYQUAZA, 5, ITEM_CHOICE_SPECS);"),"        SetMonMoveSlot(&gPlayerParty[0], MOVE_FLY, 1);",
     """        /* Test-only trained lead. Keep ordinary controls, PP and opponent damage. */
@@ -101,6 +116,7 @@ def changes(src,camp):
          '    [TRAINER_CLASS_KINDLER] = { _("KINDLER"), 8 },\n    [TRAINER_CLASS_XGBA_FIREBREATHER] = { _("FIREBREATHER"), 8 },',"Retain source class name"),
       src/"src/data.c":lambda s:_one(s,'#include "data/trainers.h"','#include "data/trainers.h"\n'+ENTRY,"Compile private trainer fixture entry"),
       src/"src/battle_gfx_sfx_util.c":portrait,
+      src/"src/battle_setup.c":environment,
     }
     for name in ROCKET_SPRITE_DECLARATIONS:
         out[src/"src/data/object_events"/name]=lambda s,n=name:field_graphics(s,n)

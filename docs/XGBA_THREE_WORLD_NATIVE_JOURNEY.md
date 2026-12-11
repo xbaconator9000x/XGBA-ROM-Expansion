@@ -47,6 +47,27 @@ the first Fly. The battle-enabled build links 245,416 B (93.62%) EWRAM.
 The minimum sampled free and largest free heap block were both 8,252 B
 in this run; the protected provider page is not counted as free space.
 
+The sign-off path (`--signoff loss`) seeds a low-HP, low-speed lead for the
+first attempt only. Ordinary battle input produces a native KO and blackout to
+Petalburg. Healing and the return Fly are native, the trainer remains
+undefeated, and the gift remains in the Bag. The rematch is won, then the route
+continues through Goldenrod and saves at Littleroot. Cold Continue preserves the
+party and both flags; talking to Sajadi again leaves the field unlocked without
+another portrait load or battle. The minimum observed free and largest free
+heap block were 8,252 B in both fights and 55,040 B during the final Fly. These
+are sampled minima for this fixture, not bounds for larger parties or campaigns.
+
+The missing-portrait test omits only the authenticated portrait entry. Starting
+from the saved round trip, Fly refuses before changing maps, B gives back
+control, and the 128 KiB Flash file is byte-for-byte unchanged. Battle start also
+rechecks the portrait before waiting for the battle callback.
+
+The native Emerald Building arena replaces the outdoor arena for this encounter
+only. It is an indoor equivalent, not a pixel-identical donor background; the
+map header and Fly behaviour are unchanged. The original encounter in mGBA
+showed 37 fully black frames versus 35 in the target, so the transition was
+left alone.
+
 ## Why this is not just another map
 
 Rocket's room stores three background layers per metatile. Goldenrod stores
@@ -78,8 +99,8 @@ committed, the outgoing room's art remains active.
   from an authenticated page into the existing native map buffer and sprite
   staging slot. The same Emerald build drops from 250,488 to 242,816 bytes
   of linked EWRAM (95.55% to 92.63%); the mGBA Fly, save, cold Continue and
-  provider-disabled refusal regression gates pass. This is not yet a heap
-  high-water measurement under battle load.
+  provider-disabled refusal regression gates pass. The battle-enabled
+  runtime and sampled heap measurements are reported above.
 
 ## Private reproduction
 
@@ -89,6 +110,9 @@ pass --sajadi to the fixture builder and --sajadi <private-output> to the
 native acceptance runner. Use xgba_hns_goldenrod_preflight.py for the pinned H&S source
 and its exact NPC/text payload. Build the Emerald fixture with
 xgba_three_world_fixture.py, then use xgba_tre_native_acceptance.py with the
-private pack inputs, unmodified ELF from that build, and pinned patched mGBA.
+private pack inputs, unmodified ELF from that build, and pinned patched mGBA. For the loss route,
+add `--signoff loss --keep-flash <private-flash-output>`. In a separate
+private input directory rerun with `--signoff missing --preserved-flash
+<private-flash-output>` to test refusal from known-good progress.
 The repo contains no donor ROMs, original dialogue, game graphics, saves or
 extracted runtime pages.

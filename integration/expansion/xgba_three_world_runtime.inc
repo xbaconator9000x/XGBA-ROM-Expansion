@@ -78,14 +78,27 @@ bool8 XgbaSajadiPortrait(void *dest, u16 *palette)
     return ok;
 }
 
+bool8 XgbaSajadiUsesIndoorArena(void)
+{
+    return sWorld==1u && gSaveBlock1Ptr->location.mapGroup==sWorldGroup &&
+        gSaveBlock1Ptr->location.mapNum==sWorldMap &&
+        TRAINER_BATTLE_PARAM.opponentA==TRAINER_XGBA_SAJADI;
+}
+
 void XgbaSajadiStartBattle(struct ScriptContext *ctx)
 {
     (void)ctx;
+    gSpecialVar_Result=FALSE;
     if (sWorld!=1u || gSpecialVar_LastTalked!=2u ||
         gSaveBlock1Ptr->location.mapGroup!=sWorldGroup ||
         gSaveBlock1Ptr->location.mapNum!=sWorldMap ||
         FlagGet(TRAINER_FLAGS_START+TRAINER_XGBA_SAJADI))
         return;
+    /* Refuse before waitstate or battle setup if the portrait cannot be
+     * authenticated. Keep the single page lease available to the field. */
+    if (!TreRead("tre.burned.sajadi.portrait.00",NULL,2080u))
+        return;
+    gSpecialVar_Result=TRUE;
     InitTrainerBattleParameter();
     TRAINER_BATTLE_PARAM.opponentA=TRAINER_XGBA_SAJADI;
     TRAINER_BATTLE_PARAM.objEventLocalIdA=2u;

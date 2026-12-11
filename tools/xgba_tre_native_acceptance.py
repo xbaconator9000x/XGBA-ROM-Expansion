@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import re
+import os
 import subprocess
 ROOT=Path(__file__).resolve().parents[1]
 cli=argparse.ArgumentParser(description="Privately verify Burned Tower in native mGBA")
@@ -14,10 +15,19 @@ cli.add_argument("--goldenrod",type=Path)
 cli.add_argument("--sajadi",type=Path)
 cli.add_argument("--rocket-pages",type=Path)
 cli.add_argument("--rocket-preflight",type=Path)
+cli.add_argument("--signoff",choices=("loss","missing"))
+cli.add_argument("--preserved-flash",type=Path,help="Private valid baseline Flash file for the missing-page test")
+cli.add_argument("--keep-flash",type=Path,help="Copy verified Flash to this private path after native cold Continue")
 args=cli.parse_args()
+if args.signoff and not args.sajadi:
+ cli.error("--signoff requires --sajadi")
 three=args.goldenrod is not None
 if three != bool(args.rocket_pages) or three != bool(args.rocket_preflight):
  cli.error("Gold and Rocket provider inputs must be selected together")
+if args.preserved_flash and (args.signoff != "missing" or not args.preserved_flash.is_file()):
+ cli.error("--preserved-flash requires missing-page sign-off and an existing private Flash file")
+if args.keep_flash and args.signoff == "missing":
+ cli.error("--keep-flash is for successful save/Continue runs only")
 priv=args.private_input.resolve()
 
 import xgba_expansion_native_acceptance as a, xgba_resource_sidecar as s, xgba_mgba_run as launch
@@ -33,6 +43,8 @@ if args.sajadi:
  if not three or not ident.get("sajadi"):cli.error("Sajadi expects the native battle-enabled three-world build")
  for name in ('gXgbaSajadiWitness','gHeap'):
   addresses+=(int([r.split()[0] for r in symbol.splitlines() if r.endswith(' '+name)][0],16),)
+if args.signoff == "loss":
+ player_party=int([r.split()[0] for r in symbol.splitlines() if r.endswith(' gParties')][0],16)
 rocket_dir=args.rocket_pages.resolve() if three else priv
 resources=json.loads((rocket_dir/'port-pages.json').read_text())['pages']
 with (priv/'runtime-sidecar.bin').open('wb') as out:
@@ -45,7 +57,9 @@ resources=[dict(x,offset=x['offset']+delta) for x in resources]
 # supply the exact upstream primary/secondary/map pages to keep the witness
 # focused on genuine provider faults rather than missing fixture resources.
 import xgba_expansion_map_pages as stock
-for place in ('LAYOUT_LITTLEROOT_TOWN','LAYOUT_ROUTE101'):
+stock_layouts=('LAYOUT_LITTLEROOT_TOWN','LAYOUT_ROUTE101')
+if args.signoff=='loss': stock_layouts+=('LAYOUT_PETALBURG_CITY',)
+for place in stock_layouts:
     result=stock.build(args.upstream.resolve(),'emerald',place,priv/'stock-pages'/place,
                       primary_png='data/tilesets/primary/general/tiles.png')
     upstream=s.load_manifest(result['private_manifest'])
@@ -93,6 +107,8 @@ if three:
 if args.sajadi:
  root=args.sajadi.resolve()
  for row in json.loads((root/'private-manifest.json').read_text())['pages']:
+  if args.signoff == "missing" and row["id"] == "tre.burned.sajadi.portrait.00":
+   continue
   f=root/row['file']
   if f.parent!=root or not row['id'].startswith('tre.burned.sajadi.'):
    raise ValueError("Unexpected Sajadi resource")
@@ -108,12 +124,32 @@ manifest.write_text(json.dumps(dict(format=s.FORMAT,version=s.VERSION,source_ide
 emulator=args.emulator.resolve()
 party_saved=None
 try:
- for stage in ('positive','cold','negative'):
+ for stage in (('missing',) if args.signoff=="missing" else ('positive','cold','negative')):
+  if args.signoff:
+   os.environ["XGBA_SAJADI_SIGNOFF"]=args.signoff if stage in ("positive","missing") else "headless"
+  stage_addresses=addresses+((player_party,) if args.signoff=="loss" and stage=="positive" else ())
   save=priv/'runtime-private.sav'
-  if stage=='positive':save.write_bytes(b'\xff'*0x20000)
-  digest_before = hashlib.sha256(save.read_bytes()).hexdigest() if stage=='cold' else None
+  if stage in ('positive','missing'):
+   initial=args.preserved_flash.read_bytes() if args.preserved_flash else b'\xff'*0x20000
+   if len(initial)!=0x20000: raise AssertionError("Private Flash input must be exactly 128 KiB")
+   save.write_bytes(initial)
+  digest_before = hashlib.sha256(save.read_bytes()).hexdigest() if stage in ('cold','missing') else None
   r=launch.launch(rom,manifest,boot,emulator=emulator,frames=1200,probe_address=probe,expansion_dir=priv,expansion_target='emerald',expansion_overworld=True,
-           expansion_rocket=addresses,rocket_flash=save if stage!='negative' else None,rocket_continue=stage=='cold',disabled=stage=='negative',extra_resource_ids=tuple(x['id'] for x in resources))
+           expansion_rocket=stage_addresses,rocket_flash=save if stage!='negative' else None,rocket_continue=stage=='cold' or bool(args.preserved_flash),disabled=stage=='negative',extra_resource_ids=tuple(x['id'] for x in resources))
+  if stage == "missing":
+   key="PASS_XGBA_SAJADI_MISSING_PORTRAIT"
+   if key not in r.stdout or hashlib.sha256(save.read_bytes()).hexdigest()!=digest_before:
+    raise AssertionError("Missing portrait did not preserve Flash bytes and refuse in game")
+   print(next(line for line in r.stdout.splitlines() if line.startswith(key)), "flash_unchanged=1",flush=True)
+   continue
+  if stage=="positive" and args.signoff=="loss":
+   for line in (line for line in r.stdout.splitlines() if line.startswith("PASS_XGBA_SAJADI_BLACKOUT")):
+    print(line,flush=True)
+   if "PASS_XGBA_SAJADI_BLACKOUT_REENTRY" not in r.stdout:
+    raise AssertionError("Missing same-session native blackout re-entry")
+   heap=next((line for line in r.stdout.splitlines() if line.startswith("PASS_XGBA_SAJADI_RETURN_HEAP")),None)
+   if not heap: raise AssertionError("Missing passive final return heap measurement")
+   print(heap,flush=True)
   marker = {"positive": "PASS_XGBA_TRE_NATIVE_SAVE", "cold": "PASS_XGBA_TRE_COLD_CONTINUE",
             "negative": "PASS_XGBA_ROCKET_FLY_FIRST_LEG target=emerald enabled=0"}[stage]
   if marker not in r.stdout:
@@ -125,6 +161,10 @@ try:
    witness=next((line for line in r.stdout.splitlines() if line.startswith(key)),None)
    if not witness:raise AssertionError(f"{stage} missing Sajadi battle witness")
    print(witness,flush=True)
+   if stage=="cold":
+    visit=next((line for line in r.stdout.splitlines() if line.startswith("PASS_XGBA_SAJADI_COLD_REVISIT")),None)
+    if not visit: raise AssertionError("Cold save did not prove an actual interaction with defeated trainer")
+    print(visit,flush=True)
   if three and stage in ('positive','cold'):
    label='SAVED' if stage=='positive' else 'COLD'
    m=re.search(r'^XGBA_THREE_WORLD_PARTY_'+label+r' ([0-9a-f]{8})$',r.stdout,re.M)
@@ -139,6 +179,7 @@ try:
     raise AssertionError("No duplicate-refusal evidence on the cold revisit")
    if hashlib.sha256(save.read_bytes()).hexdigest() != digest_before:
     raise AssertionError("Cold revisit unexpectedly rewrote the Flash save")
+   if args.keep_flash: args.keep_flash.write_bytes(save.read_bytes())
   print(stage, marker, flush=True)
 finally:
  (priv/'runtime-private.sav').unlink(missing_ok=True)
