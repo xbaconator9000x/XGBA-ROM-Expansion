@@ -97,7 +97,10 @@ jobs:
           test -z "$(git -C upstream status --porcelain)"
       - name: Boot the fixture ROM and run native home-map movement in both provider modes
         run: |
-          /usr/bin/python3 tools/xgba_expansion_native_acceptance.py --source upstream --mgba upstream-mgba --target "${{ matrix.target }}" --output native-rocket-boot-evidence --overworld-play --rocket-fixture
+          target="${{ matrix.target }}"
+          extra=()
+          if [ "$target" = emerald ]; then extra+=(--rocket-fly-leg); fi
+          /usr/bin/python3 tools/xgba_expansion_native_acceptance.py --source upstream --mgba upstream-mgba --target "$target" --output native-rocket-boot-evidence --overworld-play --rocket-fixture "${extra[@]}"
           test -z "$(git -C upstream status --porcelain)"
           test ! -e native-rocket-boot-evidence/xgba-private-test-sidecar.bin
           test ! -e native-rocket-boot-evidence/xgba-private-test-manifest.json

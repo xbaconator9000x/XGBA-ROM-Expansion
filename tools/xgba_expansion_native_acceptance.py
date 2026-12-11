@@ -118,10 +118,32 @@ def verify_integrated_session(*, flash_results: dict, cache_tokens: dict,
             "provider_digest": rebuilt_digest}
 
 
+ROCKET_FLY_WITNESSES = (
+    "gXgbaRocketFlyMenuFrames", "gXgbaRocketFlyCursorSection", "gXgbaRocketCampMenuAttempts",
+    "gXgbaRocketCampMenuRefusals", "gXgbaFlyMenuConfirms", "gXgbaFlyWarpDispatches",
+    "gXgbaRocketFlyMenuCancels",
+)
+
+
+def rocket_fly_addresses(symbols: str) -> tuple[int, ...]:
+    addresses = []
+    for name in ROCKET_FLY_WITNESSES:
+        match = re.findall(rf"^([0-9a-fA-F]{{8}})\s+[A-Za-z]\s+{name}$", symbols, re.MULTILINE)
+        if len(match) != 1:
+            raise AssertionError(f"Rocket Fly requires one native ELF symbol {name}")
+        addr = int(match[0], 16)
+        if not 0x02000000 <= addr <= 0x0203fffc or addr & 3 or addr in addresses:
+            raise AssertionError(f"Rocket Fly witness {name} does not have distinct aligned EWRAM")
+        addresses.append(addr)
+    return tuple(addresses)
+
+
 def prove(source: Path, mgba: Path, target: str, output: Path, *,
           map_smoke: bool = False, overworld_play: bool = False,
           trainer_battle: bool = False, flash_probe: bool = False,
-          rocket_fixture: bool = False) -> dict:
+          rocket_fixture: bool = False, rocket_fly_leg: bool = False) -> dict:
+    if rocket_fly_leg and (not rocket_fixture or not overworld_play or target != "emerald"):
+        raise ValueError("The Rocket Fly first-leg test currently requires an Emerald fixture")
     if rocket_fixture and not overworld_play:
         raise ValueError("Rocket Camp boot smoke requires native overworld play")
     if flash_probe and not trainer_battle:
@@ -145,6 +167,8 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
     if r7.run(["git", "-C", source, "status", "--porcelain"]).stdout.strip():
         raise AssertionError("Source adapter left the upstream repository dirty")
     rom, proof_address = verify_elf_probe(source, target, trainer_battle)
+    fly_addresses = rocket_fly_addresses(r7.run(
+        ["arm-none-eabi-nm", "-g", rom.with_suffix(".elf")]).stdout) if rocket_fly_leg else ()
     flash_address = 0
     if flash_probe:
         symbols = r7.run(["arm-none-eabi-nm", "-g", rom.with_suffix(".elf")]).stdout
@@ -282,13 +306,15 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
     cache_tokens = {}
     lifecycle_quiescent = {}
     flash_results = {}
+    rocket_fly_results = {}
     for enabled in (True, False):
-        def launch_phase(phase=None, private_save=None):
+        def launch_phase(phase=None, private_save=None, *, fly=False):
             return launcher.launch(
                 rom, manifest, resource_id, emulator=executable,
                 frames=3600 if trainer_battle else 1200, probe_address=proof_address,
                 expansion_dir=output, expansion_target=target,
                 expansion_overworld=overworld_play,
+                expansion_rocket=fly_addresses if fly else (),
                 expansion_trainer_battle=trainer_battle,
                 expansion_flash_phase=phase,
                 expansion_flash_save=private_save,
@@ -302,6 +328,14 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
         else:
             log = launch_phase().stdout
         label = "enabled" if enabled else "disabled"
+        if rocket_fly_leg:
+            fly_log = launch_phase(fly=True).stdout
+            marker = f"PASS_XGBA_ROCKET_FLY_FIRST_LEG target=emerald enabled={int(enabled)} "
+            line = next((line for line in fly_log.splitlines() if line.startswith(marker)), "")
+            if not line:
+                raise AssertionError(f"Missing measured Rocket Fly trip in {label} mode")
+            rocket_fly_results[label] = line.removeprefix(marker)
+            print(line, flush=True)
         if trainer_battle:
             expected = (f"PASS_XGBA_RHH_NATIVE_TRAINER_BATTLE "
                         f"target={target} enabled={int(enabled)}")
@@ -427,6 +461,10 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
                     [output / f"rhh-{target}-{'external' if enabled else 'fallback'}-{stage}.png"
                      for stage in ("00-initial-real-town","01-dpad-movement","02-after-north")]
                     if overworld_play else [output / f"expansion-{target}-{label}.png"])
+        if rocket_fly_leg:
+            mode = "external" if enabled else "fallback"
+            captures.extend(output / f"rhh-emerald-{mode}-rocket-{name}.png"
+                            for name in ("00-home", "01-fly-menu", "02-result"))
         from PIL import Image
         for filename in captures:
             if not filename.is_file() or filename.stat().st_size <= 64:
@@ -456,6 +494,7 @@ def prove(source: Path, mgba: Path, target: str, output: Path, *,
 
     report = {
         "rocket_fixture_build_boot_smoke": rocket_fixture,
+        "rocket_fly_first_leg": rocket_fly_results,
         "framework": "rh-hideout/pokeemerald-expansion",
         "release_tag": adapter.VALIDATED_RELEASE,
         "upstream_sha": upstream_sha,
@@ -553,12 +592,14 @@ def main() -> int:
     parser.add_argument("--flash-probe", action="store_true")
     parser.add_argument("--rocket-fixture", action="store_true",
                         help="stage the authored page and verify the fixture ROM boots (not Fly acceptance)")
+    parser.add_argument("--rocket-fly-leg", action="store_true",
+                        help="also replay the first-leg Fly input in fresh Emerald processes")
     args = parser.parse_args()
     report = prove(args.source, args.mgba, args.target, args.output,
                    map_smoke=args.map_smoke,
                    overworld_play=args.overworld_play,
                    trainer_battle=args.trainer_battle, flash_probe=args.flash_probe,
-                   rocket_fixture=args.rocket_fixture)
+                   rocket_fixture=args.rocket_fixture, rocket_fly_leg=args.rocket_fly_leg)
     print("PASS_XGBA_RHH_NATIVE_INTEGRATION",
           report["target"], report["upstream_sha"],
           report["native_mgba_sha"])

@@ -368,6 +368,7 @@ static void run_r10_real_firered_live_swap(struct mCore *core, uint32_t probe,
 #include "xgba_r16_emerald.h"
 #include "xgba_expansion_native.h"
 #include "xgba_expansion_overworld_native.h"
+#include "xgba_expansion_rocket_native.h"
 #include "xgba_r17_emerald_map.h"
 #include "xgba_r18_emerald_flash.h"
 #include "xgba_r19_connected_maps.h"
@@ -551,6 +552,7 @@ int main(int argc, char **argv)
     const char *expansion_dir = NULL;
     const char *expansion_target = NULL;
     int expansion_overworld = 0;
+    const char *expansion_rocket = NULL;
     int expansion_trainer_battle = 0;
     const char *r24_dir = NULL;
     uint64_t r24_probe = 0;
@@ -629,6 +631,8 @@ int main(int argc, char **argv)
             expansion_flash_save = argv[i];
         else if (!strcmp(argv[i], "--expansion-flash-probe") && ++i < argc && !expansion_flash_probe)
             expansion_flash_probe = parse_number(argv[i]);
+        else if (!strcmp(argv[i], "--expansion-rocket") && ++i < argc && !expansion_rocket)
+            expansion_rocket = argv[i];
         else if (!strcmp(argv[i], "--expansion-overworld") && !expansion_overworld)
             expansion_overworld = 1;
         else if (!strcmp(argv[i], "--expansion-trainer-battle") && !expansion_trainer_battle)
@@ -859,6 +863,9 @@ int main(int argc, char **argv)
     if (r24_dir && (!r24_probe || r24_probe>UINT32_MAX ||
          r16_dir || r17_dir || r19_dir || r19_battle_dir))
         fail("R24 requires bounded original Emerald ELF proof and exclusive mode");
+    if (expansion_rocket && (!expansion_dir || !expansion_overworld || !expansion_target
+            || strcmp(expansion_target,"emerald") || expansion_flash_phase || expansion_trainer_battle))
+        fail("Rocket Fly first-leg proof requires exclusive Emerald overworld mode");
     if (expansion_trainer_battle && (!expansion_dir || expansion_overworld))
         fail("RHH trainer battle mode needs the exclusive expansion native proof");
     if (expansion_dir && (!expansion_target || !probe || probe > UINT32_MAX ||
@@ -899,6 +906,9 @@ int main(int argc, char **argv)
         else if (expansion_trainer_battle)
             xgba_expansion_native_trainer_battle(core,(uint32_t)probe,expansion_target,
                                                  expansion_dir,&device,&resource,enabled);
+        else if (expansion_rocket)
+            xgba_expansion_native_rocket(core,(uint32_t)probe,expansion_rocket,expansion_dir,
+                                         &device,&resource,enabled);
         else if (expansion_overworld)
             xgba_expansion_native_overworld(core,(uint32_t)probe,expansion_target,
                                             expansion_dir,&device,&resource,enabled);

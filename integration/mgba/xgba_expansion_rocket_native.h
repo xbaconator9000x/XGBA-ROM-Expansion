@@ -1,0 +1,108 @@
+/* Emerald-only first leg. All inputs use mGBA's real keys; guest RAM is read
+ * only. This is deliberately not the NPC/reward/Flash acceptance gate. */
+#ifndef XGBA_EXPANSION_ROCKET_NATIVE_H
+#define XGBA_EXPANSION_ROCKET_NATIVE_H
+
+enum { ROCKET_READY, ROCKET_CURSOR, ROCKET_ATTEMPT, ROCKET_REFUSAL,
+       ROCKET_CONFIRM, ROCKET_DISPATCH, ROCKET_CANCEL, ROCKET_SYMBOL_COUNT };
+
+static void rocket_step(struct mCore *core, uint32_t keys, unsigned frames)
+{
+    core->setKeys(core, keys);
+    while (frames--)
+        core->runFrame(core);
+}
+
+static void rocket_press(struct mCore *core, uint32_t keys, unsigned settled)
+{
+    rocket_step(core, keys, 2);
+    rocket_step(core, 0, settled);
+}
+
+static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
+        const char *addresses, const char *directory, const struct XgbaGbaDevice *device,
+        const struct ResourceFile *resource, int enabled)
+{
+    uint32_t addr[ROCKET_SYMBOL_COUNT];
+    const char *value = addresses;
+    for (unsigned i=0; i<ROCKET_SYMBOL_COUNT; ++i) {
+        char *end = NULL;
+        unsigned long a = strtoul(value,&end,16);
+        if (end==value || *end!=(i+1u==ROCKET_SYMBOL_COUNT ? '\0' : ',')
+                || a<0x02000000ul || a>0x0203fffcUL || (a&3u))
+            fail("Rocket Fly witnesses require distinct aligned EWRAM ELF symbols");
+        for (unsigned j=0;j<i;++j)
+            if (addr[j]==a)
+                fail("Rocket Fly ELF symbols overlap");
+        addr[i]=(uint32_t)a;
+        if (*end) value=end+1;
+    }
+    const struct ExtraResourceFile *camp=NULL;
+    for (unsigned i=0;i<resource->extra_count;++i)
+        if (!strcmp(resource->extra[i].id,"rhh.m.0312.00"))
+            camp=&resource->extra[i];
+    if (!camp || camp->length!=392u || camp->complete_reads)
+        fail("Rocket Camp page missing or read before the Fly test");
+    #define RR(i) core->busRead32(core,addr[(i)])
+    #define RP(i) core->busRead32(core,probe+(i))
+    if (RP(RHH_LIVE_STATE)!=1u || RP(RHH_LIVE_LAYOUT)!=10u)
+        fail("Rocket Fly test did not boot at Emerald home");
+    for (unsigned i=0;i<ROCKET_SYMBOL_COUNT;++i)
+        if (RR(i))
+            fail("Rocket Fly witness changed before any player input");
+    rocket_step(core,0,90); /* let the location popup and native fade finish */
+    rhh_overworld_screen(core,directory,"emerald","rocket-00-home",enabled);
+    rocket_press(core,1u<<3,30); /* Start */
+    rocket_press(core,1u,90);    /* Pokemon */
+    rocket_press(core,1u,20);    /* first party member */
+    rocket_press(core,1u<<7,12); /* Summary -> Fly */
+    rocket_press(core,1u,100);
+    fprintf(stderr,"RHH Rocket Fly menu: ready=%u cursor=%u live_layout=%u\n",
+            RR(ROCKET_READY),RR(ROCKET_CURSOR),RP(RHH_LIVE_LAYOUT));
+    if (RR(ROCKET_READY)<3u || RR(ROCKET_CURSOR)!=0u)
+        fail("Rocket test did not open native Fly at Littleroot");
+    rocket_press(core,1u<<6,20);
+    rocket_press(core,1u<<6,20);
+    if (RR(ROCKET_CURSOR)!=1u)
+        fail("Rocket test could not move native Fly cursor to the Oldale slot");
+    rhh_overworld_screen(core,directory,"emerald","rocket-01-fly-menu",enabled);
+    rocket_press(core,1u,2);
+    if (RR(ROCKET_ATTEMPT)!=1u)
+        fail("Rocket test did not record exactly one physical A attempt");
+    if (enabled) {
+        if (RR(ROCKET_REFUSAL) || RR(ROCKET_CONFIRM)!=1u || RR(ROCKET_DISPATCH)
+                || camp->complete_reads!=1u)
+            fail("Rocket Fly preflight must precede native warp and fetch exactly once");
+        for (unsigned f=0;f<900u && RP(RHH_LIVE_LAYOUT)!=786u;++f)
+            rocket_step(core,0,1);
+        rocket_step(core,0,80);
+        if (RR(ROCKET_DISPATCH)!=1u || RR(ROCKET_CANCEL) || RP(RHH_LIVE_LAYOUT)!=786u
+                || RP(RHH_LIVE_X)!=7u || RP(RHH_LIVE_Y)!=9u || camp->complete_reads<2u
+                || device->failed_reads)
+            fail("Rocket Fly arrival lacks native landing and a separate authenticated field read");
+    } else {
+        if (RR(ROCKET_REFUSAL)!=1u || RR(ROCKET_CONFIRM) || RR(ROCKET_DISPATCH)
+                || camp->complete_reads || device->successful_reads || device->failed_reads)
+            fail("Rocket Fly provider-off run did not refuse travel without a provider read");
+        const uint32_t field_frames=RP(RHH_LIVE_FRAMES), menu_frames=RR(ROCKET_READY);
+        rocket_step(core,0,16);
+        if (RR(ROCKET_READY)<=menu_frames || RP(RHH_LIVE_FRAMES)!=field_frames)
+            fail("Refused player must remain in native Fly until pressing B");
+        rocket_press(core,1u<<1,100); /* Fly map -> party via stock callbacks */
+        rocket_press(core,1u<<1,100); /* Party -> overworld with Start menu */
+        rocket_press(core,1u<<1,25);  /* Close Start menu */
+        if (RR(ROCKET_CANCEL)!=1u || RR(ROCKET_DISPATCH) || RP(RHH_LIVE_LAYOUT)!=10u
+                || RP(RHH_LIVE_FRAMES)<=field_frames || device->successful_reads || device->failed_reads)
+            fail("Rocket Fly cancellation did not give control back on the home map");
+    }
+    if (RP(RHH_PAGE_RESIDENT) || RP(RHH_LEASE_OWNER) || RP(RHH_GFX_PENDING))
+        fail("Rocket Fly test left an outstanding resource lease");
+    rhh_overworld_screen(core,directory,"emerald","rocket-02-result",enabled);
+    printf("PASS_XGBA_ROCKET_FLY_FIRST_LEG target=emerald enabled=%d "
+           "attempts=%u refusals=%u confirms=%u dispatches=%u cancels=%u layout=%u camp_reads=%u\n",
+           enabled,RR(ROCKET_ATTEMPT),RR(ROCKET_REFUSAL),RR(ROCKET_CONFIRM),
+           RR(ROCKET_DISPATCH),RR(ROCKET_CANCEL),RP(RHH_LIVE_LAYOUT),camp->complete_reads);
+    #undef RP
+    #undef RR
+}
+#endif
