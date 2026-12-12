@@ -1,5 +1,12 @@
 /* Included only by the opt-in Emerald fixture's region_map.c. */
-enum { XGBA_ROCKET, XGBA_HOENN, XGBA_JOHTO, XGBA_FIRERED, XGBA_CAMPAIGNS };
+enum { XGBA_ROCKET, XGBA_HOENN, XGBA_JOHTO, XGBA_FIRERED,
+#ifdef XGBA_CAMPAIGN_MONOMYTH
+    XGBA_MONOMYTH,
+#endif
+#ifdef XGBA_CAMPAIGN_UNBOUND
+    XGBA_UNBOUND,
+#endif
+    XGBA_CAMPAIGNS };
 enum { XGBA_FLY_VISITED = FLAG_UNUSED_0x271 };
 struct XgbaCampaignTown
 {
@@ -10,6 +17,12 @@ struct XgbaCampaignTown
 #ifdef XGBA_CAMPAIGN_MAP_ART
 static const u8 sXgbaCampaignNames[][24] = {
     _("Team Rocket · Johto"), _("Emerald · Hoenn"), _("Heart & Soul · Johto"), _("FireRed · Kanto"),
+#ifdef XGBA_CAMPAIGN_MONOMYTH
+    _("Monomyth · Athanto"),
+#endif
+#ifdef XGBA_CAMPAIGN_UNBOUND
+    _("Unbound · Base"),
+#endif
 };
 /* Native keypad glyphs, the same graphics used by the PokéNav help bar.
  * BG0 tiles 0x140..0x147 are beyond the stock Fly text and frame tiles. */
@@ -51,6 +64,12 @@ static const struct XgbaCampaignTown sXgbaCampaignTowns[][2] = {
     {{MAP_XGBA_GOLDENROD, 39, 24, 2, 3, COMPOUND_STRING("Goldenrod City")}},
 #endif
     {{MAP_XGBA_PALLET, 11, 13, 3, 4, COMPOUND_STRING("Pallet Town")}},
+#ifdef XGBA_CAMPAIGN_MONOMYTH
+    {{MAP_XGBA_MONOMYTH_OUTSIDE, 40, 22, 9, 8, COMPOUND_STRING("Chamomile Town")}},
+#endif
+#ifdef XGBA_CAMPAIGN_UNBOUND
+    {{MAP_XGBA_UNBOUND_SHADOW_BASE, 1, 2, 8, 9, COMPOUND_STRING("Shadow Base")}},
+#endif
 };
 EWRAM_DATA volatile u32 gXgbaCampaignFlyWitness[5] = {0};
 static u8 sXgbaCampaignPage, sXgbaCampaignTown;
@@ -87,6 +106,11 @@ static void XgbaCampaignBegin(void)
         for (u8 slot = 0; slot < 2; ++slot)
             if (XgbaCampaignIsTown(&sXgbaCampaignTowns[page][slot], group, number))
                 sXgbaCampaignPage = page;
+#ifdef XGBA_CAMPAIGN_MONOMYTH
+    if ((group==MAP_GROUP(MAP_XGBA_MONOMYTH_LOWER) && number==MAP_NUM(MAP_XGBA_MONOMYTH_LOWER))
+        || (group==MAP_GROUP(MAP_XGBA_MONOMYTH_ROOM) && number==MAP_NUM(MAP_XGBA_MONOMYTH_ROOM)))
+        sXgbaCampaignPage=XGBA_MONOMYTH;
+#endif
     sXgbaCampaignTown = 0;
 #ifdef XGBA_CAMPAIGN_MAP_ART
     XgbaCampaignDrawShoulderIcons();
@@ -156,6 +180,16 @@ static void XgbaCampaignPositionMarker(void)
         return;
     switch (sXgbaCampaignPage)
     {
+#ifdef XGBA_CAMPAIGN_MONOMYTH
+    case XGBA_MONOMYTH:
+#endif
+#ifdef XGBA_CAMPAIGN_UNBOUND
+    case XGBA_UNBOUND:
+#endif
+#if defined(XGBA_CAMPAIGN_MONOMYTH) || defined(XGBA_CAMPAIGN_UNBOUND)
+        cursor->invisible=TRUE; /* landing raster, not a regional chart */
+        return;
+#endif
     case XGBA_ROCKET:
         x=6; y=3; /* H&S solo Johto chart: Ecruteak */
         break;
@@ -197,6 +231,22 @@ static void XgbaCampaignSwapArt(void)
         DecompressDataWithHeaderVram(map->regionMapTilemap, (u16 *)BG_SCREEN_ADDR(28));
         CpuCopy16(map->regionMapPalette,palette,paletteBytes);
     }
+#ifdef XGBA_CAMPAIGN_MONOMYTH
+    else if (sXgbaCampaignPage==XGBA_MONOMYTH)
+    {
+        valid = XgbaCampaignCopyArt("new.monooutside.preview_gfx.00", (void *)BG_CHAR_ADDR(2), 16384u, FALSE)
+            && XgbaCampaignCopyArt("new.monooutside.preview_grid.00", (void *)BG_SCREEN_ADDR(28), 4096u, FALSE)
+            && XgbaCampaignCopyArt("new.monooutside.preview_palette.00", palette, sizeof(palette), FALSE);
+    }
+#endif
+#ifdef XGBA_CAMPAIGN_UNBOUND
+    else if (sXgbaCampaignPage==XGBA_UNBOUND)
+    {
+        valid = XgbaCampaignCopyArt("new.shadowbase.preview_gfx.00", (void *)BG_CHAR_ADDR(2), 16384u, FALSE)
+            && XgbaCampaignCopyArt("new.shadowbase.preview_grid.00", (void *)BG_SCREEN_ADDR(28), 4096u, FALSE)
+            && XgbaCampaignCopyArt("new.shadowbase.preview_palette.00", palette, sizeof(palette), FALSE);
+    }
+#endif
     else
     {
         valid = XgbaCampaignCopyArt("hns.fly.johto.gfx.00", (u16 *)BG_CHAR_ADDR(2), 2656u, TRUE)
@@ -267,7 +317,8 @@ static bool8 XgbaCampaignHandleInput(void)
     else if (JOY_NEW(A_BUTTON))
     {
         const struct XgbaCampaignTown *town = &sXgbaCampaignTowns[sXgbaCampaignPage][sXgbaCampaignTown];
-        if ((sXgbaCampaignTown && !FlagGet(XGBA_FLY_VISITED + town->visitBit))
+        if ((town->providerWorld >= 6u && gXgbaCampaignFlyWitness[4] != sXgbaCampaignPage+1u)
+            || (sXgbaCampaignTown && !FlagGet(XGBA_FLY_VISITED + town->visitBit))
             || (town->providerWorld && !XgbaThreeWorldQueue(town->providerWorld, MAP_GROUP(town->map), MAP_NUM(town->map))))
             ++gXgbaCampaignFlyWitness[3];
         else

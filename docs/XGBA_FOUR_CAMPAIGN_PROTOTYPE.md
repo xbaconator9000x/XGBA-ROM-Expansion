@@ -257,3 +257,32 @@ belongs in the draft's source history.
 No donor ROMs, extracted assets, scripts, data or saves should be added
 to Git. Native faults are test-harness checks, not a cue to remove the
 existing integrity or capacity gates.
+
+## Separately gated Monomyth and Unbound native landings
+
+With the optional Monomyth and Unbound pages enabled, the native Fly
+picker has two additional pages with L/R cycling. The previews are
+generated from the hash-pinned donor terrain itself, not donor regional
+town-map charts. Nothing adds the donor ROM, extracted pages, or native
+recordings to Git. These options are off by default.
+
+- Monomyth: Fly to Chamomile Town in Athanto (donor 00:00, 54×55),
+  land at the original home's exterior egress (40,22), and walk under
+  native input. Saving at (40,24) and opening a fresh emulator with
+  the saved Flash preserved the party and campaign visit state. Native
+  Fly back to Littleroot then passed. This is not the Monty cutscene or
+  an import of the full opener. The extracted indoor geometry is not
+  linked from this Fly landing.
+- Unbound: Fly to Shadow Base (donor 04:0A, 33×25), land at its
+  genuine first-control tile (1,2), walk to (1,4), save and cold
+  Continue with the same party and independent visit state. This is
+  an isolated, one-way private test fixture; the original exit and
+  progression have not been ported. Do not enable it as a playable
+  release.
+
+The native acceptance path checks the real Fly picker, map-art witness,
+landing, movement, stock Save, and fresh mGBA Continue. Both routes
+preserved authenticated party contents and the expected distinct visit
+masks (Monomyth 0x102, Unbound 0x202); physical Flash bytes did not change
+during the subsequent Continue. A 16-byte RTC footer emitted by mGBA is
+not part of its 128 KiB NOR data and is excluded from that comparison.

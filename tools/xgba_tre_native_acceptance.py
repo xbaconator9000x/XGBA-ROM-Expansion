@@ -38,7 +38,13 @@ cli.add_argument("--campaign-rocket-first",action="store_true")
 cli.add_argument("--campaign-wild-catch",action="store_true")
 cli.add_argument("--campaign-rocket-warehouse",action="store_true")
 cli.add_argument("--campaign-tre-rom",type=Path)
+cli.add_argument("--campaign-monomyth-pages",type=Path)
+cli.add_argument("--campaign-unbound-pages",type=Path)
+cli.add_argument("--new-donor-check",choices=("monomyth","unbound"))
 args=cli.parse_args()
+if bool(args.new_donor_check) != bool(args.campaign_monomyth_pages or args.campaign_unbound_pages):
+ cli.error("An explicit donor replay must match private new campaign pages")
+os.environ.pop("XGBA_NATIVE_NEW_DONOR",None)
 if args.campaign_rocket_warehouse != bool(args.campaign_tre_rom):
  cli.error("Warehouse needs its pinned TRE donor ROM")
 if args.campaign_rocket_warehouse and (not args.campaign_rocket_first or args.campaign_wild_catch):
@@ -104,6 +110,15 @@ if args.campaign_firered_starter != bool(ident.get("campaign_firered_starter")):
  cli.error("FireRed starter acceptance must match the private native build")
 if args.campaign_firered_starter:
  os.environ["XGBA_NATIVE_CAMPAIGN_FIRERED_STARTER"]="1"
+if args.new_donor_check:
+ labels=ident.get("new_campaign_layouts",{})
+ if bool(args.campaign_monomyth_pages) != ("monooutside" in labels) or bool(args.campaign_unbound_pages) != ("shadowbase" in labels):
+  cli.error("Private donor pages must match dedicated native build")
+ m=args.new_donor_check=="monomyth"
+ chosen="monooutside" if m else "shadowbase"
+ if chosen not in labels: cli.error("Missing exact requested donor landing")
+ page=4 if m or not args.campaign_monomyth_pages else 5
+ os.environ["XGBA_NATIVE_NEW_DONOR"]=",".join(map(str,(page,labels[chosen][0],40 if m else 1,22 if m else 2,8 if m else 9)))
 if args.campaign_rocket_warehouse != bool(ident.get("campaign_rocket_warehouse")):
  cli.error("Warehouse stage must match the matching private build")
 if args.campaign_rocket_warehouse:
@@ -267,6 +282,11 @@ if args.campaign_rocket_warehouse:
  with TemporaryDirectory(dir=priv) as tmp:
   pack_world(args.campaign_tre_rom.resolve(),args.campaign_hns_decoder.resolve(),Path(tmp),
              priv/'runtime-sidecar.bin',ident['campaign_rocket_warehouse'],resources)
+if args.new_donor_check:
+ from xgba_new_campaign_pages import append
+ for k,path in (("monomyth",args.campaign_monomyth_pages),("unbound",args.campaign_unbound_pages)):
+  if path:
+   append(k,path.resolve(),priv/'runtime-sidecar.bin',ident["new_campaign_layouts"],resources)
 boot='expansion.emerald.bridge'
 manifest=priv/'runtime-sidecar.json'
 manifest.write_text(json.dumps(dict(format=s.FORMAT,version=s.VERSION,source_identity=dict(id='rhh-emerald-burned-tower',sha256=hashlib.sha256(rom.read_bytes()).hexdigest()),data_file='runtime-sidecar.bin',resources=[dict(id=boot,offset=a.RESOURCE_OFFSET,length=a.RESOURCE_SIZE,sha256=hashlib.sha256(a.PAGE_PAYLOAD).hexdigest())]+resources)))
@@ -277,6 +297,29 @@ if args.campaign_rocket_warehouse:
                       expansion_dir=priv,expansion_target='emerald',expansion_overworld=True,
                       expansion_rocket=addresses,extra_resource_ids=tuple(x['id'] for x in resources))
  print(next(line for line in result.stdout.splitlines() if line.startswith("PASS_XGBA_CAMPAIGN_WAREHOUSE")),flush=True)
+ raise SystemExit(0)
+if args.new_donor_check:
+ save=priv/'runtime-private.sav'
+ save.write_bytes(b'\xff'*0x20000)
+ kwargs=dict(emulator=emulator,frames=1200,probe_address=probe,expansion_dir=priv,
+             expansion_target='emerald',expansion_overworld=True,expansion_rocket=addresses,
+             rocket_flash=save,extra_resource_ids=tuple(x["id"] for x in resources))
+ live=launch.launch(rom,manifest,boot,**kwargs)
+ first=next(l for l in live.stdout.splitlines() if l.startswith("PASS_XGBA_CAMPAIGN_NEW_DONOR_LIVE"))
+ print(first,flush=True)
+ physical=save.read_bytes()
+ if len(physical) not in (0x20000,0x20010):
+  raise AssertionError(f"Unexpected native save size {len(physical)}")
+ # mGBA may append its 16-byte RTC metadata. Continue on a public-ABI-sized
+ # copy of the exact NOR bytes; preserve the original emulator file as evidence.
+ verify_save=priv/'runtime-cold-copy.sav'
+ verify_save.write_bytes(physical[:0x20000])
+ delta=hashlib.sha256(physical[:0x20000]).hexdigest()
+ cold=launch.launch(rom,manifest,boot,rocket_continue=True,**dict(kwargs,rocket_flash=verify_save))
+ second=next(l for l in cold.stdout.splitlines() if l.startswith("PASS_XGBA_CAMPAIGN_NEW_DONOR_COLD"))
+ assert re.search("party=([0-9a-f]+)",first)[1]==re.search("party=([0-9a-f]+)",second)[1]
+ assert hashlib.sha256(verify_save.read_bytes()[:0x20000]).hexdigest()==delta
+ print(second,"flash_unchanged=1",flush=True)
  raise SystemExit(0)
 if args.campaign_power_cut is not None:
  if not args.campaign_map_art: cli.error("--campaign-power-cut requires the full map-art fixture")

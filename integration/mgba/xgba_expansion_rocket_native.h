@@ -13,6 +13,7 @@ enum { ROCKET_READY, ROCKET_CURSOR, ROCKET_ATTEMPT, ROCKET_REFUSAL,
 /* Only enabled gameplay is recorded here. Each PNG is the actual LCD sampled
  * every five emulated frames, in chronological order, never a composited shot. */
 static const char *rocket_record_directory;
+static const char *rocket_record_prefix="rocket-record";
 static unsigned rocket_record_ticks;
 static unsigned rocket_record_limit=12000u;
 
@@ -24,8 +25,8 @@ static void rocket_step(struct mCore *core, uint32_t keys, unsigned frames)
         if (rocket_record_directory && rocket_record_ticks++ % 5u == 0u) {
             char path[1024];
             if (rocket_record_ticks>rocket_record_limit
-                    || snprintf(path,sizeof(path),"%s/rocket-record-%04u.png",
-                                rocket_record_directory,(rocket_record_ticks-1u)/5u)>=(int)sizeof(path))
+                    || snprintf(path,sizeof(path),"%s/%s-%04u.png",
+                                rocket_record_directory,rocket_record_prefix,(rocket_record_ticks-1u)/5u)>=(int)sizeof(path))
                 fail("Rocket gameplay frame capture exceeded its bound");
             save_native_frame(core,path);
         }
@@ -668,6 +669,86 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
         rocket_step(core,0,35);
         rocket_record_directory=NULL;
         puts("PASS_XGBA_CAMPAIGN_WAREHOUSE start=2,6 guard=2,5 step_back=2,6 original_dialogue=1");
+        return;
+    }
+    const char *new_donor=getenv("XGBA_NATIVE_NEW_DONOR");
+    if (new_donor) {
+        unsigned page=0,layout=0,x=0,y=0,bit=0;
+        if (sscanf(new_donor,"%u,%u,%u,%u,%u",&page,&layout,&x,&y,&bit)!=5
+                || page<4u || page>5u || layout<790u || layout>794u || bit<8u || bit>9u
+                || !enabled || !write_flash)
+            fail("Invalid verified donor acceptance configuration");
+        unsigned mask=2u|(1u<<bit);
+        if (cold) {
+            rocket_step(core,0,300);
+            for (unsigned i=0;i<8u && !RC(ROCKET_CONTINUE_MENU);++i)
+                rocket_press(core,1u<<3,110);
+            if (!RC(ROCKET_CONTINUE_MENU) || RC(ROCKET_CONTINUE_SELECTED))
+                fail("Donor Flash did not reach unchanged native Continue");
+            for (unsigned i=0;i<5u && !RC(ROCKET_CONTINUE_SELECTED);++i)
+                rocket_press(core,1u,90);
+            for (unsigned i=0;i<720u && !(RC(ROCKET_FIELD)&0x80000000u);++i)
+                rocket_step(core,0,1);
+            if (!RC(ROCKET_CONTINUE_SELECTED)||RC(ROCKET_FIELD_LAYOUT)!=layout||
+                WC(2)!=mask||PC(RHH_LIVE_X)!=x||PC(RHH_LIVE_Y)!=y+2||
+                RC(ROCKET_FIELD)!=0x80000000u||device->failed_reads)
+                fail("Cold Continue did not restore the exact donor map, coordinate, and visit bit");
+            SCREEN("campaign-new-donor-cold");
+            const uint32_t savedParty=core->busRead32(core,party_addr);
+            if (bit==8u) {
+                rocket_record_directory=directory;
+                rocket_record_prefix="rocket-cold-record";
+                rocket_record_ticks=0;
+                rocket_record_limit=3800u;
+                rocket_step(core,0,40);
+                rocket_open_fly(core);
+                for (unsigned i=0;i<6u && WC(0)!=1u;++i) rocket_press(core,1u<<9,24);
+                if (WC(0)!=1u || WC(4)!=2u) fail("Monomyth could not page back to Emerald");
+                rocket_press(core,1u,2);
+                for (unsigned i=0;i<1500u && (RC(ROCKET_FIELD_LAYOUT)!=10u || !(RC(ROCKET_FIELD)&0x80000000u));++i)
+                    rocket_step(core,0,1);
+                if (RC(ROCKET_FIELD_LAYOUT)!=10u || WC(2)!=mask || device->failed_reads ||
+                    core->busRead32(core,party_addr)!=savedParty)
+                    fail("Monomyth return changed the current party or a visit bit");
+                rocket_step(core,0,70);
+                SCREEN("campaign-new-donor-return-to-hoenn");
+                rocket_record_directory=NULL;
+            }
+            printf("PASS_XGBA_CAMPAIGN_NEW_DONOR_COLD layout=%u visit=%x party=%08x fly_back=%u\n",
+                   layout,mask,savedParty,bit==8u);
+            return;
+        }
+        rocket_step(core,0,95);
+        if (RC(ROCKET_FIELD_LAYOUT)!=10u || WC(2)!=2u || RC(ROCKET_FIELD)!=0x80000000u)
+            fail("New campaign native replay must begin with only Hoenn visited");
+        const uint32_t oldParty=core->busRead32(core,party_addr);
+        rocket_record_directory=directory;
+        rocket_record_ticks=0;
+        rocket_record_limit=4200u;
+        rocket_open_fly(core);
+        for (unsigned i=0;i<6u && WC(0)!=page;++i) rocket_press(core,1u<<8,24);
+        if (WC(0)!=page||WC(4)!=page+1u||WC(2)!=2u)
+            fail("L/R did not open the authenticated landing preview or touched visit flags too early");
+        SCREEN("campaign-new-donor-fly-preview");
+        rocket_press(core,1u,2);
+        for (unsigned i=0;i<1500u && (RC(ROCKET_FIELD_LAYOUT)!=layout || !(RC(ROCKET_FIELD)&0x80000000u));++i)
+             rocket_step(core,0,1);
+        if (RC(ROCKET_FIELD_LAYOUT)!=layout||WC(2)!=mask||PC(RHH_LIVE_X)!=x||PC(RHH_LIVE_Y)!=y||
+            RC(ROCKET_FIELD)!=0x80000000u||device->failed_reads)
+            fail("Native Fly did not land at the donor's measured control tile");
+        SCREEN("campaign-new-donor-arrival");
+        for (unsigned i=0;i<240u && PC(RHH_LIVE_Y)<y+2;++i)
+            rocket_step(core,1u<<7,1);
+        rocket_step(core,0,36);
+        if (RC(ROCKET_FIELD_LAYOUT)!=layout||PC(RHH_LIVE_X)!=x||PC(RHH_LIVE_Y)!=y+2||
+            WC(2)!=mask||core->busRead32(core,party_addr)!=oldParty)
+            fail("Donor native walking did not preserve shared state");
+        SCREEN("campaign-new-donor-moved");
+        rocket_campaign_save(core,addr,0u,0u);
+        rocket_step(core,0,215);
+        SCREEN("campaign-new-donor-saved");
+        rocket_record_directory=NULL;
+        printf("PASS_XGBA_CAMPAIGN_NEW_DONOR_LIVE layout=%u visit=%x party=%08x\n",layout,mask,oldParty);
         return;
     }
     const uint32_t all_towns = 0x1bu; /* Oldale remains unvisited. */
