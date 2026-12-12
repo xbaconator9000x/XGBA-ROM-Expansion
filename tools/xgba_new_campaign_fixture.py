@@ -206,3 +206,28 @@ void XgbaMonomythQueueOutside(struct ScriptContext *ctx)
 
 '''
     return _one(s,needle,code+needle+"\n    gXgbaMonomythWitness[3]=FlagGet(FLAG_UNUSED_0x27B);","Isolate the Monomyth clock state from other campaign scripts")
+
+
+def save_menu(s, monomyth, unbound):
+    """Name the exact imported map without impersonating a stock healing location."""
+    extra = []
+    if monomyth:
+        for role in ("monooutside", "monoroom", "monolower"):
+            extra.append((ROOMS[role][1], "CHAMOMILE TOWN"))
+    if unbound:
+        extra.append((ROOMS["shadowbase"][1], "SHADOW BASE"))
+    for map_id, name in extra:
+        s = _one(
+            s,
+            "        GetMapNameGeneric(string, gMapHeader.regionMapSectionId);",
+            f"""        if (gSaveBlock1Ptr->location.mapGroup == MAP_GROUP({map_id})
+         && gSaveBlock1Ptr->location.mapNum == MAP_NUM({map_id}))
+        {{
+            static const u8 sLocation[] = _("{name}");
+            StringCopy(string, sLocation);
+            break;
+        }}
+        GetMapNameGeneric(string, gMapHeader.regionMapSectionId);""",
+            "Use exact imported map to identify Save location",
+        )
+    return s

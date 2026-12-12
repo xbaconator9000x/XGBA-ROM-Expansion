@@ -577,6 +577,7 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                     base[src/"src/overworld.c"]=lambda s:warehouse_fx.overworld(prev_open(s))
                     base[RUNTIME_3]=lambda s:warehouse_fx.runtime(prev_runtime(s))
                 if imports:
+                    base[src/"src/menu.c"]=lambda s:new_campaign_fx.save_menu(s,campaign_monomyth,campaign_unbound)
                     prev_import=base[RUNTIME_3]
                     base[RUNTIME_3]=lambda s:new_campaign_fx.runtime(prev_import(s),campaign_monomyth,campaign_unbound,bool(warehouse))
                 if campaign_monomyth:

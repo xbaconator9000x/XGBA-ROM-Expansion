@@ -286,3 +286,8 @@ preserved authenticated party contents and the expected distinct visit
 masks (Monomyth 0x102, Unbound 0x202); physical Flash bytes did not change
 during the subsequent Continue. A 16-byte RTC footer emitted by mGBA is
 not part of its 128 KiB NOR data and is excluded from that comparison.
+
+The stock Save panel displays CHAMOMILE TOWN / SHADOW BASE for the
+matching native shell map group and number. This is a names-only
+override; it does not register either shell as a stock healing or Fly
+region-map entry.
