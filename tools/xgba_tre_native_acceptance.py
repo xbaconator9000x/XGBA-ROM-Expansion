@@ -34,7 +34,12 @@ cli.add_argument("--campaign-johto-starter",action="store_true",help="Independen
 cli.add_argument("--campaign-hns-rom",type=Path)
 cli.add_argument("--campaign-hns-decoder",type=Path)
 cli.add_argument("--campaign-map-art",action="store_true",help="Use source-specific rendered campaign maps in the Fly picker")
+cli.add_argument("--campaign-rocket-first",action="store_true")
 args=cli.parse_args()
+if args.campaign_rocket_first and (not args.campaign_map_art or args.campaign_power_cut is not None):
+ cli.error("--campaign-rocket-first requires map-art and is separate from Flash power cut")
+os.environ.pop("XGBA_NATIVE_CAMPAIGN_ROCKET_FIRST",None)
+if args.campaign_rocket_first: os.environ["XGBA_NATIVE_CAMPAIGN_ROCKET_FIRST"]="1"
 if args.campaign_map_art and not args.campaign_johto_starter:
  cli.error("--campaign-map-art requires --campaign-johto-starter")
 if args.campaign_johto_starter and (not args.campaign_firered_starter or not args.campaign_hns_rom or not args.campaign_hns_decoder):
@@ -302,6 +307,8 @@ try:
     elm_line=next((line for line in r.stdout.splitlines() if line.startswith(elm_key)),None)
     if not elm_line: raise AssertionError(f"Missing native Elm starter witness: {stage}")
     print(elm_line,flush=True)
+   if args.campaign_rocket_first and stage=="positive":
+    print(next(line for line in r.stdout.splitlines() if line.startswith("PASS_XGBA_CAMPAIGN_ROCKET_FIRST")),flush=True)
    if stage=="positive":
     party_saved=re.search(r"party=([0-9a-f]{8})",line)[1]
     if args.campaign_map_art:
@@ -313,7 +320,8 @@ try:
      charts={}
      for page in ("rocket","hoenn","johto","firered"):
       # Audit visible world geometry and frame only; ignore page/destination labels below Y=128.
-      with Image.open(priv/f"rhh-emerald-external-campaign-fly-{page}.png") as lcd:
+      capture="rocket-revisit" if args.campaign_rocket_first and page=="rocket" else page
+      with Image.open(priv/f"rhh-emerald-external-campaign-fly-{capture}.png") as lcd:
        if lcd.size!=(240,160): raise AssertionError("Only actual native LCD frame dimensions qualify")
        charts[page]=list(lcd.convert("RGB").crop((0,0,240,128)).getdata())
      for left,right in combinations(charts,2):

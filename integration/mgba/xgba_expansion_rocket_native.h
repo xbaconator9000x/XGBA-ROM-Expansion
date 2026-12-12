@@ -505,6 +505,7 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     #define RC(n) core->busRead32(core,addr[(n)])
     #define PC(n) core->busRead32(core,probe+(n))
     #define SCREEN(name) rhh_overworld_screen(core,directory,"emerald",name,enabled)
+    const bool rocket_first=getenv("XGBA_NATIVE_CAMPAIGN_ROCKET_FIRST")!=NULL;
     const bool flash_baseline=getenv("XGBA_CAMPAIGN_FLASH_BASELINE")!=NULL;
     const char *flash_cut=getenv("XGBA_CAMPAIGN_FLASH_CUT");
     const char *flash_recover=getenv("XGBA_CAMPAIGN_FLASH_RECOVER");
@@ -616,8 +617,11 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     }
     rocket_step(core,0,90);
     const uint32_t team = core->busRead32(core,party_addr);
-    if (!team || WC(2)!=2u || PC(RHH_LIVE_LAYOUT)!=10u)
-        fail("Campaign fixture should start at Littleroot with exactly its initial visit");
+    const bool direct=rocket_first && enabled;
+    if (!team || WC(2)!=(direct?1u:2u) || PC(RHH_LIVE_LAYOUT)!=(direct?786u:10u)
+        || (direct && (RC(ROCKET_FIELD)!=0x80000000u || PC(RHH_LIVE_X)!=14u ||
+                      PC(RHH_LIVE_Y)!=5u || RC(ROCKET_CONFIRM)||RC(ROCKET_DISPATCH))))
+        fail("Campaign fixture did not reach the expected first playable map under stock New Game");
     if (starter && (SC(0) || SC(1)!=6u || SC(2) || SC(3) || SC(4)))
         fail("Starting Hoenn event must be untouched with exactly six travelling Pokémon");
     if (flash_baseline) {
@@ -628,24 +632,29 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
         printf("PASS_XGBA_CAMPAIGN_FLASH_BASELINE party=%08x\n",team);
         return;
     }
-    rocket_open_fly(core);
-    rocket_press(core,1u<<9,20); /* native L: Hoenn -> Rocket */
-    if (WC(0)!=0u || WC(1)!=0u || (map_art && WC(4)!=(enabled ? 1u : 0u)))
-        fail("Native L did not cycle to Rocket Edition with the correct authenticated backdrop");
-    SCREEN("campaign-fly-rocket");
-    rocket_press(core,1u,2);
-    if (!enabled) {
-        rocket_step(core,0,120);
-        if (WC(3)!=1u || RC(ROCKET_CONFIRM) || WC(2)!=2u || PC(RHH_LIVE_LAYOUT)!=10u)
-            fail("Provider-off Rocket was not declined before travel");
-        rocket_press(core,1u<<1,120);
-        puts("PASS_XGBA_CAMPAIGN_DISABLED rocket_refused=1");
-        return;
+    if (direct) {
+        SCREEN("campaign-rocket-first-control");
+        puts("PASS_XGBA_CAMPAIGN_ROCKET_FIRST location=burned_tower initial_visits=01 initial_flights=0");
+    } else {
+        rocket_open_fly(core);
+        rocket_press(core,1u<<9,20); /* native L: Hoenn -> Rocket */
+        if (WC(0)!=0u || WC(1)!=0u || (map_art && WC(4)!=(enabled ? 1u : 0u)))
+            fail("Native L did not cycle to Rocket Edition with the correct authenticated backdrop");
+        SCREEN("campaign-fly-rocket");
+        rocket_press(core,1u,2);
+        if (!enabled) {
+            rocket_step(core,0,120);
+            if (WC(3)!=1u || RC(ROCKET_CONFIRM) || WC(2)!=2u || PC(RHH_LIVE_LAYOUT)!=10u)
+                fail("Provider-off Rocket was not declined before travel");
+            rocket_press(core,1u<<1,120);
+            puts("PASS_XGBA_CAMPAIGN_DISABLED rocket_refused=1");
+            return;
+        }
+        for (unsigned i=0;i<1500u && (RC(ROCKET_FIELD_LAYOUT)!=786u || !(RC(ROCKET_FIELD)&0x80000000u));++i)
+            rocket_step(core,0,1);
+        if (RC(ROCKET_FIELD_LAYOUT)!=786u || WC(2)!=3u)
+            fail("First Rocket arrival did not commit its independent visit");
     }
-    for (unsigned i=0;i<1500u && (RC(ROCKET_FIELD_LAYOUT)!=786u || !(RC(ROCKET_FIELD)&0x80000000u));++i)
-        rocket_step(core,0,1);
-    if (RC(ROCKET_FIELD_LAYOUT)!=786u || WC(2)!=3u)
-        fail("First Rocket arrival did not commit its independent visit");
     SCREEN("campaign-rocket-arrival");
     for (unsigned i=0;i<180u && PC(RHH_LIVE_Y)>4u;++i)
         rocket_step(core,1u<<6,1);
@@ -682,7 +691,7 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
             rocket_press(core,1u<<7,20);
             if (WC(1)!=1u) fail("Native Down did not select the second Hoenn slot");
             rocket_press(core,1u,30);
-            if (WC(3)!=1u || WC(2)!=3u || RC(ROCKET_FIELD_LAYOUT)!=786u)
+            if (WC(3)!=1u || WC(2)!=(direct?1u:3u) || RC(ROCKET_FIELD_LAYOUT)!=786u)
                 fail("Unvisited Oldale selection changed campaign or visited bits");
             SCREEN("campaign-unvisited-refused");
             rocket_press(core,1u<<6,20);
@@ -786,8 +795,8 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     rocket_campaign_save(core,addr,0u,cut_threshold);
     SCREEN("campaign-native-saved");
     if (map_art) puts("PASS_XGBA_CAMPAIGN_MAP_ART native_art_pages=4 source_johto=1 rocket_chrome=1");
-    printf("PASS_XGBA_CAMPAIGN_ROUNDTRIP visited=%02x party=%08x flights=6 reward=1 unvisited_refused=1\n",
-           WC(2),core->busRead32(core,party_addr));
+    printf("PASS_XGBA_CAMPAIGN_ROUNDTRIP visited=%02x party=%08x flights=%u reward=1 unvisited_refused=1\n",
+           WC(2),core->busRead32(core,party_addr),direct?5u:6u);
     #undef SC
     #undef SCREEN
     #undef PC

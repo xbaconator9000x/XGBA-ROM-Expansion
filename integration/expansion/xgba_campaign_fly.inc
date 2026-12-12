@@ -7,9 +7,16 @@ struct XgbaCampaignTown
     u8 x, y, providerWorld, visitBit;
     const u8 *name;
 };
+#ifdef XGBA_CAMPAIGN_MAP_ART
+static const u8 sXgbaCampaignNames[][24] = {
+    _("Team Rocket · Johto"), _("Emerald · Hoenn"), _("Heart & Soul · Johto"), _("FireRed · Kanto"),
+};
+static const u8 sXgbaCampaignMapControls[] = _("L/R: Switch map");
+#else
 static const u8 sXgbaCampaignNames[][19] = {
     _("Rocket Edition"), _("Hoenn"), _("Heart and Soul"), _("FireRed Kanto"),
 };
+#endif
 static const struct XgbaCampaignTown sXgbaCampaignTowns[][2] = {
     {{MAP_XGBA_ROCKET_CAMP, 14, 5, 1, 0, COMPOUND_STRING("Burned Tower")}},
     {{MAP_LITTLEROOT_TOWN, 10, 4, 0, 1, COMPOUND_STRING("Littleroot")},
@@ -73,8 +80,15 @@ static void XgbaCampaignDrawPage(void)
     const struct XgbaCampaignTown *town = &sXgbaCampaignTowns[sXgbaCampaignPage][sXgbaCampaignTown];
     const bool8 eligible = sXgbaCampaignTown == 0 || FlagGet(XGBA_FLY_VISITED + town->visitBit);
     FillWindowPixelBuffer(WIN_FLY_TO_WHERE, PIXEL_FILL(0));
+#ifdef XGBA_CAMPAIGN_MAP_ART
+    AddTextPrinterParameterized(WIN_FLY_TO_WHERE, FONT_SMALL,
+                                sXgbaCampaignNames[sXgbaCampaignPage], 0, 1, 0, NULL);
+    AddTextPrinterParameterized(WIN_FLY_TO_WHERE, FONT_SMALL_NARROW,
+                                sXgbaCampaignMapControls, 0, 11, 0, NULL);
+#else
     AddTextPrinterParameterized(WIN_FLY_TO_WHERE, FONT_NORMAL,
                                 sXgbaCampaignNames[sXgbaCampaignPage], 0, 1, 0, NULL);
+#endif
     CopyWindowToVram(WIN_FLY_TO_WHERE, COPYWIN_GFX);
     ClearStdWindowAndFrameToTransparent(WIN_MAPSEC_NAME_TALL, FALSE);
     DrawStdFrameWithCustomTileAndPalette(WIN_MAPSEC_NAME, FALSE, 101, 13);

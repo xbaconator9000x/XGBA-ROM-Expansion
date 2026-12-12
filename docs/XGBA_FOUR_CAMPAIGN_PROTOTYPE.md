@@ -147,6 +147,9 @@ uses the exact chart, tiles and palette from the pinned private H&S
 same Johto geography with a maroon campaign frame and Ecruteak marker;
 it is not original Team Rocket Edition chart artwork. Heart & Soul
 instead marks New Bark Town. The initial page matches the active campaign.
+The footer shows the campaign and region together and the visible
+`L/R: Switch map` instruction. The only supported Rocket page is Johto;
+Kanto and Sevii in Team Rocket Edition are not advertised as playable.
 
 Native mGBA replay checked four distinct charts using LCD captures and
 native art witnesses, then completed six flights, three independent
@@ -177,11 +180,29 @@ changing Flash or the party fingerprint. This is a native
 emulator test, not a guarantee about physical cartridges or other
 storage-loss scenarios.
 
+## Verified Rocket-first New Game fixture
+
+Add `--campaign-rocket-first` to the map-art builder and acceptance
+runner (separate from the power-cut mode). Empty Flash takes the
+existing opt-in New Game route to the authentic imported Burned
+Tower scene at Ecruteak, instead of passing through Littleroot.
+The landing selects authenticated pages before committing the map.
+This is a prototype start in a known Rocket scene, not Team Rocket
+Edition's actual opening. It still uses Emerald's player avatar, and
+the full party and Fly prerequisites are test-only.
+
+Native mGBA proved immediate control in Burned Tower with only the
+Rocket visit set and no Fly dispatch, then walked to the original
+Rocket gift and took five real Fly trips through the four campaigns.
+Oldale stayed blocked, all three adapted starter gifts went to PC
+without touching the travelling party, and cold Continue restored
+the complete route. Without the provider, the test falls back to
+Littleroot rather than entering an unauthenticated map.
+
 ## Remaining native acceptance
 
-1. Start directly in the Rocket campaign rather than through the
-   Littleroot bootstrap. Expand the playable campaigns beyond the
-   current isolated opening and gift fixtures.
+1. Replace the bounded Rocket-first landing with an authentic Rocket
+   story start and expand beyond the isolated opening/gift fixtures.
 2. Check the largest free heap block in a full-party campaign run
    against the prior battle stress results.
 

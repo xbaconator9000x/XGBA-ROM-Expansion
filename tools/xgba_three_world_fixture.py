@@ -272,6 +272,25 @@ def campaign_fly(original, johto_starter, campaign_map_art):
     toggle="#define XGBA_CAMPAIGN_JOHTO_STARTER\n" if johto_starter else ""
     if campaign_map_art:
         toggle+="#define XGBA_CAMPAIGN_MAP_ART\n"
+        original=_one(original,
+            """    [WIN_FLY_TO_WHERE] = {
+        .bg = 0,
+        .tilemapLeft = 1,
+        .tilemapTop = 18,
+        .width = 14,
+        .height = 2,
+        .paletteNum = 15,
+        .baseBlock = 0x49
+    },""",
+            """    [WIN_FLY_TO_WHERE] = {
+        .bg = 0,
+        .tilemapLeft = 1,
+        .tilemapTop = 17,
+        .width = 14,
+        .height = 3,
+        .paletteNum = 15,
+        .baseBlock = 0x80
+    },""", "Reserve separate VRAM tiles for visible two-line map instructions")
     result=_one(original,anchor,toggle+f'#include "{CAMPAIGN_INC.as_posix()}"\n\n'+anchor,
                 "Native campaign Fly input implementation")
     result=_one(result,"static void CB_FadeInFlyMap(void);",
@@ -427,7 +446,19 @@ def overworld(original):
       "Record the actual gameplay party across the three worlds")
     return s.replace(f"FlagGet({rocket.FLAG})",f"FlagGet({CLAIM_FLAG})")
 
-def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False, campaign_starter=False, campaign_firered_starter=False, campaign_johto_starter=False, campaign_map_art=False):
+def campaign_rocket_start(original):
+    anchor="    WarpIntoMap();\n    XgbaExpansionLiveStage(4u);"
+    return _one(original,anchor,"""    /* Burned Tower is a Rocket campaign fixture landing, not the
+     * original TRE story opening. Authenticate before choosing it. */
+    extern bool8 XgbaThreeWorldQueue(u8 world, u8 group, u8 number);
+    if (XgbaThreeWorldQueue(1, MAP_GROUP(MAP_XGBA_ROCKET_CAMP), MAP_NUM(MAP_XGBA_ROCKET_CAMP)))
+        SetWarpDestination(MAP_GROUP(MAP_XGBA_ROCKET_CAMP),
+                           MAP_NUM(MAP_XGBA_ROCKET_CAMP), WARP_ID_NONE, 14, 5);
+"""+anchor,"Authenticate and choose Rocket-first no-Flash landing")
+
+
+
+def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False, campaign_starter=False, campaign_firered_starter=False, campaign_johto_starter=False, campaign_map_art=False, campaign_rocket_first=False):
     if campaigns:
         if sajadi or route35 or bryan or kim or mixed:
             raise ValueError("Campaigns is an independent bounded fixture, not the mixed-battle build")
@@ -499,9 +530,12 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                     base[src/"data/maps/LittlerootTown/map.json"]=campaign_birch_object
                     base[src/"data/maps/LittlerootTown/scripts.inc"]=campaign_birch_script
                     base[src/"src/overworld.c"]=lambda s:campaign_starter_overworld(overworld(s),campaign_firered_starter,campaign_johto_starter)
+                if campaign_rocket_first:
+                    start=base[src/"src/overworld.c"]
+                    base[src/"src/overworld.c"]=lambda s:campaign_rocket_start(start(s))
             with replace_text(base):
                 subprocess.run(["make","emerald","-j5"],cwd=src,check=True)
-            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0],**({"campaign_starter":True} if campaign_starter else {}),**({"campaign_firered_starter":True} if campaign_firered_starter else {}),**({"campaign_johto_starter":True,"new_bark_layout":new_bark[0]} if campaign_johto_starter else {}),**({"campaign_map_art":True} if campaign_map_art else {})} if campaigns else {}))
+            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0],**({"campaign_starter":True} if campaign_starter else {}),**({"campaign_firered_starter":True} if campaign_firered_starter else {}),**({"campaign_johto_starter":True,"new_bark_layout":new_bark[0]} if campaign_johto_starter else {}),**({"campaign_map_art":True} if campaign_map_art else {}),**({"campaign_rocket_first":True} if campaign_rocket_first else {})} if campaigns else {}))
 
 
 if __name__=="__main__":
@@ -518,7 +552,10 @@ if __name__=="__main__":
     ap.add_argument("--campaign-firered-starter",action="store_true")
     ap.add_argument("--campaign-johto-starter",action="store_true")
     ap.add_argument("--campaign-map-art",action="store_true")
+    ap.add_argument("--campaign-rocket-first",action="store_true")
     args=ap.parse_args()
+    if args.campaign_rocket_first and not args.campaign_map_art:
+        ap.error("--campaign-rocket-first requires --campaign-map-art")
     if args.campaign_map_art and not args.campaign_johto_starter:
         ap.error("--campaign-map-art requires --campaign-johto-starter")
     if args.campaign_johto_starter and not args.campaign_firered_starter:
@@ -533,4 +570,4 @@ if __name__=="__main__":
         ap.error("--kim requires --bryan to test same-map trainers")
     if args.mixed and not args.kim:
         ap.error("--mixed expects the Kim route fixture")
-    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns,args.campaign_starter,args.campaign_firered_starter,args.campaign_johto_starter,args.campaign_map_art),indent=2)+"\n")
+    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns,args.campaign_starter,args.campaign_firered_starter,args.campaign_johto_starter,args.campaign_map_art,args.campaign_rocket_first),indent=2)+"\n")
