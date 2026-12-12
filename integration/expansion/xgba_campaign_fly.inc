@@ -18,7 +18,11 @@ struct XgbaCampaignTown
 static const u8 sXgbaCampaignNames[][24] = {
     _("Team Rocket · Johto"), _("Emerald · Hoenn"), _("Heart & Soul · Johto"), _("FireRed · Kanto"),
 #ifdef XGBA_CAMPAIGN_MONOMYTH
+#ifdef XGBA_CAMPAIGN_ATHANTO_CHART
     _("Monomyth · Athanto"),
+#else
+    _("Monomyth · Preview"),
+#endif
 #endif
 #ifdef XGBA_CAMPAIGN_UNBOUND
     _("Unbound · Base"),
@@ -227,6 +231,10 @@ static void XgbaCampaignPositionMarker(void)
     {
 #ifdef XGBA_CAMPAIGN_MONOMYTH
     case XGBA_MONOMYTH:
+#ifdef XGBA_CAMPAIGN_ATHANTO_CHART
+        x=1; y=8; /* Verified Athanto PokéNav section: Chamomile Town */
+        break;
+#endif
 #endif
 #ifdef XGBA_CAMPAIGN_UNBOUND
     case XGBA_UNBOUND:
@@ -265,8 +273,18 @@ static void XgbaCampaignSwapArt(void)
     u16 frame[16];
     bool8 valid = TRUE;
     gXgbaCampaignFlyWitness[4] = 0;
-    /* The caller hid BG2 the preceding frame; no half-decompressed page
-     * can become visible. BG0 text and the stock window frame stay live. */
+    /* All display layers are hidden until the gated VBlank. */
+#ifdef XGBA_CAMPAIGN_ATHANTO_CHART
+    const bool8 athanto = sXgbaCampaignPage==XGBA_MONOMYTH;
+    SetBgMode(athanto ? 0 : 1);
+    SetBgAttribute(2, BG_ATTR_CHARBASEINDEX, athanto ? 1 : 2);
+    SetBgAttribute(2, BG_ATTR_SCREENSIZE, athanto ? 0 : 2);
+    if (athanto)
+    {
+        SetGpuReg(REG_OFFSET_BG2HOFS,0);
+        SetGpuReg(REG_OFFSET_BG2VOFS,0);
+    }
+#endif
     if (sXgbaCampaignPage == XGBA_HOENN || sXgbaCampaignPage == XGBA_FIRERED)
     {
         const struct RegionMapInfo *map = &gRegionMapInfos[
@@ -279,9 +297,16 @@ static void XgbaCampaignSwapArt(void)
 #ifdef XGBA_CAMPAIGN_MONOMYTH
     else if (sXgbaCampaignPage==XGBA_MONOMYTH)
     {
+#ifdef XGBA_CAMPAIGN_ATHANTO_CHART
+        valid = XgbaCampaignCopyArt("new.athanto.gfx0.00", (void *)BG_CHAR_ADDR(1), 16384u, FALSE)
+            && XgbaCampaignCopyArt("new.athanto.gfx1.00", (void *)BG_CHAR_ADDR(2), 16384u, FALSE)
+            && XgbaCampaignCopyArt("new.athanto.grid.00", (void *)BG_SCREEN_ADDR(28), 2048u, FALSE)
+            && XgbaCampaignCopyArt("new.athanto.palette.00", palette, sizeof(palette), FALSE);
+#else
         valid = XgbaCampaignCopyArt("new.monooutside.preview_gfx.00", (void *)BG_CHAR_ADDR(2), 16384u, FALSE)
             && XgbaCampaignCopyArt("new.monooutside.preview_grid.00", (void *)BG_SCREEN_ADDR(28), 4096u, FALSE)
             && XgbaCampaignCopyArt("new.monooutside.preview_palette.00", palette, sizeof(palette), FALSE);
+#endif
     }
 #endif
 #ifdef XGBA_CAMPAIGN_UNBOUND

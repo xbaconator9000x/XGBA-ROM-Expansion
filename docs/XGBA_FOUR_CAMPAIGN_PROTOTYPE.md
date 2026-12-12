@@ -363,3 +363,22 @@ the old build showed 126 stale-sage frames; the tested fix shows zero
 stale-sage or partial-scanline frames. The six-campaign live and fresh
 Continue checks still pass. This change does not replace the donor
 landing art; Monomyth and Unbound currently have terrain previews.
+
+### Authentic Athanto Fly chart (opt-in)
+
+Add --campaign-athanto-chart when building the Monomyth-capable native
+fixture; give the run --campaign-athanto-rom with its pinned private
+Monomyth v1.2 ROM. The source-only adapter validates hash and native
+chart resource checksums and places original 8bpp pixels on a native
+text BG2 at original size. The guest footer overlays the donor's lower
+UI rows. The cursor uses the verified Chamomile Town position (20,84).
+The live LCD matched all 22,967 compared, unobstructed 5-bit chart
+pixels against the original donor chart. Native Fly into Chamomile,
+all six landings, the shared TM/party/save, and cold Continue pass.
+The full-rate LCD audit still finds zero stale sage or scanline frames
+across all five opens and six L/R switches.
+
+Without the explicit native chart option, the old Monomyth local
+terrain image is labelled Preview, not the Athanto region map.
+Unbound remains a Shadow Base landing preview. No donor ROM or chart
+bytes belong in the draft.

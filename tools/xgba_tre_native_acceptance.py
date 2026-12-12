@@ -39,6 +39,7 @@ cli.add_argument("--campaign-wild-catch",action="store_true")
 cli.add_argument("--campaign-rocket-warehouse",action="store_true")
 cli.add_argument("--campaign-tre-rom",type=Path)
 cli.add_argument("--campaign-monomyth-pages",type=Path)
+cli.add_argument("--campaign-athanto-rom",type=Path)
 cli.add_argument("--campaign-unbound-pages",type=Path)
 cli.add_argument("--new-donor-check",choices=("monomyth","unbound","all-six"))
 args=cli.parse_args()
@@ -98,6 +99,10 @@ os.environ.pop("XGBA_NATIVE_CAMPAIGN_JOHTO_STARTER", None)
 os.environ.pop("XGBA_NATIVE_CAMPAIGN_MAP_ART", None)
 ident=json.loads((priv/'emerald-identity.json').read_text())
 symbol=subprocess.check_output(['arm-none-eabi-nm','-g',rom.with_suffix('.elf')],text=True)
+if bool(args.campaign_athanto_rom) != bool(ident.get("athanto_chart")):
+ cli.error("Exact Athanto chart requires the pinned donor, matching the private build")
+if args.campaign_athanto_rom and not args.campaign_monomyth_pages:
+ cli.error("Athanto chart requires the Monomyth campaign area")
 if args.campaign_map_art != bool(ident.get("campaign_map_art")):
  cli.error("Map art acceptance must match the native fixture")
 if args.campaign_map_art:
@@ -305,6 +310,9 @@ if args.new_donor_check:
  for k,path in (("monomyth",args.campaign_monomyth_pages),("unbound",args.campaign_unbound_pages)):
   if path:
    append(k,path.resolve(),priv/'runtime-sidecar.bin',ident["new_campaign_layouts"],resources)
+if args.campaign_athanto_rom:
+ from xgba_monomyth_athanto_chart import append as append_athanto_chart
+ append_athanto_chart(args.campaign_athanto_rom.resolve(),priv/'runtime-sidecar.bin',resources)
 boot='expansion.emerald.bridge'
 manifest=priv/'runtime-sidecar.json'
 manifest.write_text(json.dumps(dict(format=s.FORMAT,version=s.VERSION,source_identity=dict(id='rhh-emerald-burned-tower',sha256=hashlib.sha256(rom.read_bytes()).hexdigest()),data_file='runtime-sidecar.bin',resources=[dict(id=boot,offset=a.RESOURCE_OFFSET,length=a.RESOURCE_SIZE,sha256=hashlib.sha256(a.PAGE_PAYLOAD).hexdigest())]+resources)))
