@@ -2,13 +2,15 @@
 from pathlib import Path
 import ctypes as C
 import sys
+import struct
 import numpy as np
 from PIL import Image
-from xgba_whole_rocket_transfer import TRE_SHA,digest,flash_bytes,section
+from xgba_whole_rocket_transfer import TRE_SHA,SAFFRON,digest,flash_bytes,section
 
 core_path,rom_path,save_path,out=(Path(t) for t in sys.argv[1:5])
 mode=sys.argv[5]
-if mode not in ("save","cold") or digest(rom_path.read_bytes())!=TRE_SHA:
+expected = sys.argv[6] if mode in ("return","refuse","emerald-cold") else TRE_SHA
+if mode not in ("save","cold","return","refuse","emerald-cold") or digest(rom_path.read_bytes())!=expected:
     raise SystemExit("Expected exact complete TRE target")
 U,V,S=C.c_uint,C.c_void_p,C.c_size_t
 gba=C.CDLL(str(core_path.resolve()))
@@ -58,7 +60,7 @@ def image(path):
     Image.fromarray(rgb.astype('uint8')).save(path)
 
 def drive(actions, trace=None):
-    ids=dict(start=3,a=8,b=0,down=5)
+    ids=dict(start=3,a=8,b=0,down=5,l=10,right=7)
     index=0
     if trace:trace.mkdir()
     for name,frames in actions:
@@ -89,13 +91,53 @@ def main():
         if not g or n!=len(saved):raise ValueError("Target native Flash size mismatch")
         C.memmove(g,saved,n)
         drive([("idle",1000)])
-        drive([("start",2),("idle",85),("a",2),("idle",145)],out/(mode+"-native-continue-lcd"))
+        if mode=="emerald-cold": drive([("start",2),("idle",120)])
+        drive([("start",2),("idle",85),("a",2),("idle",500 if mode=="emerald-cold" else 145)],out/(mode+"-native-continue-lcd"))
+        if mode=="emerald-cold":
+            drive([("a",2),("idle",260)],out/"emerald-cold-confirm-lcd")
         image(out/(mode+"-native-warehouse.png"))
-        drive([("start",2),("idle",55),("a",2),("idle",140)],out/(mode+"-native-bag-lcd"))
+        if mode in ("return","refuse"):
+            addr=0x60fc0
+            gba.retro_serialize_size.restype=S
+            gba.retro_serialize.argtypes=(V,S)
+            gba.retro_serialize.restype=C.c_bool
+            gba.retro_unserialize.argtypes=(V,S)
+            gba.retro_unserialize.restype=C.c_bool
+            def snapshot():
+                state=C.create_string_buffer(gba.retro_serialize_size())
+                if not gba.retro_serialize(state,len(state)):
+                    raise ValueError("Could not read live extension handshake")
+                return state
+            state=snapshot()
+            assert struct.unpack_from("<4I",state,addr)==(0,0,0,0)
+            if mode=="return":
+                struct.pack_into("<I",state,addr,0x58475231)
+                assert gba.retro_unserialize(state,len(state))
+            drive([("start",2),("idle",50),("a",2),("idle",120),
+                   ("a",2),("idle",40),("down",2),("idle",20),("a",2),("idle",160)],
+                   out/(mode+"-native-fly-lcd"))
+            image(out/(mode+"-native-stock-chart.png"))
+            drive([("l",2),("idle",60),("a",2),("idle",60)],out/(mode+"-native-page-lcd"))
+            image(out/(mode+"-native-emerald.png"))
+            record=struct.unpack_from("<4I",snapshot(),addr)
+            assert record==((0x58475231,0x58524731,1,1) if mode=="return" else (0,0,0,1)),record
+            if mode=="refuse":
+                drive([("b",2),("idle",60)],out/"refuse-native-restore-lcd")
+                image(out/"refuse-native-stock-restored.png")
+                assert struct.unpack_from("<4I",snapshot(),addr)==(0,0,0,0)
+            if C.string_at(g,n)!=saved:
+                raise ValueError("Fly request changed the Rocket Flash before commit")
+            print(f"PASS_XGBA_NATIVE_ROCKET_FLY mode={mode} request={int(mode=='return')} flash_unchanged=1")
+            return
+        bag = [("start",2),("idle",55)]
+        if mode=="emerald-cold" or saved[section(saved,True)[0]+4:section(saved,True)[0]+6]==SAFFRON:
+            bag += [("down",2),("idle",22)]
+        drive(bag+[("a",2),("idle",140)],out/(mode+"-native-bag-lcd"))
         image(out/(mode+"-native-bag.png"))
         if mode=="save":
-            drive([("b",2),("idle",100),("b",2),("idle",45),("start",2),("idle",65),
-                   ("down",2),("idle",20),("down",2),("idle",25),("a",2),("idle",170),
+            select_save=[("down",2),("idle",20),("down",2),("idle",25)]
+            drive([("b",2),("idle",100),("b",2),("idle",45),("start",2),("idle",65)]
+                  +select_save+[("a",2),("idle",170),
                    ("a",2),("idle",240),("a",2),("idle",550)],out/"native-save-lcd")
             image(out/"native-save-complete.png")
             result=C.string_at(g,n)
@@ -103,7 +145,7 @@ def main():
             (out/"uncommitted-native-save.private.sav").write_bytes(result)
         elif C.string_at(g,n)!=saved:
             raise ValueError("Cold target Continue/Bag changed physical Flash")
-        print(f"PASS_XGBA_WHOLE_ROCKET_TARGET_{mode.upper()} original_rom=1")
+        print(f"PASS_XGBA_NATIVE_COLD_{mode.upper()} exact_build=1 flash_unchanged=1" if mode=="emerald-cold" else f"PASS_XGBA_WHOLE_ROCKET_TARGET_{mode.upper()} original_rom=1")
     finally:
         gba.retro_unload_game()
         gba.retro_deinit()

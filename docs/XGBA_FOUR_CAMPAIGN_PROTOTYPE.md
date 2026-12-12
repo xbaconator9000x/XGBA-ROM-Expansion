@@ -423,3 +423,43 @@ without writing a transaction. The smoke command is documented by the
 xgba_tre_native_acceptance.py; runtime requires mGBA libretro,
 NumPy and Pillow for private native proof, not for the transaction
 guards/unit tests. No ROMs, private saves or captures are distributed.
+
+## Same-session ownership round trip via a real Rocket Fly move
+
+This additional lab scenario uses a separate, genuine outdoor save, not
+a teleport from the Warehouse. In untouched pinned Team Rocket Edition
+3.06, select Rocket History, Season 3 (Johto), from the title, confirm
+the native clock and play through the intro. That supplied scenario
+opens outdoors in Celadon with badges and a Crobat that already knows
+Fly. Native Pokémon → Crobat → Fly reaches the original Kanto chart;
+select and actually fly to Saffron, then Save. The controller requires
+that Saffron checkpoint's Items entry at 0x4CC to be empty; its first
+three normal entries are not replaced. The earlier Warehouse scenario
+remains separate and only uses its original slot at 0x4C0.
+
+Run xgba_whole_rocket_roundtrip.py with explicit local ROM, save, ARM
+compiler and mGBA libretro paths. Supply the real native Emerald
+acceptance command after -- using --whole-rocket-check and
+--whole-rocket-saffron. The version-pinned companion is assembled from
+source into private ROM padding and hooked into the original Fly input
+handler. Stock moves, prerequisites, destinations and A/B interaction
+remain native. The companion adds an explicitly separate text-only
+Emerald Home destination on L/R; it is not a Hoenn chart. With no host
+mount it visibly refuses A and B returns to the stock chart. It cannot
+expose Fly indoors or give the player the required move.
+
+In the verified path, native Emerald picks up and saves the Potion and
+selects the full Rocket page. A host process visibly cuts between
+emulator cores; the original whole, unpatched TRE first cold-continues
+in Saffron, shows the Potion in Items, performs a native Save, and
+cold-continues again. The companion then cold-continues those same
+Rocket Flash bytes and uses native Pokémon → Crobat → Fly → L → A.
+The host arms only its versioned volatile capability, not movement or
+game state. The request itself does not mutate Flash. The host stages
+the return, independently cold-boots both resulting saves, and advances
+the generation pointer only after their continuations. Final native
+Items show Emerald has one Potion and Rocket has none, retaining its
+three original entries. Emerald Flash restores byte-for-byte to before
+the first flight. The bounded replay does not migrate parties or other
+items, play the Warehouse-to-Saffron campaign, or offer a distributable
+all-purpose game selector. No private ROM, Flash or replay data ships.

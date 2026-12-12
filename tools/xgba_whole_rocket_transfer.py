@@ -15,6 +15,9 @@ SIGNATURE=0x08012025
 ITEM=28
 SOURCE_ITEM_SLOT=0x560
 TARGET_ITEM_SLOT=0x4c0
+SAFFRON_ITEM_SLOT=0x4cc
+WAREHOUSE=b"\x22\x3a"
+SAFFRON=b"\x01\x0a"
 
 
 def digest(data): return sha256(data).hexdigest()
@@ -51,20 +54,26 @@ def section(raw, target):
         raise ValueError("No unique validated native Flash generation")
     _,base0,base=max(rows)
     qtykey=struct.unpack_from("<H",raw,base0+(0x44 if target else 0xac))[0]
-    i,n=struct.unpack_from("<HH",raw,base+(TARGET_ITEM_SLOT if target else SOURCE_ITEM_SLOT))
+    i,n=struct.unpack_from("<HH",raw,base+item_slot(raw,base,target))
     qty=n^qtykey
     if (i,qty) not in ((0,0),(ITEM,1)):
         raise ValueError("Unexpected first native bag slot")
     return base,extent,qtykey,qty
 
 
-def preflight_target(rom, path):
+def item_slot(raw, base, target):
+    if not target:
+        return SOURCE_ITEM_SLOT
+    return SAFFRON_ITEM_SLOT if raw[base+4:base+6]==SAFFRON else TARGET_ITEM_SLOT
+
+
+def preflight_target(rom, path, checkpoint=WAREHOUSE):
     if not rom.is_file() or digest(rom.read_bytes())!=TRE_SHA:
         raise ValueError("Unpinned full Rocket ROM")
     raw=flash_bytes(path)
     base,_,_,qty=section(raw,True)
-    if raw[base+4:base+6]!=b"\x22\x3a" or qty:
-        raise ValueError("Target needs an empty Potion slot at its original Warehouse checkpoint")
+    if raw[base+4:base+6]!=checkpoint or qty:
+        raise ValueError("Target needs an empty Potion slot at its selected native checkpoint")
     return raw
 
 
@@ -74,7 +83,7 @@ def edit(raw, target, change):
     if expected not in (0,1):
         raise ValueError("Would duplicate or lose the one supported Potion")
     out=bytearray(raw)
-    slot=TARGET_ITEM_SLOT if target else SOURCE_ITEM_SLOT
+    slot=item_slot(raw,base,target)
     struct.pack_into("<HH",out,base+slot,ITEM if expected else 0,expected^key)
     struct.pack_into("<H",out,base+0xff6,checksum(out[base:base+extent]))
     assert section(out,target)[3]==expected
@@ -83,13 +92,13 @@ def edit(raw, target, change):
     return bytes(out)
 
 
-def stage(root, source_rom, source_sha, source_save, rocket_rom, rocket_save, request):
+def stage(root, source_rom, source_sha, source_save, rocket_rom, rocket_save, request, checkpoint=WAREHOUSE):
     if not re.fullmatch(r"[0-9a-f]{64}",source_sha) or digest(source_rom.read_bytes())!=source_sha:
         raise ValueError("Source guest must match its exact accepted build hash")
     if "target_ready=1 request=1 item=28 no_local_warp=1" not in request:
         raise ValueError("No acknowledged physical native Fly input request")
     src=flash_bytes(source_save)
-    dst=preflight_target(rocket_rom,rocket_save)
+    dst=preflight_target(rocket_rom,rocket_save,checkpoint)
     base,_,_,qty=section(src,False)
     if qty!=1 or struct.unpack_from("<H",src,base+0x32)[0]!=10:
         raise ValueError("Source has no actual Potion or is not in native Littleroot")
@@ -107,7 +116,7 @@ def stage(root, source_rom, source_sha, source_save, rocket_rom, rocket_save, re
         for name,data in images.items():
             durable_write(pending/(name+".private.sav"),data)
         note={"tag":tag,"item":"Potion","source_sha256":source_sha,"rocket_sha256":TRE_SHA,
-              "images":{n:digest(v) for n,v in images.items()}}
+              "checkpoint":checkpoint.hex(),"images":{n:digest(v) for n,v in images.items()}}
         durable_write(pending/"manifest.json",json.dumps(note,sort_keys=True).encode()+b"\n")
         flush_directory(pending)
         flush_directory(root)
@@ -144,8 +153,8 @@ def commit(pending, resaved):
         base,_,_,qty=section(t1,True)
         if section(s0,False)[3]!=0 or qty!=1 or generation(t1,True)!=generation(t0,True)+1:
             raise ValueError("No verified native Rocket resave with sole Potion")
-        if t1[base+4:base+6]!=b"\x22\x3a":
-            raise ValueError("Native Rocket save left its exact Warehouse checkpoint")
+        if t1[base+4:base+6]!=bytes.fromhex(manifest.get("checkpoint",WAREHOUSE.hex())):
+            raise ValueError("Native Rocket save left its exact validated checkpoint")
         durable_write(pending/"rocket.native-resaved.private.sav",t1)
         durable_write(pending/"accepted.json",json.dumps({"source_after":digest(s0),"rocket_after":digest(t1),
                       "target_generation":generation(t1,True),"global_quantity":1}).encode()+b"\n")

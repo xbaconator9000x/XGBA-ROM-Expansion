@@ -41,6 +41,7 @@ cli.add_argument("--campaign-tre-rom",type=Path)
 cli.add_argument("--whole-rocket-donor",type=Path)
 cli.add_argument("--whole-rocket-checkpoint",type=Path)
 cli.add_argument("--whole-rocket-check",action="store_true")
+cli.add_argument("--whole-rocket-saffron",action="store_true")
 cli.add_argument("--campaign-monomyth-pages",type=Path)
 cli.add_argument("--campaign-athanto-rom",type=Path)
 cli.add_argument("--campaign-unbound-pages",type=Path)
@@ -111,9 +112,9 @@ if args.whole_rocket_check:
  all_symbols=subprocess.check_output(['arm-none-eabi-nm',rom.with_suffix('.elf')],text=True)
  os.environ["XGBA_NATIVE_WHOLE_ROCKET_START_CURSOR"]=next(r.split()[0] for r in all_symbols.splitlines() if r.endswith(" sStartMenuCursorPos"))
  if args.whole_rocket_donor and args.whole_rocket_checkpoint:
-  from xgba_whole_rocket_transfer import preflight_target
+  from xgba_whole_rocket_transfer import preflight_target,SAFFRON,WAREHOUSE
   try:
-   preflight_target(args.whole_rocket_donor,args.whole_rocket_checkpoint)
+   preflight_target(args.whole_rocket_donor,args.whole_rocket_checkpoint,SAFFRON if args.whole_rocket_saffron else WAREHOUSE)
   except (OSError,ValueError):
    pass  # Real UI refuses unknown, missing or invalid full targets.
   else:

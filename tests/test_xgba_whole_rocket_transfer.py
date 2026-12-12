@@ -50,6 +50,20 @@ class WholeRocketTest(unittest.TestCase):
                 self.assertFalse((root/"never").exists())
                 self.assertEqual((a.read_bytes(),b.read_bytes()),before)
 
+    def test_saffron_keeps_warehouse_slot_and_prefix_items(self):
+        data=bytearray(fixture(True,0))
+        base=0x1000
+        data[base+4:base+6]=transfer.SAFFRON
+        for k, entry in enumerate(((124,80),(481,1),(79,4))):
+            struct.pack_into("<HH",data,base+transfer.TARGET_ITEM_SLOT+4*k,*entry)
+        struct.pack_into("<H",data,base+0xff6,transfer.checksum(data[base:base+0xff4]))
+        credited=transfer.edit(bytes(data),True,+1)
+        self.assertEqual(credited[base+0x4c0:base+0x4cc],data[base+0x4c0:base+0x4cc])
+        self.assertEqual(transfer.section(credited,True)[3],1)
+        self.assertEqual(transfer.edit(credited,True,-1),bytes(data))
+        with self.assertRaises(ValueError):
+            transfer.edit(credited,True,+1)
+
     def test_commit_only_after_next_native_generation(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
