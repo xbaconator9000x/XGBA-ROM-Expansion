@@ -71,6 +71,25 @@ XgbaMonomythExitRefuse::
     end
 """,[],[dict(type="trigger",x=x,y=9,elevation=0,var="VAR_TEMP_0",var_value="0",
              script="XgbaMonomythExitHome") for x in (5,6)],[]
+    if role=="shadowbase":
+        # This is intentionally not at the donor's guarded story exit (21,23).
+        return r"""
+XgbaShadowBaseTestReturn::
+    lockall
+    msgbox XgbaShadowBaseTestReturnPrompt, MSGBOX_YESNO
+    goto_if_eq VAR_RESULT, NO, XgbaShadowBaseStay
+    warp MAP_LITTLEROOT_TOWN, 10, 4
+    waitstate
+XgbaShadowBaseStay::
+    releaseall
+    end
+XgbaShadowBaseTestReturnPrompt:
+    .string "XGBA TEST RETURN\n"
+    .string "Return to Littleroot Town?$"
+""",[dict(graphics_id="OBJ_EVENT_GFX_SIGN",x=2,y=4,elevation=3,
+    movement_type="MOVEMENT_TYPE_FACE_LEFT",movement_range_x=0,movement_range_y=0,
+    trainer_type="TRAINER_TYPE_NONE",trainer_sight_or_berry_tree_id="0",
+    script="XgbaShadowBaseTestReturn",flag="0")],[],[]
     return "",[],[],[]
 
 @contextmanager

@@ -714,8 +714,36 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
                 SCREEN("campaign-new-donor-return-to-hoenn");
                 rocket_record_directory=NULL;
             }
-            printf("PASS_XGBA_CAMPAIGN_NEW_DONOR_COLD layout=%u visit=%x party=%08x fly_back=%u\n",
-                   layout,mask,savedParty,bit==8u);
+            if (bit==9u) {
+                rocket_record_directory=directory;
+                rocket_record_prefix="rocket-cold-record";
+                rocket_record_ticks=0;
+                rocket_record_limit=3800u;
+                rocket_step(core,0,40);
+                rocket_press(core,1u<<4,18);
+                rocket_press(core,1u,450);
+                SCREEN("campaign-unbound-test-return-prompt");
+                // First decline, then reopen and choose Yes with native inputs.
+                rocket_press(core,1u<<7,10);
+                SCREEN("campaign-unbound-test-return-no-selected");
+                rocket_press(core,1u,50);
+                if (RC(ROCKET_FIELD_LAYOUT)!=layout || PC(RHH_LIVE_X)!=x ||
+                    PC(RHH_LIVE_Y)!=y+2 || WC(2)!=mask)
+                    fail("Declining the labelled test return should leave Shadow Base untouched");
+                SCREEN("campaign-unbound-test-return-declined");
+                rocket_press(core,1u,450);
+                rocket_press(core,1u,2);
+                for (unsigned i=0;i<1500u && (RC(ROCKET_FIELD_LAYOUT)!=10u || !(RC(ROCKET_FIELD)&0x80000000u));++i)
+                    rocket_step(core,0,1);
+                if (RC(ROCKET_FIELD_LAYOUT)!=10u || WC(2)!=mask || device->failed_reads ||
+                    core->busRead32(core,party_addr)!=savedParty)
+                    fail("Labelled Unbound test return did not safely reach Littleroot with shared state intact");
+                rocket_step(core,0,70);
+                SCREEN("campaign-unbound-test-returned");
+                rocket_record_directory=NULL;
+            }
+            printf("PASS_XGBA_CAMPAIGN_NEW_DONOR_COLD layout=%u visit=%x party=%08x fly_back=%u test_return=%u\n",
+                   layout,mask,savedParty,bit==8u,bit==9u);
             return;
         }
         rocket_step(core,0,95);

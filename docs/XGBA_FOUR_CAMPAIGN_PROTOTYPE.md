@@ -276,7 +276,7 @@ recordings to Git. These options are off by default.
 - Unbound: Fly to Shadow Base (donor 04:0A, 33×25), land at its
   genuine first-control tile (1,2), walk to (1,4), save and cold
   Continue with the same party and independent visit state. This is
-  an isolated, one-way private test fixture; the original exit and
+  an isolated private test fixture; the original exit and
   progression have not been ported. Do not enable it as a playable
   release.
 
@@ -291,3 +291,18 @@ The stock Save panel displays CHAMOMILE TOWN / SHADOW BASE for the
 matching native shell map group and number. This is a names-only
 override; it does not register either shell as a stock healing or Fly
 region-map entry.
+
+### Shadow Base original door and test-only return
+
+Native donor inputs from first control in v2.1.1.1 reached the Grunt
+refusal at (18,20), before the portal tile (21,23). The donor coordinate
+event keys off variable 0x5011 and value 3. The portal references donor
+04:0B warp 3; the connected room is 35×25, layout 408, with a listed
+return at (2,1). Actual forward transit after satisfying the donor's
+story prerequisite has not been observed or imported.
+
+The opt-in laboratory build instead puts a test sign near first arrival
+at (2,4). The native XGBA TEST RETURN confirmation explicitly offers
+to go to Littleroot Town. This sign is not the donor door, does not
+touch Unbound progression, and is absent in default builds. Native Fly
+remains unavailable inside Shadow Base.
