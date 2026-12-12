@@ -463,3 +463,21 @@ three original entries. Emerald Flash restores byte-for-byte to before
 the first flight. The bounded replay does not migrate parties or other
 items, play the Warehouse-to-Saffron campaign, or offer a distributable
 all-purpose game selector. No private ROM, Flash or replay data ships.
+
+### Host process interruption at the return commit
+
+xgba_whole_rocket_crash_acceptance.py runs the same physical-input Fly
+test in a child coordinator twice. The child stops at the actual
+CURRENT replacement: once before the rename, once after it returns
+but before the following directory fsync. The parent sends SIGKILL,
+requires exit -9, then launches a fresh recovery process. Recovery
+ignores abandoned staging and trusts only the manifest and both exact
+Flash hashes at the published generation. Each recovered Flash
+independently cold-continues in its own native engine and opens Items.
+
+Verified result: before replace, Emerald holds none and Rocket has
+one Potion. After replace, Emerald has one and Rocket holds none.
+Rocket's other three Items entries remained visible in both cases;
+the original full ROMs and Rocket checkpoint were byte-identical.
+This tests coordinator process death, not kernel/power loss or network
+filesystems. The published source contains no checkpoint or capture.

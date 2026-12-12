@@ -1,6 +1,7 @@
 """Unit guards for the bounded host transaction, separate from native LCD acceptance."""
 from pathlib import Path
 import struct
+import json
 import sys
 import tempfile
 import unittest
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 import xgba_whole_rocket_transfer as transfer
+from xgba_whole_rocket_recovery import recover
 
 
 def fixture(target, qty, generation=1, map_number=None):
@@ -82,6 +84,18 @@ class WholeRocketTest(unittest.TestCase):
             candidate.write_bytes(fixture(True,1,generation=2))
             transfer.commit(pending,candidate)
             self.assertEqual((pair/"CURRENT").read_text().strip(),pending.name)
+            self.assertEqual(recover(pair)[2],(0,1))
+            # Files from a terminated later attempt cannot become authoritative.
+            orphan=pair/("f"*32);orphan.mkdir()
+            (orphan/"accepted.json").write_text("{}")
+            self.assertEqual(recover(pair)[2],(0,1))
+            receipt=pending/"accepted.json"
+            event=json.loads(receipt.read_text())
+            event["rocket_after"]="0"*64
+            receipt.write_text(json.dumps(event))
+            with self.assertRaises(ValueError):
+                recover(pair)
+
 
 
 if __name__=="__main__":
