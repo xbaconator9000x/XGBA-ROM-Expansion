@@ -19,6 +19,7 @@ cli.add_argument("--kim",type=Path)
 cli.add_argument("--mixed",action="store_true")
 cli.add_argument("--rocket-pages",type=Path)
 cli.add_argument("--rocket-preflight",type=Path)
+cli.add_argument("--campaign-power-cut",type=int,choices=(0,1,12000,35000),help="Interrupt a second native Save after real changed NOR bytes (0: uncut control)")
 cli.add_argument("--signoff",choices=("loss","missing"))
 cli.add_argument("--blackout-cycles",type=int,choices=range(1,9),default=1,
                  help="Explicitly stress repeated native loss, heal and re-entry in one process")
@@ -234,6 +235,40 @@ manifest=priv/'runtime-sidecar.json'
 manifest.write_text(json.dumps(dict(format=s.FORMAT,version=s.VERSION,source_identity=dict(id='rhh-emerald-burned-tower',sha256=hashlib.sha256(rom.read_bytes()).hexdigest()),data_file='runtime-sidecar.bin',resources=[dict(id=boot,offset=a.RESOURCE_OFFSET,length=a.RESOURCE_SIZE,sha256=hashlib.sha256(a.PAGE_PAYLOAD).hexdigest())]+resources)))
 emulator=args.emulator.resolve()
 party_saved=None
+if args.campaign_power_cut is not None:
+ if not args.campaign_map_art: cli.error("--campaign-power-cut requires the full map-art fixture")
+ save=priv/'runtime-private.sav'
+ save.write_bytes(b'\xff'*0x20000)
+ params=dict(emulator=emulator,frames=1200,probe_address=probe,expansion_dir=priv,expansion_target='emerald',
+             expansion_overworld=True,expansion_rocket=addresses,rocket_flash=save,
+             extra_resource_ids=tuple(x['id'] for x in resources))
+ try:
+  os.environ["XGBA_CAMPAIGN_FLASH_BASELINE"]="1"
+  baseline=launch.launch(rom,manifest,boot,**params)
+ finally:
+  os.environ.pop("XGBA_CAMPAIGN_FLASH_BASELINE",None)
+ first=next(line for line in baseline.stdout.splitlines() if line.startswith("PASS_XGBA_CAMPAIGN_FLASH_BASELINE"))
+ try:
+  os.environ["XGBA_CAMPAIGN_FLASH_CUT"]=str(args.campaign_power_cut)
+  cut=launch.launch(rom,manifest,boot,rocket_continue=True,**params)
+ finally:
+  os.environ.pop("XGBA_CAMPAIGN_FLASH_CUT",None)
+ key="PASS_XGBA_CAMPAIGN_FLASH_CUT" if args.campaign_power_cut else "PASS_XGBA_CAMPAIGN_ROUNDTRIP"
+ print(next(line for line in cut.stdout.splitlines() if line.startswith(key)),flush=True)
+ digest=hashlib.sha256(save.read_bytes()).hexdigest()
+ try:
+  os.environ["XGBA_CAMPAIGN_FLASH_RECOVER"]="1"
+  recovered=launch.launch(rom,manifest,boot,rocket_continue=True,**params)
+ finally:
+  os.environ.pop("XGBA_CAMPAIGN_FLASH_RECOVER",None)
+ roll=next(line for line in recovered.stdout.splitlines() if line.startswith("PASS_XGBA_CAMPAIGN_FLASH_RECOVER"))
+ if hashlib.sha256(save.read_bytes()).hexdigest()!=digest: raise AssertionError("Recovery modified the interrupted Flash image")
+ expect="old" if args.campaign_power_cut else "new"
+ if f"snapshot={expect}" not in roll: raise AssertionError(f"Expected native Flash slot: {expect}")
+ if re.search(r"party=([0-9a-f]{8})",first)[1]!=re.search(r"party=([0-9a-f]{8})",roll)[1]:
+  raise AssertionError("Cold recovery changed the original six-member party")
+ print(roll,"flash_unchanged=1",flush=True)
+ raise SystemExit(0)
 try:
  for stage in (('fault',) if args.mixed_party_fault else ('missing',) if args.signoff=="missing" else ('positive','cold','negative')):
   if args.signoff:

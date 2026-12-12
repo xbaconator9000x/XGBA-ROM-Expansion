@@ -425,6 +425,60 @@ static bool rocket_johto_circuit(struct mCore *core,uint32_t probe,const char *d
 }
 
 /* Native physical-input acceptance, selected only by the pinned fixture. */
+/* Cut power between real ARM instructions. Inspect the native NOR backing
+ * only; never fabricate sectors, complete the save, or deinit the emulator
+ * on the cut path. This runs only in the dedicated acceptance harness. */
+static void rocket_campaign_cut_flash(struct mCore *core, unsigned threshold, uint32_t done, unsigned prior)
+{
+    struct GBASavedata *flash=&((struct GBA *)core->board)->memory.savedata;
+    if (!flash->data || flash->type!=GBA_SAVEDATA_FLASH1M || !flash->vf)
+        fail("Campaign power cut needs real 128 KiB Flash");
+    static uint8_t baseline[0x20000];
+    memcpy(baseline,flash->data,sizeof(baseline));
+    for (unsigned button=0;button<8u;++button) {
+        core->setKeys(core,1u);
+        for (unsigned i=0;i<20000u;++i) {
+            if (i==700u) core->setKeys(core,0u);
+            for (unsigned j=0;j<512u;++j) core->step(core);
+            if (core->busRead32(core,done)!=prior) {
+                if (threshold==UINT32_MAX && core->busRead32(core,done)==prior+1u) {
+                    core->setKeys(core,0);
+                    return;
+                }
+                fail("Second native Save finished before requested power cut");
+            }
+            unsigned changed=0;
+            for (unsigned k=0;k<sizeof(baseline);++k)
+                changed+=baseline[k]!=flash->data[k];
+            if (changed>=threshold) {
+                if (flash->vf->sync && !flash->vf->sync(flash->vf,flash->data,sizeof(baseline)))
+                    fail("Could not persist the interrupted NOR image");
+                printf("PASS_XGBA_CAMPAIGN_FLASH_CUT lower_bound=%u changed_bytes=%u native_save_incomplete=1\n",threshold,changed);
+                fflush(stdout);
+                _Exit(0);
+            }
+        }
+    }
+    fail("Native Save never wrote enough Flash bytes to interrupt");
+}
+
+static void rocket_campaign_save(struct mCore *core,const uint32_t *addr,unsigned prior,unsigned threshold)
+{
+    #define WRITE(n) core->busRead32(core,addr[(n)])
+    rocket_press(core,1u<<3,35);
+    for (unsigned n=0;n<10u && !WRITE(ROCKET_SAVE_CURSOR);++n)
+        rocket_press(core,1u<<7,12);
+    if (!WRITE(ROCKET_SAVE_CURSOR) || WRITE(ROCKET_SAVE_CONFIRMS)!=prior || WRITE(ROCKET_SAVE_WRITES)!=prior)
+        fail("Cannot reach the native Save option");
+    rocket_press(core,1u,130);
+    if (threshold) rocket_campaign_cut_flash(core,threshold,addr[ROCKET_SAVE_WRITES],prior);
+    for (unsigned n=0;n<7u && WRITE(ROCKET_SAVE_WRITES)==prior;++n)
+        rocket_press(core,1u,100);
+    if (WRITE(ROCKET_SAVE_CONFIRMS)!=prior+1u || WRITE(ROCKET_SAVE_WRITES)!=prior+1u)
+        fail("Campaign fixture failed a physical native Save");
+    #undef WRITE
+}
+
 static void rocket_campaign_fly(struct mCore *core, const char *directory, bool enabled,
     bool cold, bool write_flash, uint32_t probe, const uint32_t *addr,
     uint32_t party_addr, const struct XgbaGbaDevice *device, const char *witness)
@@ -451,17 +505,45 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     #define RC(n) core->busRead32(core,addr[(n)])
     #define PC(n) core->busRead32(core,probe+(n))
     #define SCREEN(name) rhh_overworld_screen(core,directory,"emerald",name,enabled)
+    const bool flash_baseline=getenv("XGBA_CAMPAIGN_FLASH_BASELINE")!=NULL;
+    const char *flash_cut=getenv("XGBA_CAMPAIGN_FLASH_CUT");
+    const char *flash_recover=getenv("XGBA_CAMPAIGN_FLASH_RECOVER");
     const uint32_t all_towns = 0x1bu; /* Oldale remains unvisited. */
     if (cold) {
         rocket_step(core,0,300);
         for (unsigned i=0;i<8u && !RC(ROCKET_CONTINUE_MENU);++i)
             rocket_press(core,1u<<3,110);
-        if (!RC(ROCKET_CONTINUE_MENU) || RC(ROCKET_CONTINUE_SELECTED))
+        if (flash_recover && !RC(ROCKET_CONTINUE_MENU)) {
+            /* The stock warning branch doesn't go through the clean-save menu
+             * witness. Capture it before pressing A; the Continue-selected
+             * witness and expected field/contents below still must be real. */
+            SCREEN("campaign-flash-fallback-warning");
+            rocket_press(core,1u,150);
+            if (!RC(ROCKET_CONTINUE_SELECTED))
+                SCREEN("campaign-flash-fallback-continue");
+        } else if (!RC(ROCKET_CONTINUE_MENU) || RC(ROCKET_CONTINUE_SELECTED)) {
             fail("Campaign cold process did not reach native Continue");
+        }
         for (unsigned i=0;i<5u && !RC(ROCKET_CONTINUE_SELECTED);++i)
             rocket_press(core,1u,90);
         for (unsigned i=0;i<720u && !(RC(ROCKET_FIELD)&0x80000000u);++i)
             rocket_step(core,0,1);
+        if (flash_recover) {
+            const bool old=WC(2)==2u;
+            if (RC(ROCKET_FIELD)!=(old?0x80000000u:0x80010001u) || RC(ROCKET_FIELD_LAYOUT)!=10u ||
+                !RC(ROCKET_CONTINUE_SELECTED) || device->failed_reads || SC(1)!=6u || SC(4) ||
+                (old ? (SC(0)||SC(2)||SC(3)||SC(5)||SC(6)||SC(7)||SC(9)||SC(10)||SC(11)||WC(2)!=2u) :
+                (WC(2)!=all_towns||SC(0)!=1u||SC(2)!=1u||SC(3)!=1u||SC(5)!=1u||SC(6)!=1u||
+                 SC(7)!=1u||SC(9)!=1u||SC(10)!=1u||SC(11)!=1u)))
+                fail("Interrupted campaign Flash recovered mixed live data");
+            SCREEN("campaign-flash-recovered");
+            printf("PASS_XGBA_CAMPAIGN_FLASH_RECOVER snapshot=%s visited=%02x party=%08x\n",
+                    old?"old":"new",WC(2),core->busRead32(core,party_addr));
+            return;
+        }
+        if (flash_cut && (!RC(ROCKET_CONTINUE_SELECTED) || RC(ROCKET_FIELD)!=0x80000000u))
+            fail("Second Save setup did not load the clean first native slot");
+        if (!flash_cut) {
         if (WC(2)!=all_towns || RC(ROCKET_FIELD)!=0x80010001u ||
             RC(ROCKET_FIELD_LAYOUT)!=10u || !RC(ROCKET_CONTINUE_SELECTED) || device->failed_reads)
             fail("Native Continue did not restore all visit bits and Rocket reward");
@@ -530,6 +612,7 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
         printf("PASS_XGBA_CAMPAIGN_COLD visited=%02x party=%08x reward=1\n",
                WC(2),core->busRead32(core,party_addr));
         return;
+        }
     }
     rocket_step(core,0,90);
     const uint32_t team = core->busRead32(core,party_addr);
@@ -537,6 +620,14 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
         fail("Campaign fixture should start at Littleroot with exactly its initial visit");
     if (starter && (SC(0) || SC(1)!=6u || SC(2) || SC(3) || SC(4)))
         fail("Starting Hoenn event must be untouched with exactly six travelling Pokémon");
+    if (flash_baseline) {
+        if (!starter || !firered || !johto || !map_art || cold || !enabled)
+            fail("Power cut needs distinct campaign snapshots");
+        rocket_campaign_save(core,addr,0u,0u);
+        SCREEN("campaign-flash-baseline");
+        printf("PASS_XGBA_CAMPAIGN_FLASH_BASELINE party=%08x\n",team);
+        return;
+    }
     rocket_open_fly(core);
     rocket_press(core,1u<<9,20); /* native L: Hoenn -> Rocket */
     if (WC(0)!=0u || WC(1)!=0u || (map_art && WC(4)!=(enabled ? 1u : 0u)))
@@ -690,16 +781,9 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     if (core->busRead32(core,party_addr)!=team)
         fail("Native four-page circuit changed the party fingerprint");
     if (!write_flash) fail("Campaign acceptance requires native Flash output");
-    rocket_press(core,1u<<3,35);
-    for (unsigned n=0;n<10u && !RC(ROCKET_SAVE_CURSOR);++n)
-        rocket_press(core,1u<<7,12);
-    if (!RC(ROCKET_SAVE_CURSOR) || RC(ROCKET_SAVE_CONFIRMS) || RC(ROCKET_SAVE_WRITES))
-        fail("Cannot reach the untouched native Save option");
-    rocket_press(core,1u,130);
-    for (unsigned n=0;n<7u && !RC(ROCKET_SAVE_WRITES);++n)
-        rocket_press(core,1u,100);
-    if (RC(ROCKET_SAVE_CONFIRMS)!=1u || RC(ROCKET_SAVE_WRITES)!=1u)
-        fail("Campaign fixture failed a physical native Save");
+    unsigned cut_threshold=flash_cut?(unsigned)strtoul(flash_cut,NULL,10):0u;
+    if (flash_cut && !cut_threshold) cut_threshold=UINT32_MAX;
+    rocket_campaign_save(core,addr,0u,cut_threshold);
     SCREEN("campaign-native-saved");
     if (map_art) puts("PASS_XGBA_CAMPAIGN_MAP_ART native_art_pages=4 source_johto=1 rocket_chrome=1");
     printf("PASS_XGBA_CAMPAIGN_ROUNDTRIP visited=%02x party=%08x flights=6 reward=1 unvisited_refused=1\n",

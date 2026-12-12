@@ -154,14 +154,36 @@ starter gifts, Rocket's one-time reward, and stock Save / cold Continue.
 Unvisited Oldale still refuses travel and disabled provider still
 refuses Rocket. Only the listed destinations are in this prototype.
 
+## Verified interrupted native Flash recovery
+
+Use the same arguments and add `--campaign-power-cut` with either
+`1`, `12000` or `35000`. Each run first uses the stock Save menu in
+Littleroot, then starts a fresh process and Continues. The full itinerary
+changes the story claims, visits, PC and Pokédex. The harness accepts
+the stock Save and advances real ARM instructions, cutting power
+once enough bytes of emulated NOR have changed, before the guest
+reports Save complete. It flushes the bytes present at cutoff and
+exits without closing the emulator cleanly or completing the slot.
+
+A separate fresh emulator uses the stock warning acknowledgement
+where applicable and selects Continue. All three interruptions
+restored the previous intact slot: only Littleroot visited, no
+Rocket TM nor claim, no boxed starters or caught bits, and the
+same six-member party fingerprint as the original. Recovery
+did not modify the interrupted Flash file. The `0` control completes
+the second native write and cold Continue loads all four visit bits,
+the three boxed/caught starters, and the single Rocket TM, also without
+changing Flash or the party fingerprint. This is a native
+emulator test, not a guarantee about physical cartridges or other
+storage-loss scenarios.
+
 ## Remaining native acceptance
 
 1. Start directly in the Rocket campaign rather than through the
    Littleroot bootstrap. Expand the playable campaigns beyond the
    current isolated opening and gift fixtures.
-2. Test an interrupted native Flash write: recover a complete old or
-   complete new snapshot, never a mixture. Check the largest free heap
-   block in a full-party run against the prior stress results.
+2. Check the largest free heap block in a full-party campaign run
+   against the prior battle stress results.
 
 No donor ROMs, extracted assets, scripts, data or saves should be added
 to Git. Native faults are test-harness checks, not a cue to remove the
