@@ -173,15 +173,18 @@ static void rocket_heap_sample(struct mCore *core,uint32_t address,struct Rocket
     }
 }
 
-static bool rocket_sajadi_portrait_in_oam(struct mCore *core,const uint8_t art[2080])
+static bool rocket_art_in_oam(struct mCore *core,const uint8_t art[2080],bool allow_partially_offscreen)
 {
     for (unsigned i=0;i<128u;++i) {
         const uint32_t base=0x07000000u+8u*i;
         const uint16_t a=core->busRead16(core,base);
         const uint16_t b=core->busRead16(core,base+2u);
         const uint16_t c=core->busRead16(core,base+4u);
+        const unsigned ys=a&255u, xs=b&511u;
+        const bool visible=(!allow_partially_offscreen && ys<152u && xs<232u) ||
+            (allow_partially_offscreen && (ys<160u || ys>192u) && (xs<240u || xs>448u));
         if ((a&0xe000u) || (a&0x0300u)==0x0200u || (b&0xc000u)!=0xc000u ||
-            (a&255u)>=152u || (b&511u)>=232u || (c&1023u)>960u)
+            !visible || (c&1023u)>960u)
             continue;
         const uint32_t obj=0x06010000u+32u*(c&1023u);
         bool found=true;
@@ -198,6 +201,35 @@ static bool rocket_sajadi_portrait_in_oam(struct mCore *core,const uint8_t art[2
         if (found) return true;
     }
     return false;
+}
+
+static bool rocket_sajadi_portrait_in_oam(struct mCore *core,const uint8_t art[2080])
+{
+    return rocket_art_in_oam(core,art,false);
+}
+
+/* Independently match authenticated host pack bytes to physical BG/OAM. */
+static void rocket_compound_read(const struct ResourceFile *resource,
+        const char *name, uint8_t *dest, size_t size)
+{
+    const struct ExtraResourceFile *entry=NULL;
+    for (unsigned i=0;i<resource->extra_count;++i)
+        if (!strcmp(resource->extra[i].id,name))
+            entry=resource->extra+i;
+    FILE *in=entry ? fopen(resource->path,"rb") : NULL;
+    if (!in || entry->length!=size || fseeko(in,(off_t)entry->offset,SEEK_SET)
+        || fread(dest,1,size,in)!=size)
+        fail("Missing compound battle witness page");
+    fclose(in);
+}
+
+static bool rocket_compound_linked(struct mCore *core, uint32_t address,
+        const uint8_t *src, unsigned bytes)
+{
+    for (unsigned i=0;i<bytes;i+=2u)
+        if (core->busRead16(core,address+i)!=(src[i]|src[i+1u]<<8))
+            return false;
+    return true;
 }
 
 static void rocket_sajadi_approach(struct mCore *core,uint32_t probe)
@@ -225,6 +257,62 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
     bool min_portrait_visible=false;
     uint8_t portrait[2080];
     bool portrait_seen=false;
+    bool compound=trainer==2u && getenv("XGBA_NATIVE_COMPOUND_KIM");
+    const bool doubles=compound && getenv("XGBA_NATIVE_COMPOUND_DOUBLE");
+    bool double_appear=false, double_switch=false;
+    uint8_t weezing[2080];
+    uint32_t double_flags=0u,double_count=0u;
+    unsigned double_peak_obj=0u;
+    uint32_t compound_w=0u;
+    const struct ExtraResourceFile *compound_front=NULL;
+    const char *fault_fallback=compound ? getenv("XGBA_NATIVE_COMPOUND_SWITCH_FAULT") : NULL;
+    uint8_t fallback[4128];
+    unsigned baseline_front_reads=0u, exact_oam_read_delta=0u;
+    bool seen0=false, seen1=false, seen_bg=false;
+    unsigned mark0=0u, mark1=0u, mark_bg=0u, frames0=0u, frames1=0u, frames_bridging=0u;
+    uint32_t min0=UINT32_MAX,min1=UINT32_MAX,min_between=UINT32_MAX;
+    unsigned clip_start=0u;
+    uint8_t front0[2080], front1[4128], front1_vram[2080];
+    uint8_t bgtiles[3136], bgmap[4096], bgpalette[96];
+    if (compound) {
+        rocket_record_directory=directory;
+        rocket_record_ticks=0u;
+        rocket_record_limit=doubles ? 23000u : 14000u;
+        compound_w=(uint32_t)strtoul(getenv("XGBA_NATIVE_COMPOUND_WITNESS"),NULL,10);
+        if (compound_w<0x02000000u || compound_w>0x02040000u-16u || (compound_w&3u))
+            fail("Invalid linked compound witness address");
+        rocket_compound_read(resource,"hns.route35.kim.front.00",front0,sizeof(front0));
+        rocket_compound_read(resource,"hns.route35.kim.front.01",front1,sizeof(front1));
+        for (unsigned i=0;i<resource->extra_count;++i)
+            if (!strcmp(resource->extra[i].id,"hns.route35.kim.front.01"))
+                compound_front=resource->extra+i;
+        if (!compound_front) fail("Selected compound front wasn't registered");
+        baseline_front_reads=compound_front->complete_reads;
+        if (doubles) {
+            const char *flags_env=getenv("XGBA_NATIVE_COMPOUND_DOUBLE_FLAGS");
+            const char *count_env=getenv("XGBA_NATIVE_COMPOUND_DOUBLE_COUNT");
+            if (!flags_env || !count_env) fail("Link witnesses required for actual doubles");
+            double_flags=(uint32_t)strtoul(flags_env,NULL,10);
+            double_count=(uint32_t)strtoul(count_env,NULL,10);
+            if (double_flags<0x02000000u || double_flags>0x0203fffcu || (double_flags&3u) ||
+                double_count<0x02000000u || double_count>=0x02040000u)
+                fail("Invalid double battle witness address");
+            rocket_compound_read(resource,"hns.route35.kim.front.02",weezing,sizeof(weezing));
+        }
+        if (fault_fallback) {
+            FILE *f=fopen(fault_fallback,"rb");
+            if (!f || fread(fallback,1,sizeof(fallback),f)!=sizeof(fallback)
+                || fgetc(f)!=EOF || ferror(f))
+                fail("Could not read exact engine fallback graphics witness");
+            fclose(f);
+            if (!memcmp(fallback,front1,sizeof(fallback)))
+                fail("Stock fallback and external art must differ");
+        }
+        rocket_compound_read(resource,"hns.route35.kim.arena.00",bgtiles,sizeof(bgtiles));
+        rocket_compound_read(resource,"hns.route35.kim.arena.01",bgmap,sizeof(bgmap));
+        rocket_compound_read(resource,"hns.route35.kim.arena.02",bgpalette,sizeof(bgpalette));
+    }
+
     const uint32_t prior_portrait_loads=core->busRead32(core,witness);
     const struct ExtraResourceFile *art=NULL;
     for (unsigned i=0;i<resource->extra_count;++i)
@@ -240,7 +328,7 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
     rocket_press(core,1u,130);
     snprintf(shot,sizeof(shot),"%s-01-original-intro",labels[trainer]);
     rhh_overworld_screen(core,directory,"emerald",shot,enabled);
-    for (unsigned a=0; a<920u && !core->busRead32(core,witness+4u); ++a) {
+    for (unsigned a=0; a<(doubles ? 1540u : 920u) && !core->busRead32(core,witness+4u); ++a) {
         for (unsigned f=0;f<14u;++f) {
             uint32_t free_bytes,largest;
             rocket_step(core,f==0u?1u:0u,1);
@@ -248,6 +336,78 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
                 portrait_seen=true;
                 snprintf(shot,sizeof(shot),"%s-02-original-portrait",labels[trainer]);
                 rhh_overworld_screen(core,directory,"emerald",shot,enabled);
+            }
+            if (compound && (portrait_seen || a>90u)) {
+                const unsigned elapsed=132u+14u*a+f+1u;
+                const uint32_t loaded=core->busRead32(core,compound_w);
+                if (!seen0 && (loaded & 1u) && rocket_art_in_oam(core,front0,doubles)) {
+                    seen0=true; mark0=elapsed;
+                    if (fault_fallback && !doubles) {
+                        if (compound_short_delivered) fail("Switch fault already consumed on first opponent");
+                        compound_short_target=compound_front;
+                    }
+                    rhh_overworld_screen(core,directory,"emerald","kim-compound-firered-magcargo-front",enabled);
+                }
+                if (doubles && elapsed==2000u)
+                    fprintf(stderr,"doubles live flags=%" PRIx32 " count=%u first=%u second=%u\n",
+                        core->busRead32(core,double_flags),core->busRead8(core,double_count),
+                        rocket_art_in_oam(core,front0,true),rocket_art_in_oam(core,weezing,true));
+                if (doubles && seen0 && !double_appear && (loaded&4u) &&
+                    (core->busRead32(core,double_flags)&9u)==9u &&
+                    core->busRead8(core,double_count)==4u &&
+                    rocket_art_in_oam(core,front0,doubles) &&
+                    rocket_art_in_oam(core,weezing,doubles)) {
+                    double_appear=true;
+                    if (fault_fallback) compound_short_target=compound_front;
+                    rhh_overworld_screen(core,directory,"emerald","kim-doubles-two-active-donor-fronts",enabled);
+                }
+                if (seen0 && !seen1 && ((loaded & 2u) || (fault_fallback && compound_short_delivered))) {
+                    const uint8_t *expected=fault_fallback ? fallback : front1;
+                    memcpy(front1_vram+2048u,expected+4096u,32u);
+                    for (unsigned off=0;off<4096u;off+=2048u) {
+                        memcpy(front1_vram,expected+off,2048u);
+                        if (rocket_art_in_oam(core,front1_vram,doubles))
+                            { seen1=true; mark1=elapsed; break; }
+                    }
+                    if (seen1) {
+                        if (core->busRead32(core,probe+RHH_PAGE_RESIDENT) ||
+                            core->busRead32(core,probe+RHH_LEASE_OWNER))
+                            fail("Second opponent was shown while a provider page remained leased");
+                        exact_oam_read_delta=compound_front->complete_reads-baseline_front_reads;
+                        rhh_overworld_screen(core,directory,"emerald",fault_fallback ?
+                            "kim-compound-stock-tentacruel-fallback":"kim-compound-emerald-tentacruel-front",enabled);
+                    }
+                }
+                if (doubles && seen1 && !double_switch &&
+                    (core->busRead32(core,double_flags)&9u)==9u && core->busRead8(core,double_count)==4u &&
+                    (rocket_art_in_oam(core,front0,doubles) || rocket_art_in_oam(core,weezing,doubles))) {
+                    const uint8_t *expected=fault_fallback ? fallback : front1;
+                    memcpy(front1_vram+2048u,expected+4096u,32u);
+                    for (unsigned off=0;off<4096u;off+=2048u) {
+                        memcpy(front1_vram,expected+off,2048u);
+                        if (rocket_art_in_oam(core,front1_vram,doubles))
+                            { double_switch=true; break; }
+                    }
+                    if (double_switch)
+                        rhh_overworld_screen(core,directory,"emerald","kim-doubles-remaining-spot-after-switch",enabled);
+                }
+                if (doubles && double_appear && (core->busRead32(core,double_flags)&9u)==9u) {
+                    unsigned visible=0u;
+                    for (unsigned n=0;n<128u;++n) {
+                        const uint32_t oa=0x07000000u+n*8u;
+                        const uint16_t a0=core->busRead16(core,oa);
+                        const uint16_t a1=core->busRead16(core,oa+2u);
+                        if ((a0&0x0300u)!=0x0200u && (a0&255u)<160u && (a1&511u)<240u)
+                            ++visible;
+                    }
+                    if (visible>double_peak_obj) double_peak_obj=visible;
+                }
+                if (!seen_bg && core->busRead32(core,compound_w+8u)==7u &&
+                    rocket_compound_linked(core,0x06008000u,bgtiles,sizeof(bgtiles)) &&
+                    rocket_compound_linked(core,0x0600d000u,bgmap,sizeof(bgmap)) &&
+                    rocket_compound_linked(core,0x05000040u,bgpalette,sizeof(bgpalette))) {
+                    seen_bg=true; mark_bg=elapsed;
+                }
             }
             if (core->busRead32(core,witness) && rocket_sajadi_heap(core,heap,&free_bytes,&largest)) {
                 if (free_bytes<min_free) {
@@ -257,6 +417,12 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
                 }
                 if (largest<min_largest) min_largest=largest;
                 ++heap_samples;
+                if (compound && seen0) {
+                    const uint32_t load=core->busRead32(core,compound_w);
+                    if (seen1) { ++frames1; if (largest<min1) min1=largest; }
+                    else if ((load&2u) || (fault_fallback && compound_short_delivered)) { ++frames_bridging; if (largest<min_between) min_between=largest; }
+                    else { ++frames0; if (largest<min0) min0=largest; }
+                }
             }
         }
         if (core->busRead32(core,witness) && a%8u==0) {
@@ -272,6 +438,48 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
             passes[trainer],original_ids[trainer],
             heap_samples,heap_samples?min_free:0u,heap_samples?min_largest:0u,min_frame,
             min_portrait_visible ? "portrait_seen_or_later" : "portrait_loading");
+    if (compound) {
+        const uint32_t loaded=core->busRead32(core,compound_w);
+        const uint32_t moves=core->busRead32(core,compound_w+4u);
+        const uint32_t arena=core->busRead32(core,compound_w+8u);
+        uint32_t returned_free=0u,returned_largest=0u;
+        const bool return_heap=rocket_sajadi_heap(core,heap,&returned_free,&returned_largest);
+        const bool reads_ok=(!fault_fallback && exact_oam_read_delta>=2u) ||
+            (fault_fallback && exact_oam_read_delta==1u && compound_short_delivered==1u &&
+             compound_short_bytes+1u==compound_front->length && !compound_short_target);
+        const uint32_t expected_loaded=(fault_fallback ? 1u : 3u) | (doubles ? 4u : 0u);
+        const uint32_t expected_moves=doubles ? 7u : 3u;
+        if (!seen0 || !seen1 || !seen_bg || loaded!=expected_loaded || moves!=expected_moves || arena!=7u ||
+            !frames0 || !frames1 || !frames_bridging || !return_heap || !reads_ok ||
+            (doubles && (!double_appear || !double_switch))) {
+            fprintf(stderr,"compound: observed=%u,%u,%u loaded=%u moves=%u arena=%u frames=%u,%u,%u return=%u\n",
+                seen0,seen1,seen_bg,loaded,moves,arena,frames0,frames_bridging,frames1,return_heap);
+            if (doubles) fprintf(stderr,"doubles: simultaneous initial=%u switch=%u\n",double_appear,double_switch);
+            fail("Compound battle did not prove both original fronts, both moves, exact arena and heap transition");
+        }
+        printf("PASS_XGBA_COMPOUND_BATTLE arena=fire_red_grass hns_map_portrait=1 emerald_field=1 "
+               "first=tre_record_firered_art second=%s moves=emerald_protect_detect "
+               "arena_frame=%u first_frame=%u switch_frame=%u heap_largest_bytes=%u,%u,%u "
+               "heap_samples=%u,%u,%u heap_return_free=%u heap_return_largest=%u clip=%u:%u\n",
+               fault_fallback ? "hns_record_rhh_fallback_art" : "hns_record_emerald_art",
+               mark_bg,mark0,mark1,min0,min_between,min1,frames0,frames_bridging,frames1,
+               returned_free,returned_largest,clip_start,rocket_record_ticks/5u);
+        if (fault_fallback)
+            printf("PASS_XGBA_COMPOUND_SWITCH_FALLBACK id=%s offset=%" PRIu64 " size=%" PRIu64
+                   " actual=%zu completed_prefetch_reads=%u exact_stock_oam=1 "
+                   "first_active_before_fault=1 lease_released_before_oam=1\n",
+                   compound_front->id,compound_front->offset,compound_front->length,
+                   compound_short_bytes,exact_oam_read_delta);
+        else
+            printf("PASS_XGBA_COMPOUND_FRONT_SEEK id=%s offset=%" PRIu64 " size=%" PRIu64
+                   " complete_guest_reads_since_preflight=%u exact_oam=1\n",
+                   compound_front->id,compound_front->offset,compound_front->length,exact_oam_read_delta);
+        if (doubles)
+            printf("PASS_XGBA_COMPOUND_DOUBLE first_two_donor_fronts_simultaneous=1 "
+                   "reserve_transition_with_existing_opponent=1 battlers=4 moves=protect_splash_detect "
+                   "minimum_total_free=%u minimum_largest=%u peak_visible_obj=%u\n",min_free,min_largest,double_peak_obj);
+        rocket_record_directory=NULL;
+    }
     snprintf(shot,sizeof(shot),"%s-03-return-to-field",labels[trainer]);
     rhh_overworld_screen(core,directory,"emerald",shot,enabled);
 }
@@ -392,6 +600,7 @@ static bool rocket_johto_circuit(struct mCore *core,uint32_t probe,const char *d
     }
     rocket_johto_cross(core,probe,1u<<6,789,13,47);
     rhh_overworld_screen(core,directory,"emerald","johto-route35",1);
+    const bool double_only=getenv("XGBA_NATIVE_COMPOUND_DOUBLE")!=NULL;
     if (first && getenv("XGBA_NATIVE_BRYAN")) {
         const unsigned toward[][3]={{1u<<6,13,40},{1u<<6,13,36},{1u<<4,20,36},{1u<<4,25,36},{1u<<6,25,29},{1u<<6,25,23},{1u<<5,19,23},{1u<<6,19,16},{1u<<6,19,9},{1u<<4,26,9},{1u<<4,31,9},{1u<<7,31,16},{1u<<7,31,23},{1u<<7,31,30},{1u<<7,31,37},{1u<<7,31,40},{1u<<5,24,40},{1u<<5,20,40},{1u<<7,20,42},{1u<<5,18,42}};
         const unsigned back[][3]={{1u<<4,19,42},{1u<<6,19,40},{1u<<4,26,40},{1u<<4,30,40},{1u<<6,30,39},{1u<<4,31,39},{1u<<6,31,32},{1u<<6,31,25},{1u<<6,31,18},{1u<<6,31,11},{1u<<6,31,9},{1u<<5,24,9},{1u<<5,19,9},{1u<<7,19,16},{1u<<7,19,23},{1u<<7,19,25},{1u<<4,25,25},{1u<<7,25,32},{1u<<7,25,38},{1u<<5,18,38},{1u<<5,16,38},{1u<<7,16,45},{1u<<7,16,47},{1u<<5,13,47}};
@@ -405,16 +614,18 @@ static bool rocket_johto_circuit(struct mCore *core,uint32_t probe,const char *d
                     fail("Mixed trainer did not use live Emerald field art, TRE Magcargo or Emerald Protect");
                 puts("PASS_XGBA_MIXED_TRAINER emerald_field=1 hns_portrait=1 tre_magcargo_level=73 emerald_protect_used=1");
             }
-            if (core->busRead32(core,witness+4u)!=1u || core->busRead32(core,witness+8u) ||
+            if (core->busRead32(core,witness+4u)!=(double_only ? 0u : 1u) || core->busRead32(core,witness+8u) ||
                 core->busRead32(core,witness+12u) || core->busRead32(core,witness+20u)!=1u)
                 fail("Defeating Kim affected Bryan or Sajadi");
             rocket_sajadi_walk(core,probe,789u,from_kim,sizeof(from_kim)/sizeof(*from_kim));
         }
-        rocket_sajadi_walk(core,probe,789u,toward,sizeof(toward)/sizeof(*toward));
-        rocket_imported_battle(core,probe,directory,1,witness+8u,heap,resource,1u);
-        if (core->busRead32(core,witness+4u)!=1u || core->busRead32(core,witness+12u)!=1u)
-            fail("Trainer defeat flags were not independent after the second battle");
-        rocket_sajadi_walk(core,probe,789u,back,sizeof(back)/sizeof(*back));
+        if (!double_only) {
+            rocket_sajadi_walk(core,probe,789u,toward,sizeof(toward)/sizeof(*toward));
+            rocket_imported_battle(core,probe,directory,1,witness+8u,heap,resource,1u);
+            if (core->busRead32(core,witness+4u)!=1u || core->busRead32(core,witness+12u)!=1u)
+                fail("Trainer defeat flags were not independent after the second battle");
+            rocket_sajadi_walk(core,probe,789u,back,sizeof(back)/sizeof(*back));
+        }
     }
     rocket_johto_cross(core,probe,1u<<7,788,7,2);
     rocket_sajadi_walk(core,probe,788u,(const unsigned [][3]){{1u<<7,7,8}},1);
@@ -438,6 +649,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         fail("Native blackout stress requires one to eight cycles");
     const unsigned loss_count=loss ? (unsigned)configured_losses : 0u;
     const bool missing = signoff && !strcmp(signoff,"missing");
+    const bool double_only=getenv("XGBA_NATIVE_COMPOUND_DOUBLE")!=NULL;
     for (unsigned i=0;i<resource->extra_count;++i) {
         if (!strcmp(resource->extra[i].id,"hns.goldenrod.grid.00")) three=true;
         if (!strcmp(resource->extra[i].id,"tre.burned.sajadi.field.00")) sajadi=true;
@@ -480,7 +692,15 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                 || RR(ROCKET_SAVE_CONFIRMS) || RR(ROCKET_SAVE_WRITES) || device->failed_reads)
             fail("Cold native Continue did not keep one item and flag without replaying the NPC");
         rhh_overworld_screen(core,directory,"emerald","rocket-08-cold-continued",enabled);
-        if (sajadi) {
+        if (sajadi && double_only) {
+            if (RR(sajadiSym) || core->busRead32(core,addr[sajadiSym]+4u)
+                || core->busRead32(core,addr[sajadiSym]+8u) ||
+                core->busRead32(core,addr[sajadiSym]+12u) ||
+                core->busRead32(core,addr[sajadiSym]+16u) ||
+                core->busRead32(core,addr[sajadiSym]+20u)!=1u)
+                fail("Cold doubles did not preserve Kim alone with independent unset flags");
+            puts("PASS_XGBA_NATIVE_KIM_COLD native_defeat=1 independent_flags=1");
+        } else if (sajadi) {
             if (core->busRead32(core,addr[sajadiSym]+4u)!=1u || RR(sajadiSym))
                 fail("Cold Continue lost the independently registered native trainer defeat");
             puts("PASS_XGBA_SAJADI_COLD_DEFEAT");
@@ -527,7 +747,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                     (RR(ROCKET_FIELD)&0x1ffffu)!=0x10001u || device->failed_reads)
                 fail("Burned Tower cold revisit did not refuse a duplicate reward");
             puts("PASS_XGBA_TRE_COLD_REVISIT will_o_wisp=1 duplicate_refusal=1");
-            if (sajadi) {
+            if (sajadi && !double_only) {
                 for (unsigned n=0;n<20u && !(RR(ROCKET_FIELD)&0x80000000u);++n)
                     rocket_press(core,1u,150);
                 rocket_sajadi_approach(core,probe);
@@ -741,7 +961,7 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                    rematch+1u,resumed_free,resumed_largest);
             expected_party=core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u);
         }
-        if (sajadi) {
+        if (sajadi && !double_only) {
             rocket_imported_battle(core,probe,directory,enabled,addr[sajadiSym],addr[sajadiSym+1u],resource,0u);
             const uint32_t trained_party=core->busRead32(core,addr[ROCKET_SYMBOL_COUNT]+4u);
             if (!trained_party || trained_party==expected_party || RR(ROCKET_FIELD)!=0x80010001u)
@@ -878,7 +1098,9 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
                 || RR(ROCKET_ATTEMPT)!=(1u+loss_count) || RR(ROCKET_REFUSAL)
                 || RR(ROCKET_CANCEL) || RR(ROCKET_FIELD)!=0x80010001u
                 || RR(ROCKET_REWARD)!=1u || RR(ROCKET_DUPLICATE)!=1u
-                || device->failed_reads || faults.reports || RP(RHH_PAGE_RESIDENT)
+                || device->failed_reads!=compound_short_delivered ||
+                device->provider_other_failures!=compound_short_delivered ||
+                faults.reports || RP(RHH_PAGE_RESIDENT)
                 || RP(RHH_LEASE_OWNER) || RP(RHH_GFX_PENDING))
             fail("Native Fly back did not preserve one reward, the flag and usable player controls");
         rhh_overworld_screen(core,directory,"emerald","rocket-05-returned",enabled);

@@ -145,7 +145,7 @@ def overworld(original):
       "Record the actual gameplay party across the three worlds")
     return s.replace(f"FlagGet({rocket.FLAG})",f"FlagGet({CLAIM_FLAG})")
 
-def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False):
+def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, compound=False, double=False):
     with patched_source(src,"emerald",overworld_play=True,fly_ui_witness=True), tre_config():
         with rocket.overlay(src,"emerald") as camp, goldenrod_shell(src,camp) as (gold,number), route35_fx.shells(src,camp,route35,bryan,kim,mixed) as route:
             base={
@@ -178,6 +178,8 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False)
                 base[RUNTIME_3]=lambda s:(
                     "#define XGBA_IMPORTED_TRAINERS\n"+("#define XGBA_IMPORTED_TRAINER_SLOT2\n" if kim and not mixed else "")
                     + ("#define XGBA_MIXED_KIM\n" if mixed else "")
+                    + ("#define XGBA_COMPOUND_KIM\n" if compound else "")
+                    + ("#define XGBA_DOUBLE_KIM\n" if double else "")
                     + s.replace("XGBA_HNS_NPC_HEADER",str(RUNTIME_3.with_name("xgba_hns_npc_runtime.h")))
                        .replace("XGBA_IMPORTED_TRAINER_HEADER",str(RUNTIME_3.with_name("xgba_three_world_trainer_runtime.h"))))
                 shared=RUNTIME_3.with_name("xgba_three_world_trainer_runtime.h")
@@ -195,15 +197,26 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False)
                     "    {gObjectEventPic_XgbaImportedTrainer+1152, "+sajadi_fx.OBJ_TAG+"},"+
                     ("\n    {gObjectEventPic_XgbaImportedTrainer2+1152, "+sajadi_fx.OBJ_TAG_2+"}," if kim and not mixed else ""),
                     "Sajadi external field palette")
+            if compound:
+                from xgba_compound_battle import patch_compound_sources
+                patch_compound_sources(src, base, double=double)
             if bryan:
                 previous_overworld=base[src/"src/overworld.c"]
-                base[src/"src/overworld.c"]=lambda s:previous_overworld(s).replace("MOVE_PSYCHIC, 0","MOVE_POWER_GEM, 0")
+                base[src/"src/overworld.c"]=lambda s,previous=previous_overworld:previous(s).replace("MOVE_PSYCHIC, 0","MOVE_POWER_GEM, 0")
             if route35:
                 previous=base[RUNTIME_3]
                 base[RUNTIME_3]=lambda s:"#define XGBA_ROUTE35_FIXTURE\n"+previous(s)
+            if double:
+                previous_overworld=base[src/"src/overworld.c"]
+                base[src/"src/overworld.c"]=lambda s,previous=previous_overworld:_one(previous(s),
+                     "        SetMonMoveSlot(&gPlayerParty[0], MOVE_FLY, 1);",
+                     """        SetMonMoveSlot(&gPlayerParty[0], MOVE_FLY, 1);
+        ScriptGiveMon(SPECIES_LATIOS, 100, ITEM_CHOICE_SPECS);
+        SetMonMoveSlot(&gPlayerParty[1], MOVE_PROTECT, 0);
+""","Opt-in double challenge's second participant")
             with replace_text(base):
                 subprocess.run(["make","emerald","-j5"],cwd=src,check=True)
-            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed)
+            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,compound=compound,double=double)
 
 
 if __name__=="__main__":
@@ -215,6 +228,8 @@ if __name__=="__main__":
     ap.add_argument("--bryan",action="store_true")
     ap.add_argument("--kim",action="store_true")
     ap.add_argument("--mixed",action="store_true")
+    ap.add_argument("--compound",action="store_true")
+    ap.add_argument("--compound-double",action="store_true")
     args=ap.parse_args()
     if args.bryan and not (args.route35 and args.sajadi):
         ap.error("--bryan uses the same trainer table as Sajadi and requires Route 35")
@@ -222,4 +237,8 @@ if __name__=="__main__":
         ap.error("--kim requires --bryan to test same-map trainers")
     if args.mixed and not args.kim:
         ap.error("--mixed expects the Kim route fixture")
-    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed),indent=2)+"\n")
+    if args.compound and not args.mixed:
+        ap.error("--compound requires --mixed")
+    if args.compound_double and not args.compound:
+        ap.error("--compound-double requires --compound")
+    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.compound,args.compound_double),indent=2)+"\n")

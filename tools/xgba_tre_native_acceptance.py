@@ -17,6 +17,13 @@ cli.add_argument("--route35",type=Path)
 cli.add_argument("--bryan",type=Path)
 cli.add_argument("--kim",type=Path)
 cli.add_argument("--mixed",action="store_true")
+cli.add_argument("--compound",action="store_true")
+cli.add_argument("--compound-double",action="store_true",
+    help="run the opt-in native doubles tagged fixture and require simultaneous source art")
+cli.add_argument("--compound-switch-fault",action="store_true",
+    help="inject exactly one short *visual* provider read after the first opponent is active")
+cli.add_argument("--compound-far",action="store_true",
+    help="place only the live opponent Tentacruel front/palette page at 136 MiB + 256")
 cli.add_argument("--rocket-pages",type=Path)
 cli.add_argument("--rocket-preflight",type=Path)
 cli.add_argument("--signoff",choices=("loss","missing"))
@@ -27,6 +34,12 @@ cli.add_argument("--keep-flash",type=Path,help="Copy verified Flash to this priv
 cli.add_argument("--mixed-party-fault",choices=("missing","corrupt"))
 cli.add_argument("--mixed-stress-laps",type=int,choices=range(1,17),default=1,metavar="1..16")
 args=cli.parse_args()
+if args.compound_double and not args.compound:
+ cli.error("--compound-double requires --compound")
+if args.compound_switch_fault and (not args.compound or args.mixed_stress_laps>1 or args.signoff or args.mixed_party_fault):
+ cli.error("Switch art fault is standalone within opt-in compound replay")
+if args.compound_far and not args.compound:
+ cli.error("Far battle page test requires --compound")
 if args.blackout_cycles>1 and args.signoff!="loss":
  cli.error("--blackout-cycles requires --signoff loss")
 os.environ["XGBA_NATIVE_BLACKOUTS"]=str(args.blackout_cycles)
@@ -52,7 +65,22 @@ priv=args.private_input.resolve()
 import xgba_expansion_native_acceptance as a, xgba_resource_sidecar as s, xgba_mgba_run as launch
 rom=priv/('three-world-private.gba' if three else 'ported-private.gba')
 ident=json.loads((priv/'emerald-identity.json').read_text())
+os.environ.pop("XGBA_NATIVE_COMPOUND_SWITCH_FAULT",None)
+os.environ.pop("XGBA_NATIVE_COMPOUND_DOUBLE",None)
+if bool(ident.get("double"))!=args.compound_double:
+ cli.error("Doubles input and fixture disagree")
+if args.compound_double:
+ os.environ["XGBA_NATIVE_COMPOUND_DOUBLE"]="1"
+if args.compound_switch_fault:
+ from xgba_compound_battle import stock_front
+ stock=priv/"stock-tentacruel-fallback-private.bin"
+ stock.write_bytes(stock_front(rom,(args.upstream/"tools/compresSmol/compresSmol").resolve()))
+ os.environ["XGBA_NATIVE_COMPOUND_SWITCH_FAULT"]=str(stock)
 symbol=subprocess.check_output(['arm-none-eabi-nm','-g',rom.with_suffix('.elf')],text=True)
+if args.compound_double:
+ for field,env in (("gBattleTypeFlags","DOUBLE_FLAGS"),("gBattlersCount","DOUBLE_COUNT")):
+  os.environ["XGBA_NATIVE_COMPOUND_"+env]=str(int(next(x.split()[0]
+      for x in symbol.splitlines() if x.endswith(" "+field)),16))
 if bool(args.route35)!=bool(ident.get("route35")):
  cli.error("Route 35 requires matching private pages and native fixture")
 if bool(args.bryan)!=bool(ident.get("bryan")):
@@ -61,11 +89,21 @@ if bool(args.kim)!=bool(ident.get("kim")) or (args.kim and not args.bryan):
  cli.error("Kim requires matching private pages and the same-map fixture")
 if args.mixed != bool(ident.get("mixed")) or (args.mixed and not args.kim):
  cli.error("Mixed Kim mode requires the matching native fixture")
+if bool(ident.get("compound")) != args.compound or (args.compound and not args.mixed):
+ cli.error("Compound input and fixture disagree")
 if args.mixed:
  from xgba_tre_scene_preflight import SOURCE_HASH
  mix_manifest=json.loads((args.kim/'private-manifest.json').read_text())
- if mix_manifest.get("rocket_source_sha256") != SOURCE_HASH or {r["id"].rsplit(".",2)[-2] for r in mix_manifest["pages"]} != {"text","portrait","party"}:
+ if mix_manifest.get("rocket_source_sha256") != SOURCE_HASH or (not args.compound and {r["id"].rsplit(".",2)[-2] for r in mix_manifest["pages"]} != {"text","portrait","party"}):
   cli.error("Expected the three mixed pages, with stock Emerald field art and a verified TRE party")
+ if args.compound:
+  from xgba_compound_battle import validate_compound_manifest
+  validate_compound_manifest(mix_manifest)
+  if bool(mix_manifest["compound"].get("double"))!=args.compound_double:
+   cli.error("Doubles assets and fixture disagree")
+  os.environ["XGBA_NATIVE_COMPOUND_KIM"]="1"
+  os.environ["XGBA_NATIVE_COMPOUND_WITNESS"]=str(int(next(r.split()[0] for r in symbol.splitlines()
+      if r.endswith(" gXgbaCompoundKimWitness")),16))
  os.environ["XGBA_NATIVE_MIXED_KIM"]="1"
 if args.kim:
  os.environ["XGBA_NATIVE_KIM"]="1"
@@ -157,6 +195,7 @@ if three:
   for kind,page,area in (("m","grid",name),("p","primary",tiles),("s","secondary",tiles)):
    original=next(e for e in resources if e["id"]==f"hns.{area}.{page}.00")
    resources.append(dict(original,id=f"rhh.{kind}.{layout:04x}.00"))
+far_page=None
 for trainer,prefix in ((args.sajadi,"tre.burned.sajadi."),(args.bryan,"hns.route35.bryan."),(args.kim,"hns.route35.kim.")):
  if not trainer: continue
  root=trainer.resolve()
@@ -174,9 +213,24 @@ for trainer,prefix in ((args.sajadi,"tre.burned.sajadi."),(args.bryan,"hns.route
     continue
    # Flip a byte in the assembled sidecar, not the source or declared hash.
    data=bytes((data[0]^1,))+data[1:]
+  if args.compound_far and row["id"]=="hns.route35.kim.front.01":
+   if far_page is not None: raise ValueError("Duplicate compound far page")
+   far_page=(row,data)
+   continue
   with (priv/'runtime-sidecar.bin').open('ab') as out:
    offset=out.tell(); out.write(data)
   resources.append(dict(id=row['id'],offset=offset,length=len(data),sha256=row['sha256']))
+if args.compound_far:
+ if far_page is None: raise ValueError("Missing selected compound far page")
+ row,data=far_page
+ offset=136*1024*1024+256
+ with (priv/'runtime-sidecar.bin').open("r+b") as out:
+  out.seek(0,os.SEEK_END)
+  if out.tell()>offset: raise ValueError("Selected far page intersects existing assets")
+  out.seek(offset)
+  if out.tell()!=offset or out.write(data)!=len(data):
+   raise ValueError("Failed to place selected compound front at exact offset")
+ resources.append(dict(id=row["id"],offset=offset,length=len(data),sha256=row["sha256"]))
 boot='expansion.emerald.bridge'
 manifest=priv/'runtime-sidecar.json'
 manifest.write_text(json.dumps(dict(format=s.FORMAT,version=s.VERSION,source_identity=dict(id='rhh-emerald-burned-tower',sha256=hashlib.sha256(rom.read_bytes()).hexdigest()),data_file='runtime-sidecar.bin',resources=[dict(id=boot,offset=a.RESOURCE_OFFSET,length=a.RESOURCE_SIZE,sha256=hashlib.sha256(a.PAGE_PAYLOAD).hexdigest())]+resources)))
@@ -221,7 +275,7 @@ try:
             "negative": "PASS_XGBA_ROCKET_FLY_FIRST_LEG target=emerald enabled=0"}[stage]
   if marker not in r.stdout:
    raise AssertionError(f"{stage} did not produce the expected native witness")
-  if args.bryan and stage in ("positive","cold"):
+  if args.bryan and not args.compound_double and stage in ("positive","cold"):
    key="PASS_XGBA_NATIVE_BRYAN" if stage=="positive" else "PASS_XGBA_NATIVE_BRYAN_COLD"
    line=next((line for line in r.stdout.splitlines() if line.startswith(key+" ")),None)
    if not line: raise AssertionError("Missing Bryan's distinct native battle witness")
@@ -236,6 +290,20 @@ try:
    line=next((line for line in r.stdout.splitlines() if line.startswith(key)),None)
    if not line: raise AssertionError("Missing repeated native crossings witness")
    print(line,flush=True)
+  if args.compound and stage=="positive":
+   line=next((line for line in r.stdout.splitlines() if line.startswith("PASS_XGBA_COMPOUND_BATTLE ")),None)
+   if not line: raise AssertionError("No authenticated compound battle witness")
+   print(line,flush=True)
+   seek=next((l for l in r.stdout.splitlines() if l.startswith("PASS_XGBA_COMPOUND_FRONT_SEEK ")),None)
+   if args.compound_switch_fault:
+    seek=next((l for l in r.stdout.splitlines() if l.startswith("PASS_XGBA_COMPOUND_SWITCH_FALLBACK ")),None)
+   if not seek or (args.compound_far and "offset=142606592 " not in seek):
+    raise AssertionError("Missing exact live compound front absolute seek witness")
+   print(seek,flush=True)
+   if args.compound_double:
+    pressure=next((l for l in r.stdout.splitlines() if l.startswith("PASS_XGBA_COMPOUND_DOUBLE ")),None)
+    if not pressure: raise AssertionError("Missing simultaneous native opponent OBJ proof")
+    print(pressure,flush=True)
   if args.mixed and stage=="positive":
    key="PASS_XGBA_MIXED_TRAINER"
    line=next((line for line in r.stdout.splitlines() if line.startswith(key+" ")),None)
@@ -248,7 +316,7 @@ try:
    print(line,flush=True)
   if three and stage == 'positive' and 'PASS_XGBA_THREE_WORLD_ROUTE' not in r.stdout:
    raise AssertionError("No three-world Fly and original Goldenrod dialogue witness")
-  if args.sajadi and stage in ('positive','cold'):
+  if args.sajadi and not args.compound_double and stage in ('positive','cold'):
    key='PASS_XGBA_SAJADI_BATTLE' if stage=='positive' else 'PASS_XGBA_SAJADI_COLD_DEFEAT'
    witness=next((line for line in r.stdout.splitlines() if line.startswith(key)),None)
    if not witness:raise AssertionError(f"{stage} missing Sajadi battle witness")
@@ -267,11 +335,17 @@ try:
    elif m[1]!=party_saved:
     raise AssertionError("Party bytes differ after fresh native Continue")
   if stage == 'cold':
+   if args.compound_switch_fault:
+    after=hashlib.sha256(save.read_bytes()).hexdigest()
+    if m[1]!=party_saved or not party_saved or after!=digest_before:
+     raise AssertionError("Switch fault cold Continue changed party or committed Flash")
    if "PASS_XGBA_TRE_COLD_REVISIT" not in r.stdout:
     raise AssertionError("No duplicate-refusal evidence on the cold revisit")
    if hashlib.sha256(save.read_bytes()).hexdigest() != digest_before:
     raise AssertionError("Cold revisit unexpectedly rewrote the Flash save")
    if args.keep_flash: args.keep_flash.write_bytes(save.read_bytes())
+   if args.compound_switch_fault:
+    print(f"PASS_XGBA_COMPOUND_FAULT_COLD party={party_saved} flags={1 if args.compound_double else 3} flash_unchanged=1 flash_sha256={digest_before}",flush=True)
   print(stage, marker, flush=True)
 finally:
  (priv/'runtime-private.sav').unlink(missing_ok=True)

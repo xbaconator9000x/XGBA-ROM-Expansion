@@ -14,6 +14,10 @@
 #include "data.h"
 #include "event_object_movement.h"
 #include "constants/event_objects.h"
+#ifdef XGBA_COMPOUND_KIM
+#include "battle_gfx_sfx_util.h"
+#include "palette.h"
+#endif
 #endif
 #endif
 #include "XGBA_HNS_NPC_HEADER"

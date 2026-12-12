@@ -57,6 +57,12 @@ struct ResourceFile {
     unsigned extra_count;
 };
 
+/* Test-only one-shot physical short-read injection. Arm only after the first
+ * compound opponent has matched live OAM, never during route preflight. */
+static const struct ExtraResourceFile *compound_short_target;
+static unsigned compound_short_delivered;
+static size_t compound_short_bytes;
+
 static void fail(const char *message)
 {
     fprintf(stderr, "XGBA_R7_FAIL: %s\n", message);
@@ -141,8 +147,17 @@ static int file_read(void *context, const char *id, uint8_t *dst,
     if (!fp)
         return 1;
     int bad = fseeko(fp, (off_t)offset, SEEK_SET);
-    if (!bad)
-        *actual = fread(dst, 1, (size_t)length, fp);
+    if (!bad) {
+        const bool short_now=extra && extra==compound_short_target &&
+                             !compound_short_delivered && length>1u;
+        const size_t requested=(size_t)length-(short_now ? 1u : 0u);
+        *actual = fread(dst, 1, requested, fp);
+        if (short_now && *actual==requested && !ferror(fp)) {
+            compound_short_delivered=1u;
+            compound_short_bytes=*actual;
+            compound_short_target=NULL;
+        }
+    }
     bad |= ferror(fp);
     if (fclose(fp)) bad = 1;
     if (!bad && *actual == length && extra) ++extra->complete_reads;
@@ -838,6 +853,13 @@ int main(int argc, char **argv)
             fail("Rocket native save requires its exclusive enabled Emerald proof");
         if (!mCoreLoadSaveFile(core,rocket_flash,false))
             fail("Rocket native proof could not attach its Flash file");
+    }
+    if (getenv("XGBA_NATIVE_COMPOUND_KIM")) {
+        /* RTC-backed Emerald RNG must be identical in a near/far storage A/B.
+         * Keep game clock advancing by emulated frames, independent of host
+         * runtime and wall clock; no cartridge, save or RAM values written. */
+        core->rtc.override=RTC_FAKE_EPOCH;
+        core->rtc.value=INT64_C(1114905600000);
     }
     core->reset(core);
     struct GBA *gba = (struct GBA *)core->board;
