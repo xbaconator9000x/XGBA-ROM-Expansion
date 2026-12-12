@@ -98,6 +98,50 @@ void XgbaCampaignRecordArrival(u8 group, u8 number)
     gXgbaCampaignFlyWitness[2] = mask;
 }
 
+#ifdef XGBA_CAMPAIGN_MAP_ART
+enum { CAMPAIGN_HIDE_REQUEST, CAMPAIGN_HIDDEN, CAMPAIGN_WAIT_DMA, CAMPAIGN_SHOW_REQUEST };
+static volatile u8 sXgbaCampaignVblanks;
+static volatile u8 sXgbaCampaignPhase;
+static volatile bool8 sXgbaCampaignGate;
+static bool8 sXgbaCampaignInitialFade;
+
+static void XgbaCampaignHideScene(void)
+{
+    sXgbaCampaignPhase = CAMPAIGN_HIDE_REQUEST;
+    sXgbaCampaignVblanks = 0;
+    sXgbaCampaignGate = TRUE;
+}
+
+static void XgbaCampaignFlyAfterVBlank(void)
+{
+    if (!sXgbaCampaignGate)
+        return;
+    if (sXgbaCampaignPhase == CAMPAIGN_SHOW_REQUEST)
+    {
+        /* Palette, OAM and sprite requests were transferred before this call.
+         * Change visibility here, not partway through an active LCD frame. */
+        ShowBg(0);
+        ShowBg(1);
+        if (gXgbaCampaignFlyWitness[4])
+            ShowBg(2);
+        SetGpuRegBits(REG_OFFSET_DISPCNT, DISPCNT_OBJ_1D_MAP | DISPCNT_OBJ_ON);
+        sXgbaCampaignGate = FALSE;
+        return;
+    }
+    ((volatile u16 *)BG_PLTT)[0] = RGB_BLACK;
+    if (sXgbaCampaignPhase == CAMPAIGN_HIDE_REQUEST)
+    {
+        HideBg(0);
+        HideBg(1);
+        HideBg(2);
+        ClearGpuRegBits(REG_OFFSET_DISPCNT, DISPCNT_OBJ_ON);
+        sXgbaCampaignPhase = CAMPAIGN_HIDDEN;
+    }
+    else if (sXgbaCampaignVblanks < 2)
+        sXgbaCampaignVblanks++;
+}
+#endif
+
 static void XgbaCampaignBegin(void)
 {
     u8 group = gSaveBlock1Ptr->location.mapGroup, number = gSaveBlock1Ptr->location.mapNum;
@@ -116,7 +160,8 @@ static void XgbaCampaignBegin(void)
     XgbaCampaignDrawShoulderIcons();
     sXgbaCampaignPicking = TRUE;
     sXgbaCampaignArtPending = TRUE;
-    HideBg(2);
+    sXgbaCampaignInitialFade = TRUE;
+    XgbaCampaignHideScene();
 #else
     sXgbaCampaignPicking = FALSE;
 #endif
@@ -258,7 +303,6 @@ static void XgbaCampaignSwapArt(void)
     {
         LoadPalette(palette, BG_PLTT_ID(7), sizeof(palette));
         gXgbaCampaignFlyWitness[4] = sXgbaCampaignPage+1u;
-        ShowBg(2);
     }
     CpuCopy16(sRegionMapFramePal,frame,sizeof(frame));
     if (sXgbaCampaignPage == XGBA_ROCKET)
@@ -281,15 +325,40 @@ static void XgbaCampaignSwapArt(void)
 }
 #endif
 
-static bool8 XgbaCampaignHandleInput(void)
-{
 #ifdef XGBA_CAMPAIGN_MAP_ART
-    if (sXgbaCampaignArtPending)
+/* Called from the initial fade callback as well as later input.
+ * While hidden the regular callback still runs sprites, OAM and BG copies. */
+static bool8 XgbaCampaignTickScene(void)
+{
+    if (!sXgbaCampaignGate)
+        return FALSE;
+    if (sXgbaCampaignPhase == CAMPAIGN_HIDDEN && sXgbaCampaignArtPending)
     {
         sXgbaCampaignArtPending = FALSE;
         XgbaCampaignSwapArt();
-        return TRUE;
+        sXgbaCampaignVblanks = 0;
+        sXgbaCampaignPhase = CAMPAIGN_WAIT_DMA;
     }
+    else if (sXgbaCampaignPhase == CAMPAIGN_WAIT_DMA && sXgbaCampaignVblanks >= 2 &&
+             !IsDma3ManagerBusyWithBgCopy())
+    {
+        if (sXgbaCampaignInitialFade)
+        {
+            BeginNormalPaletteFade(PALETTES_ALL, 0, 16, 0, RGB_BLACK);
+            sFlyMap->state = 1;
+            sXgbaCampaignInitialFade = FALSE;
+        }
+        sXgbaCampaignPhase = CAMPAIGN_SHOW_REQUEST;
+    }
+    return TRUE;
+}
+#endif
+
+static bool8 XgbaCampaignHandleInput(void)
+{
+#ifdef XGBA_CAMPAIGN_MAP_ART
+    if (XgbaCampaignTickScene())
+        return TRUE;
 #endif
     if ((gMain.newKeys & (L_BUTTON | R_BUTTON)) == L_BUTTON || (gMain.newKeys & (L_BUTTON | R_BUTTON)) == R_BUTTON)
     {
@@ -297,7 +366,7 @@ static bool8 XgbaCampaignHandleInput(void)
         sXgbaCampaignTown = 0;
         sXgbaCampaignPicking = TRUE;
 #ifdef XGBA_CAMPAIGN_MAP_ART
-        HideBg(2);
+        XgbaCampaignHideScene();
         sXgbaCampaignArtPending = TRUE;
 #else
         XgbaCampaignDrawPage();

@@ -306,6 +306,23 @@ def campaign_fly(original, johto_starter, campaign_map_art, monomyth=False, unbo
     result=_one(result,"        switch (DoRegionMapInputCallback())",
                 "        if (XgbaCampaignHandleInput())\n            return;\n        switch (DoRegionMapInputCallback())",
                 "Route L/R through native Fly callback")
+    if campaign_map_art:
+        result=_one(result,"static void VBlankCB_FlyMap(void);",
+                    "static void VBlankCB_FlyMap(void);\nstatic void XgbaCampaignFlyAfterVBlank(void);\nstatic bool8 XgbaCampaignTickScene(void);",
+                    "Declare native campaign display-gate callbacks")
+        result=_one(result,"    TransferPlttBuffer();\n}\n\nstatic void CB2_FlyMap",
+                    "    TransferPlttBuffer();\n    XgbaCampaignFlyAfterVBlank();\n}\n\nstatic void CB2_FlyMap",
+                    "Keep hidden backdrop black after the real palette transfer")
+        result=_one(result,"""        SetGpuRegBits(REG_OFFSET_DISPCNT, DISPCNT_OBJ_1D_MAP | DISPCNT_OBJ_ON);
+        ShowBg(0);
+        ShowBg(1);
+        ShowBg(2);
+        XgbaCampaignBegin();""",
+                    """        XgbaCampaignBegin();""",
+                    "Never show the stock chart, footer or indicators in campaign mode before composition")
+        result=_one(result,"static void CB_FadeInFlyMap(void)\n{",
+                    "static void CB_FadeInFlyMap(void)\n{\n    if (XgbaCampaignTickScene())\n        return;",
+                    "Compose/authenticate the first map before the native fade")
     return _one(result,"                if (XgbaRocketMenuIsCamp(tempRegionMap->mapSecId))",
                 "                if (sXgbaCampaignPicking)\n                    XgbaCampaignSetWarp();\n                else if (XgbaRocketMenuIsCamp(tempRegionMap->mapSecId))",
                 "Keep native Fly animation and warp dispatch")

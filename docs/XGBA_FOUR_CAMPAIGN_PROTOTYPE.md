@@ -345,3 +345,21 @@ not a complete donor opening replay or a change of host engine. The
 other nine donor records, crowd scripts and later movements remain
 outside the slice. The alternate build linked at 95.02% EWRAM; it is
 opt-in, not a justification for accumulating more resident object sets.
+
+### Fly opening and shoulder-switch LCD regression
+
+Campaign map-art variants no longer show stock markers, player icon or
+stock footer while awaiting the initial chart. Initial entry and every
+L/R switch hide layers and OBJ in VBlank, keep the physical backdrop
+black, load the matching chart/windows/OAM, wait for two VBlanks and
+idle BG DMA, and reveal the composed frame in VBlank. The initial
+normal black fade is primed before reveal. Stock non-campaign Fly is
+unchanged.
+
+XGBA_NATIVE_FLY_FRAME_TRACE=1 on the all-six native acceptance captures
+all 666 original LCD frames around its five openings and six swaps at
+emulator frame rate. The LCD auditor checks the exact frame sequence:
+the old build showed 126 stale-sage frames; the tested fix shows zero
+stale-sage or partial-scanline frames. The six-campaign live and fresh
+Continue checks still pass. This change does not replace the donor
+landing art; Monomyth and Unbound currently have terrain previews.

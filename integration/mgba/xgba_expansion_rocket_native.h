@@ -16,12 +16,22 @@ static const char *rocket_record_directory;
 static const char *rocket_record_prefix="rocket-record";
 static unsigned rocket_record_ticks;
 static unsigned rocket_record_limit=12000u;
+static const char *rocket_fly_trace_directory;
+static bool rocket_fly_trace_active;
+static unsigned rocket_fly_trace_index;
 
 static void rocket_step(struct mCore *core, uint32_t keys, unsigned frames)
 {
     core->setKeys(core, keys);
     while (frames--) {
         core->runFrame(core);
+        if (rocket_fly_trace_active) {
+            char path[1024];
+            if (rocket_fly_trace_index>=2000u || snprintf(path,sizeof(path),"%s/fly-full-rate-%04u.png",
+                    rocket_fly_trace_directory,rocket_fly_trace_index++) >= (int)sizeof(path))
+                fail("Full-rate Fly LCD trace exceeded its bound");
+            save_native_frame(core,path);
+        }
         if (rocket_record_directory && rocket_record_ticks++ % 5u == 0u) {
             char path[1024];
             if (rocket_record_ticks>rocket_record_limit
@@ -45,7 +55,9 @@ static void rocket_open_fly(struct mCore *core)
     rocket_press(core,1u,90);    /* Pokemon */
     rocket_press(core,1u,20);    /* First party member */
     rocket_press(core,1u<<7,12); /* Summary -> Fly */
+    rocket_fly_trace_active=rocket_fly_trace_directory!=NULL;
     rocket_press(core,1u,100);
+    rocket_fly_trace_active=false;
 }
 
 /* Capture the exact guest instruction reporting a bad render memory access;
@@ -721,6 +733,8 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
         rocket_record_directory=directory;
         rocket_record_ticks=0;
         rocket_record_limit=8000u;
+        if (getenv("XGBA_NATIVE_FLY_FRAME_TRACE"))
+            rocket_fly_trace_directory=directory;
         const unsigned page[]={0,2,3,4,5}, layout[]={786,789,788,792,793};
         const unsigned visit[]={3,11,27,283,795};
         const unsigned tx[]={14,10,11,40,1}, ty[]={5,11,13,22,2};
@@ -733,8 +747,11 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
             rocket_open_fly(core);
             if (RC(ROCKET_READY)<=ready)
                 fail("Native six-page run could not reopen Fly after landing");
-            for (unsigned j=0;j<6u && WC(0)!=page[i];++j)
+            for (unsigned j=0;j<6u && WC(0)!=page[i];++j) {
+                rocket_fly_trace_active=rocket_fly_trace_directory!=NULL;
                 rocket_press(core,1u<<(i?8:9),24);
+                rocket_fly_trace_active=false;
+            }
             if (WC(0)!=page[i] || WC(1) || WC(4)!=page[i]+1u || WC(2)!=(i?visit[i-1]:2u))
                 fail("Native six-page selector resolved the wrong art, destination slot or visit mask");
             SCREEN(menu[i]);
