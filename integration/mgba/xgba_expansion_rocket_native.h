@@ -276,6 +276,10 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
     const bool doubles=compound && getenv("XGBA_NATIVE_COMPOUND_DOUBLE");
     bool double_appear=false, double_switch=false;
     const bool player_back=doubles && getenv("XGBA_NATIVE_COMPOUND_PLAYER_BACK");
+    const bool reshow_first=player_back && getenv("XGBA_RESHOW_SCRATCH_FIRST");
+    const char *cancel_env=reshow_first ? getenv("XGBA_RESHOW_CANCEL_ROUNDS") : NULL;
+    const unsigned cancel_rounds=cancel_env?(unsigned)strtoul(cancel_env,NULL,10):0u;
+    if (cancel_rounds>3u) fail("Unexpected re-show cancel count");
     bool four_art=false, reserve_art=false, party_initiated=false, switch_back_selected=false, returned_lead=false;
     uint32_t pfuncs=0, paction=0, pcursor=0, pmove=0, panim=0, pattacker=0;
     unsigned p_effect_frames=0, p_effect_obj=0;
@@ -302,7 +306,7 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
     if (compound) {
         rocket_record_directory=directory;
         rocket_record_ticks=0u;
-        rocket_record_limit=player_back ? 25100u : doubles ? 23000u : 14000u;
+        rocket_record_limit=cancel_rounds ? 32200u : player_back ? 25100u : doubles ? 23000u : 14000u;
         compound_w=(uint32_t)strtoul(getenv("XGBA_NATIVE_COMPOUND_WITNESS"),NULL,10);
         if (compound_w<0x02000000u || compound_w>0x02040000u-16u || (compound_w&3u))
             fail("Invalid linked compound witness address");
@@ -382,7 +386,7 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
     rocket_press(core,1u,130);
     snprintf(shot,sizeof(shot),"%s-01-original-intro",labels[trainer]);
     rhh_overworld_screen(core,directory,"emerald",shot,enabled);
-    for (unsigned a=0; a<(player_back ? 1690u : doubles ? 1540u : 920u) && !core->busRead32(core,witness+4u); ++a) {
+    for (unsigned a=0; a<(cancel_rounds ? 2110u : player_back ? 1690u : doubles ? 1540u : 920u) && !core->busRead32(core,witness+4u); ++a) {
         for (unsigned f=0;f<14u;++f) {
             uint32_t free_bytes,largest;
             if (player_back && four_art && (!party_initiated || (p_effect_frames && !switch_back_selected))
@@ -390,6 +394,36 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
                 const bool switch_back=party_initiated;
                 party_initiated=true;
                 switch_back_selected=switch_back;
+                if (!switch_back && cancel_rounds) {
+                    uint32_t cancel_largest=UINT32_MAX, cancel_total=UINT32_MAX;
+                    for (unsigned i=0;i<cancel_rounds;++i) {
+                        const unsigned cursor=core->busRead8(core,pcursor);
+                        if (cursor&1u) rocket_press(core,1u<<5u,3);
+                        if (!(cursor&2u)) rocket_press(core,1u<<7u,3);
+                        if (core->busRead8(core,pcursor)!=2u) fail("Repeat did not select Pokemon menu");
+                        rocket_press(core,1u,80);
+                        if (core->busRead32(core,pfuncs)==paction) fail("Repeat did not actually enter party screen");
+                        if (i==0u) rhh_overworld_screen(core,directory,"emerald","kim-cancel-real-party-menu",enabled);
+                        rocket_press(core,1u<<1u,100);
+                        for (unsigned wait=0u;wait<180u && core->busRead32(core,pfuncs)!=paction;++wait)
+                            rocket_step(core,0u,1);
+                        uint32_t total,largest;
+                        if (core->busRead32(core,pfuncs)!=paction ||
+                            !rocket_art_in_oam(core,front0,true) || !rocket_art_in_oam(core,weezing,true) ||
+                            !rocket_art_in_oam(core,rayquaza,true) || !rocket_art_in_oam(core,latios,true) ||
+                            core->busRead32(core,probe+RHH_PAGE_RESIDENT) || core->busRead32(core,probe+RHH_LEASE_OWNER) ||
+                            p_reserve->complete_reads!=p_reserve_reads || !rocket_sajadi_heap(core,heap,&total,&largest))
+                            fail("Repeat cancel changed active art, loaded reserve, leaked resources, or lost controls");
+                        if (i==cancel_rounds-1u) rhh_overworld_screen(core,directory,"emerald","kim-cancel-returned-real-battle",enabled);
+                        if (largest<9820u || total<9820u) fail("Party cancel fell below verified post-re-show headroom");
+                        if (largest<cancel_largest) cancel_largest=largest;
+                        if (total<cancel_total) cancel_total=total;
+                        printf("XGBA_RESHOW_CANCEL iteration=%u largest=%u free=%u active_art=4 lease=0 reserve_reads=0\n",
+                               i+1u,largest,total);
+                    }
+                    printf("PASS_XGBA_RESHOW_CANCEL repeats=%u minimum_largest=%u minimum_total_free=%u\n",
+                           cancel_rounds,cancel_largest,cancel_total);
+                }
                 if (p_fault && !switch_back) {
                     if (compound_short_delivered || compound_short_target || p_reserve->complete_reads!=p_reserve_reads)
                         fail("Player reserve page was touched before the actual switch");
@@ -585,6 +619,8 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
             : (p_accept_reads>=1u);
         if (player_back && (min_largest<5708u || min_free<8220u || returned_largest<87840u || returned_free<87840u))
             fail("Pinned player-back stress fell below its known contiguous or total native heap baseline");
+        if (reshow_first && (min_largest<8252u || min_free<8252u || p_effect_heap.largest<9820u || p_effect_heap.free<9820u))
+            fail("Opt-in order did not retain the verified ordinary re-show and move headroom");
         if ((player_back && (!four_art || !reserve_art || !returned_lead || !p_effect_frames || !p_effect_heap.count || !p_read_ok)) || !seen0 || !seen1 || !seen_bg || (loaded & ~(p_fault ? 0x400u : 0u))!=(expected_loaded | (player_back ? (p_fault ? 0x300u : 0x700u) : 0u)) || moves!=expected_moves || arena!=7u ||
             !frames0 || !frames1 || !frames_bridging || !return_heap || !reads_ok ||
             (doubles && (!double_appear || !double_switch))) {

@@ -21,6 +21,8 @@ cli.add_argument("--compound",action="store_true")
 cli.add_argument("--compound-double",action="store_true",
     help="run the opt-in native doubles tagged fixture and require simultaneous source art")
 cli.add_argument("--player-back",action="store_true")
+cli.add_argument("--reshow-scratch-first",action="store_true")
+cli.add_argument("--reshow-cancel-cycles",type=int,choices=range(0,4),default=0)
 cli.add_argument("--player-back-fault",action="store_true")
 cli.add_argument("--compound-switch-fault",action="store_true",
     help="inject exactly one short *visual* provider read after the first opponent is active")
@@ -38,6 +40,10 @@ cli.add_argument("--mixed-stress-laps",type=int,choices=range(1,17),default=1,me
 args=cli.parse_args()
 if args.player_back_fault and (not args.player_back or args.compound_switch_fault):
  cli.error("Player reserve fault requires player back and no opponent fault")
+if args.reshow_scratch_first and not args.player_back:
+ cli.error("Re-show order requires player backs")
+if args.reshow_cancel_cycles and (not args.reshow_scratch_first or args.player_back_fault):
+ cli.error("Repeated re-show cancel requires the clean reordered player-back fixture")
 if args.player_back and not args.compound_double:
  cli.error("Player back proof requires native doubles")
 if args.compound_double and not args.compound:
@@ -75,6 +81,14 @@ os.environ.pop("XGBA_NATIVE_COMPOUND_SWITCH_FAULT",None)
 os.environ.pop("XGBA_NATIVE_COMPOUND_DOUBLE",None)
 if bool(ident.get("double"))!=args.compound_double:
  cli.error("Doubles input and fixture disagree")
+os.environ.pop("XGBA_RESHOW_SCRATCH_FIRST",None)
+os.environ.pop("XGBA_RESHOW_CANCEL_ROUNDS",None)
+if bool(ident.get("reshow_first"))!=args.reshow_scratch_first:
+ cli.error("Re-show order fixture identity and replay disagree")
+if args.reshow_scratch_first:
+ os.environ["XGBA_RESHOW_SCRATCH_FIRST"]="1"
+if args.reshow_cancel_cycles:
+ os.environ["XGBA_RESHOW_CANCEL_ROUNDS"]=str(args.reshow_cancel_cycles)
 if bool(ident.get("player_back"))!=args.player_back:
  cli.error("Player back input and fixture disagree")
 os.environ.pop("XGBA_NATIVE_PLAYER_BACK_FAULT",None)
@@ -326,6 +340,12 @@ try:
    print(line,flush=True)
    holes=[l for l in r.stdout.splitlines() if l.startswith("XGBA_PLAYER_EFFECT_HEAP ")]
    if not holes: raise AssertionError("No measured Moonblast free-block distribution")
+   if args.reshow_cancel_cycles:
+    cancel_pass=[l for l in r.stdout.splitlines() if l.startswith("PASS_XGBA_RESHOW_CANCEL ")]
+    cancel_rounds=[l for l in r.stdout.splitlines() if l.startswith("XGBA_RESHOW_CANCEL iteration=")]
+    if len(cancel_pass)!=1 or len(cancel_rounds)!=args.reshow_cancel_cycles or f"repeats={args.reshow_cancel_cycles} " not in cancel_pass[0]:
+     raise AssertionError("Missing repeated native open/cancel witnesses")
+    for l in cancel_rounds+cancel_pass: print(l,flush=True)
    for l in r.stdout.splitlines():
     if l in holes or l.startswith("XGBA_PLAYER_FIRST_HEAP_LOW "): print(l,flush=True)
   if args.compound and stage=="positive":

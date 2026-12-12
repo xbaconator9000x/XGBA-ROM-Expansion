@@ -199,3 +199,20 @@ The earlier opponent-only doubles baseline was 8,252 B total and contiguous.
 This observes heap fragmentation, not individual allocation/deallocation
 lifetimes; it does not change the allocator. The full run rejects regressions
 below the pinned baseline while allowing increases.
+
+### Opt-in ordinary battle re-show allocation ordering
+
+Append `--reshow-scratch-first` to the private player-back fixture build and
+native acceptance replay (not the donor export). The adapter requires the
+exact pinned upstream `reshow_battle_screen.c` hash and rejects drift. Only the
+ordinary re-show orders its existing animation scratch allocs before windows;
+Battle Arena retains its original order and has not been runtime-tested.
+No allocator, capacity, residency, browser or default mode changes.
+
+This gates the 9,820-byte simultaneous total/contiguous move window and the
+8,252-byte whole-run floor. It does not claim a 12 KiB whole-run margin.
+Use `--reshow-cancel-cycles 3` on a separate clean replay to require three
+real Pokémon-menu cancellations, return to the action cursor with four exact
+active arts, no reserve reads or page leases, and at least 9,820 B contiguous
+after each cancellation. Only this repeated mode receives a larger bounded
+replay allowance; simple and one-short-read clean/fault gates are unchanged.

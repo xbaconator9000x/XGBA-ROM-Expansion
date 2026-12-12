@@ -4,7 +4,7 @@ import sys
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 from xgba_compound_battle import (gba_lz,validate_compound_manifest,PAGE_DIGESTS,ARENA,PREFIX,
-                                 STOCK_HASH,SOURCE_HASH,SOURCE,DOUBLE_DIGESTS,PLAYER_BACK)
+                                 STOCK_HASH,SOURCE_HASH,SOURCE,DOUBLE_DIGESTS,PLAYER_BACK,reshow_scratch_first)
 
 
 class NativeCompoundContractTests(unittest.TestCase):
@@ -63,6 +63,22 @@ class NativeCompoundContractTests(unittest.TestCase):
         manifest["pages"][-1]["sha256"]=manifest["pages"][-2]["sha256"]
         with self.assertRaisesRegex(ValueError,"pinned donor bytes"):
             validate_compound_manifest(manifest)
+
+    def test_scratch_first_adapter_refuses_drift_and_preserves_arena(self):
+        from hashlib import sha256
+        from unittest.mock import patch
+        text="""        ScanlineEffect_Clear();
+        BattleInitBgsAndWindows();
+        AllocateBattleGfxResources();
+        SetBgAttribute"""
+        with self.assertRaisesRegex(ValueError,"pinned verified input"):
+            reshow_scratch_first(text)
+        digest=sha256(text.encode()).hexdigest()
+        with patch("xgba_compound_battle.RESHOW_INPUT_SHA256",digest):
+            result=reshow_scratch_first(text)
+        arena,ordinary=result.split("else")
+        self.assertLess(arena.index("BattleInitBgsAndWindows"),arena.index("AllocateBattleGfxResources"))
+        self.assertLess(ordinary.index("AllocateBattleGfxResources"),ordinary.index("BattleInitBgsAndWindows"))
 
     def test_native_lz_overlapping_copy_and_limits(self):
         packet=bytes((16,6,0,0,0x20,0x12,0x34,0x10,1))

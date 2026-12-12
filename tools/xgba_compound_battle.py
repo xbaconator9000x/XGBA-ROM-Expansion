@@ -285,7 +285,32 @@ def battle_background(text):
     return first+tail
 
 
-def patch_compound_sources(src,base,double=False,player_back=False):
+RESHOW_INPUT_SHA256="c5cc9ec7e3899e45c586e97b26c0c7a6554ee57fba2737c33d67525969044dc6"
+
+def reshow_scratch_first(text):
+    if sha(text.encode("utf-8"))!=RESHOW_INPUT_SHA256:
+        raise ValueError("Upstream reshow_battle_screen.c differs from the pinned verified input")
+    before="""        ScanlineEffect_Clear();
+        BattleInitBgsAndWindows();
+        AllocateBattleGfxResources();
+        SetBgAttribute"""
+    after="""        ScanlineEffect_Clear();
+        if (gBattleTypeFlags & BATTLE_TYPE_ARENA)
+        {
+            // Keep the original Arena order until its special BG bindings are tested.
+            BattleInitBgsAndWindows();
+            AllocateBattleGfxResources();
+        }
+        else
+        {
+            // Restore startup's first-fit order: consume the old scratch pocket first.
+            AllocateBattleGfxResources();
+            BattleInitBgsAndWindows();
+        }
+        SetBgAttribute"""
+    return _one(text,before,after,"Pinned ordinary re-show scratch/window order")
+
+def patch_compound_sources(src,base,double=False,player_back=False,reshow_first=False):
     p=src/"src/data.c"
     original=base[p]
     def two_party(text):
@@ -302,6 +327,10 @@ def patch_compound_sources(src,base,double=False,player_back=False):
     original_graphics=base[p]
     base[p]=lambda text:battle_graphics(original_graphics(text),player_back=player_back)
     base[src/"src/battle_bg.c"]=battle_background
+    if reshow_first:
+        if not (double and player_back):
+            raise ValueError("Re-show order is opt-in for the pinned player-back doubles fixture")
+        base[src/"src/reshow_battle_screen.c"]=reshow_scratch_first
 
 
 if __name__=="__main__":
