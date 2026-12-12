@@ -61,12 +61,12 @@ def metatile_span(definitions, attributes, following):
     return count
 
 
-def tileset(rom, descriptor, decoder, work, boundaries):
+def tileset(rom, descriptor, decoder, work, boundaries, *, expected_animation=0):
     desc = checked(rom, descriptor, 24)
     gfx, pal, defs, attrs, hook = struct.unpack_from("<5I", desc, 4)
     pointers = [rom.pointer(x) for x in (gfx, pal, defs, attrs)]
-    if None in pointers or desc[0] != 1 or desc[1] not in (0, 1) or hook:
-        raise ValueError("Expected a static compressed TRE tileset without callback")
+    if None in pointers or desc[0] != 1 or desc[1] not in (0, 1) or hook != expected_animation:
+        raise ValueError("Unexpected TRE tileset format or animation callback")
     g, p, d, a = pointers
     if g - p != 13 * 32:
         raise ValueError("Unexpected palette/attribute table arrangement")

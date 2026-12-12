@@ -36,7 +36,14 @@ cli.add_argument("--campaign-hns-decoder",type=Path)
 cli.add_argument("--campaign-map-art",action="store_true",help="Use source-specific rendered campaign maps in the Fly picker")
 cli.add_argument("--campaign-rocket-first",action="store_true")
 cli.add_argument("--campaign-wild-catch",action="store_true")
+cli.add_argument("--campaign-rocket-warehouse",action="store_true")
+cli.add_argument("--campaign-tre-rom",type=Path)
 args=cli.parse_args()
+if args.campaign_rocket_warehouse != bool(args.campaign_tre_rom):
+ cli.error("Warehouse needs its pinned TRE donor ROM")
+if args.campaign_rocket_warehouse and (not args.campaign_rocket_first or args.campaign_wild_catch):
+ cli.error("Warehouse needs Rocket-first and is independent of wild capture")
+os.environ.pop("XGBA_NATIVE_CAMPAIGN_WAREHOUSE",None)
 if args.campaign_wild_catch and not args.campaign_rocket_first:
  cli.error("--campaign-wild-catch needs Rocket-first")
 os.environ.pop("XGBA_NATIVE_CAMPAIGN_WILD_CATCH",None)
@@ -97,6 +104,10 @@ if args.campaign_firered_starter != bool(ident.get("campaign_firered_starter")):
  cli.error("FireRed starter acceptance must match the private native build")
 if args.campaign_firered_starter:
  os.environ["XGBA_NATIVE_CAMPAIGN_FIRERED_STARTER"]="1"
+if args.campaign_rocket_warehouse != bool(ident.get("campaign_rocket_warehouse")):
+ cli.error("Warehouse stage must match the matching private build")
+if args.campaign_rocket_warehouse:
+ os.environ["XGBA_NATIVE_CAMPAIGN_WAREHOUSE"]=next(r.split()[0] for r in symbol.splitlines() if r.endswith(" gXgbaRocketWarehouseWitness"))
 if args.campaign_rocket_first != bool(ident.get("campaign_rocket_first")) or args.campaign_wild_catch != bool(ident.get("campaign_wild_catch")):
  cli.error("Rocket-first and wild catch modes must match private native build")
 if args.campaign_wild_catch:
@@ -250,11 +261,23 @@ if args.campaign_johto_starter:
 if args.campaign_map_art:
  from xgba_campaign_map_art import append_pages
  append_pages(args.campaign_hns_rom.resolve(),priv/'runtime-sidecar.bin',resources)
+if args.campaign_rocket_warehouse:
+ from xgba_tre_warehouse_preflight import pack_world
+ from tempfile import TemporaryDirectory
+ with TemporaryDirectory(dir=priv) as tmp:
+  pack_world(args.campaign_tre_rom.resolve(),args.campaign_hns_decoder.resolve(),Path(tmp),
+             priv/'runtime-sidecar.bin',ident['campaign_rocket_warehouse'],resources)
 boot='expansion.emerald.bridge'
 manifest=priv/'runtime-sidecar.json'
 manifest.write_text(json.dumps(dict(format=s.FORMAT,version=s.VERSION,source_identity=dict(id='rhh-emerald-burned-tower',sha256=hashlib.sha256(rom.read_bytes()).hexdigest()),data_file='runtime-sidecar.bin',resources=[dict(id=boot,offset=a.RESOURCE_OFFSET,length=a.RESOURCE_SIZE,sha256=hashlib.sha256(a.PAGE_PAYLOAD).hexdigest())]+resources)))
 emulator=args.emulator.resolve()
 party_saved=None
+if args.campaign_rocket_warehouse:
+ result=launch.launch(rom,manifest,boot,emulator=emulator,frames=1200,probe_address=probe,
+                      expansion_dir=priv,expansion_target='emerald',expansion_overworld=True,
+                      expansion_rocket=addresses,extra_resource_ids=tuple(x['id'] for x in resources))
+ print(next(line for line in result.stdout.splitlines() if line.startswith("PASS_XGBA_CAMPAIGN_WAREHOUSE")),flush=True)
+ raise SystemExit(0)
 if args.campaign_power_cut is not None:
  if not args.campaign_map_art: cli.error("--campaign-power-cut requires the full map-art fixture")
  save=priv/'runtime-private.sav'

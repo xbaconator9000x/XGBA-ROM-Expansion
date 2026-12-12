@@ -13,6 +13,7 @@ from xgba_expansion_source_adapter import patched_source, _one
 import xgba_rocket_save_ui_witness as save_ui
 import xgba_tre_sajadi_fixture as sajadi_fx
 import xgba_three_world_route35 as route35_fx
+import xgba_tre_warehouse_fixture as warehouse_fx
 from xgba_tre_room_port import patched_field_camera
 from xgba_tre_emerald_fixture import (tre_config, replace_text, patch_field_data,
                                      patch_menu, CLAIM_FLAG, RUNTIME)
@@ -486,7 +487,7 @@ def campaign_catch_overworld(original):
 
 
 
-def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False, campaign_starter=False, campaign_firered_starter=False, campaign_johto_starter=False, campaign_map_art=False, campaign_rocket_first=False, campaign_wild_catch=False):
+def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False, campaign_starter=False, campaign_firered_starter=False, campaign_johto_starter=False, campaign_map_art=False, campaign_rocket_first=False, campaign_wild_catch=False, campaign_rocket_warehouse=False):
     if campaigns:
         if sajadi or route35 or bryan or kim or mixed:
             raise ValueError("Campaigns is an independent bounded fixture, not the mixed-battle build")
@@ -495,6 +496,7 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
         with rocket.overlay(src,"emerald") as camp, goldenrod_shell(src,camp) as (gold,number), (
                 pallet_shell(src,campaign_firered_starter) if campaigns else nullcontext(None)) as pallet, (
                 new_bark_shell(src) if campaign_johto_starter else nullcontext(None)) as new_bark, (
+                warehouse_fx.shell(src) if campaign_rocket_warehouse else nullcontext(None)) as warehouse, (
                 route35_fx.shells(src,camp,route35,bryan,kim,mixed)) as route:
             base={
                 src/"data/maps"/camp.name/"scripts.inc":lambda s:s.replace(
@@ -551,7 +553,7 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                 base[RUNTIME_3]=lambda s:"#define XGBA_ROUTE35_FIXTURE\n"+previous(s)
             if campaigns:
                 base[src/"src/region_map.c"]=lambda s:campaign_fly(fly(s,camp),campaign_johto_starter,campaign_map_art)
-                base[src/"src/fieldmap.c"]=lambda s:campaign_field(field(s,camp,gold,{**route,"pallet":pallet,**({"newbark":new_bark} if new_bark else {})}))
+                base[src/"src/fieldmap.c"]=lambda s:campaign_field(field(s,camp,gold,{**route,"pallet":pallet,**({"newbark":new_bark} if new_bark else {}),**({"warehouse":warehouse} if warehouse else {})}))
                 prev=base[RUNTIME_3]
                 base[RUNTIME_3]=lambda s:campaign_runtime(prev(s),campaign_firered_starter,campaign_johto_starter)
                 if campaign_starter:
@@ -565,9 +567,15 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                     start_catch=base[src/"src/overworld.c"]
                     base[src/"src/overworld.c"]=lambda s:campaign_catch_overworld(start_catch(s))
                     base[src/"src/battle_setup.c"]=campaign_wild_battle
+                if warehouse:
+                    prev_open=base[src/"src/overworld.c"]
+                    prev_runtime=base[RUNTIME_3]
+                    base[src/"src/overworld.c"]=lambda s:warehouse_fx.overworld(prev_open(s))
+                    base[RUNTIME_3]=lambda s:warehouse_fx.runtime(prev_runtime(s))
+
             with replace_text(base):
                 subprocess.run(["make","emerald","-j5"],cwd=src,check=True)
-            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0],**({"campaign_starter":True} if campaign_starter else {}),**({"campaign_firered_starter":True} if campaign_firered_starter else {}),**({"campaign_johto_starter":True,"new_bark_layout":new_bark[0]} if campaign_johto_starter else {}),**({"campaign_map_art":True} if campaign_map_art else {}),**({"campaign_rocket_first":True} if campaign_rocket_first else {}),**({"campaign_wild_catch":True} if campaign_wild_catch else {})} if campaigns else {}))
+            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0],**({"campaign_starter":True} if campaign_starter else {}),**({"campaign_firered_starter":True} if campaign_firered_starter else {}),**({"campaign_johto_starter":True,"new_bark_layout":new_bark[0]} if campaign_johto_starter else {}),**({"campaign_map_art":True} if campaign_map_art else {}),**({"campaign_rocket_first":True} if campaign_rocket_first else {}),**({"campaign_wild_catch":True} if campaign_wild_catch else {}),**({"campaign_rocket_warehouse":warehouse[0]} if warehouse else {})} if campaigns else {}))
 
 
 if __name__=="__main__":
@@ -586,7 +594,10 @@ if __name__=="__main__":
     ap.add_argument("--campaign-map-art",action="store_true")
     ap.add_argument("--campaign-rocket-first",action="store_true")
     ap.add_argument("--campaign-wild-catch",action="store_true")
+    ap.add_argument("--campaign-rocket-warehouse",action="store_true")
     args=ap.parse_args()
+    if args.campaign_rocket_warehouse and (not args.campaign_rocket_first or args.campaign_wild_catch):
+        ap.error("--campaign-rocket-warehouse needs Rocket-first and is independent of wild capture")
     if args.campaign_wild_catch and not args.campaign_rocket_first:
         ap.error("--campaign-wild-catch requires --campaign-rocket-first")
     if args.campaign_rocket_first and not args.campaign_map_art:
@@ -605,4 +616,4 @@ if __name__=="__main__":
         ap.error("--kim requires --bryan to test same-map trainers")
     if args.mixed and not args.kim:
         ap.error("--mixed expects the Kim route fixture")
-    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns,args.campaign_starter,args.campaign_firered_starter,args.campaign_johto_starter,args.campaign_map_art,args.campaign_rocket_first,args.campaign_wild_catch),indent=2)+"\n")
+    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns,args.campaign_starter,args.campaign_firered_starter,args.campaign_johto_starter,args.campaign_map_art,args.campaign_rocket_first,args.campaign_wild_catch,args.campaign_rocket_warehouse),indent=2)+"\n")

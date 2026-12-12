@@ -632,6 +632,44 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     const bool flash_baseline=getenv("XGBA_CAMPAIGN_FLASH_BASELINE")!=NULL;
     const char *flash_cut=getenv("XGBA_CAMPAIGN_FLASH_CUT");
     const char *flash_recover=getenv("XGBA_CAMPAIGN_FLASH_RECOVER");
+    const char *opening=getenv("XGBA_NATIVE_CAMPAIGN_WAREHOUSE");
+    if (opening) {
+        const unsigned long q=strtoul(opening,&end,16);
+        if (end==opening||*end||q<0x02000000ul||q>0x0203fff8ul||(q&3u)||!enabled||cold)
+            fail("Invalid Warehouse opening witness");
+        rocket_step(core,0,140);
+        fprintf(stderr,"Warehouse arrival layout=%u field=%08x x=%u y=%u auth=%u guard=%u confirm=%u dispatch=%u failed=%u\n",
+          RC(ROCKET_FIELD_LAYOUT),RC(ROCKET_FIELD),PC(RHH_LIVE_X),PC(RHH_LIVE_Y),
+          core->busRead32(core,q),core->busRead32(core,q+4u),RC(ROCKET_CONFIRM),RC(ROCKET_DISPATCH),device->failed_reads);
+        fprintf(stderr,"Warehouse provider not_found=%u digest=%u range=%u id=%u dma=%u other=%u\n",
+            device->provider_not_found,device->provider_bad_sha256,device->rejected_ranges,
+            device->rejected_ids,device->rejected_dma_aliases,device->provider_other_failures);
+        SCREEN("campaign-warehouse-first-control");
+        if (RC(ROCKET_FIELD_LAYOUT)!=790u || RC(ROCKET_FIELD)!=0x80000000u ||
+                PC(RHH_LIVE_X)!=2u || PC(RHH_LIVE_Y)!=6u ||
+                RC(ROCKET_CONFIRM)||RC(ROCKET_DISPATCH)||core->busRead32(core,q)!=1u ||
+                core->busRead32(core,q+4u)||device->failed_reads)
+            fail("Did not take genuine direct New Game control in the staged Warehouse");
+        rocket_record_directory=directory;
+        rocket_record_ticks=0;
+        rocket_record_limit=1800u;
+        rocket_step(core,0,35);
+        for (unsigned i=0;i<120u && !core->busRead32(core,q+4u);++i)
+            rocket_step(core,1u<<6,1);
+        rocket_step(core,0,320);
+        if (core->busRead32(core,q+4u)!=1u || RC(ROCKET_FIELD_LAYOUT)!=790u ||
+                PC(RHH_LIVE_X)!=2u || PC(RHH_LIVE_Y)!=6u || (RC(ROCKET_FIELD)&0x80000000u))
+            fail("Warehouse north move did not step back and open original dialogue");
+        SCREEN("campaign-warehouse-north-guard");
+        for (unsigned i=0;i<5u && !(RC(ROCKET_FIELD)&0x80000000u);++i)
+            rocket_press(core,1u,140);
+        if (RC(ROCKET_FIELD)!=0x80000000u || RC(ROCKET_FIELD_LAYOUT)!=790u || device->failed_reads)
+            fail("Warehouse north dialogue did not restore native field control");
+        rocket_step(core,0,35);
+        rocket_record_directory=NULL;
+        puts("PASS_XGBA_CAMPAIGN_WAREHOUSE start=2,6 guard=2,5 step_back=2,6 original_dialogue=1");
+        return;
+    }
     const uint32_t all_towns = 0x1bu; /* Oldale remains unvisited. */
     if (cold) {
         rocket_step(core,0,300);

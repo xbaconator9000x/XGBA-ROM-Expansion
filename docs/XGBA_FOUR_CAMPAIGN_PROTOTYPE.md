@@ -219,10 +219,38 @@ rewriting Flash. All prior three starter, visit, regional artwork and
 provider-off checks still passed. This is a bounded single-capture
 test, not the entire Hoenn campaign.
 
+## Verified Rocket Warehouse opening slice
+
+The pinned English 3.06 donor's genuine Start → Save identifies
+Rocket Warehouse (group/map `22:3A`, original layout 832,
+24×21) as the first controllable map at (2,6). In the donor, walking
+north through (2,5) plays the guarded step-back and dialogue. The
+private extractor checks the complete donor hash, layout, offered
+script subset and the known secondary animation callback, but never
+copies or executes that callback. The authenticated text and static
+assets are supplied as private sidecar pages at run time.
+
+Append `--campaign-rocket-warehouse` to the Rocket-first native build
+and runner, without `--campaign-wild-catch` or power-cut mode. The
+runner additionally takes `--campaign-tre-rom` pointing at the exact
+private English 3.06 donor. mGBA verified direct control at the
+Warehouse start with no pre-arrival Fly dispatch, real Up movement
+into the trigger, a step back to (2,6), the donor dialogue, and return
+to unlocked control. Native loader requests and resource metadata
+must all be valid. The harness records sequential LCD frames.
+
+This is a static map plus one translated coordinate event. It does
+not port the opening recruit crowd or cutscene, player avatar, music,
+secondary tileset animation, remaining Warehouse scripts or an exit.
+It does not change the default Burned Tower full-route acceptance
+variant. No donor ROM, extracted resource, donor save or screenshot
+belongs in the draft's source history.
+
 ## Remaining native acceptance
 
-1. Replace the bounded Rocket-first landing with an authentic Rocket
-   story start and expand beyond the isolated opening/gift fixtures.
+1. Expand the bounded Warehouse scene to its original actors, cutscene
+   and outbound progression. The separate Burned Tower proof is not
+   a substitute for the rest of the authentic Rocket opening.
 2. Check the largest free heap block in a full-party campaign run
    against the prior battle stress results.
 
