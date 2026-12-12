@@ -287,10 +287,10 @@ def campaign_fly(original, johto_starter, campaign_map_art):
         .tilemapLeft = 1,
         .tilemapTop = 17,
         .width = 14,
-        .height = 3,
+        .height = 2,
         .paletteNum = 15,
         .baseBlock = 0x80
-    },""", "Reserve separate VRAM tiles for visible two-line map instructions")
+    },""", "Align the framed campaign footer with the stock destination window")
     result=_one(original,anchor,toggle+f'#include "{CAMPAIGN_INC.as_posix()}"\n\n'+anchor,
                 "Native campaign Fly input implementation")
     result=_one(result,"static void CB_FadeInFlyMap(void);",

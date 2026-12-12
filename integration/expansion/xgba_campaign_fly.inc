@@ -104,11 +104,15 @@ static void XgbaCampaignDrawPage(void)
 {
     const struct XgbaCampaignTown *town = &sXgbaCampaignTowns[sXgbaCampaignPage][sXgbaCampaignTown];
     const bool8 eligible = sXgbaCampaignTown == 0 || FlagGet(XGBA_FLY_VISITED + town->visitBit);
-    FillWindowPixelBuffer(WIN_FLY_TO_WHERE, PIXEL_FILL(0));
 #ifdef XGBA_CAMPAIGN_MAP_ART
-    AddTextPrinterParameterized(WIN_FLY_TO_WHERE, FONT_SMALL,
-                                sXgbaCampaignNames[sXgbaCampaignPage], 0, 1, 0, NULL);
+    const u8 *label = sXgbaCampaignNames[sXgbaCampaignPage];
+    const u32 labelWidth = GetStringWidth(FONT_SMALL, label, 0);
+    DrawStdFrameWithCustomTileAndPalette(WIN_FLY_TO_WHERE, FALSE, 101, 13);
+    FillWindowPixelBuffer(WIN_FLY_TO_WHERE, PIXEL_FILL(1));
+    AddTextPrinterParameterized(WIN_FLY_TO_WHERE, FONT_SMALL, label,
+                                labelWidth <= 104 ? (112 - labelWidth) / 2 : 4, 2, 0, NULL);
 #else
+    FillWindowPixelBuffer(WIN_FLY_TO_WHERE, PIXEL_FILL(0));
     AddTextPrinterParameterized(WIN_FLY_TO_WHERE, FONT_NORMAL,
                                 sXgbaCampaignNames[sXgbaCampaignPage], 0, 1, 0, NULL);
 #endif
