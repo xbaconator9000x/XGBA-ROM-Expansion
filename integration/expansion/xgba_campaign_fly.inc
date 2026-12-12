@@ -8,6 +8,16 @@ enum { XGBA_ROCKET, XGBA_HOENN, XGBA_JOHTO, XGBA_FIRERED,
 #endif
     XGBA_CAMPAIGNS };
 enum { XGBA_FLY_VISITED = FLAG_UNUSED_0x271 };
+#ifdef XGBA_WHOLE_ROCKET_HOP
+#include "item.h"
+#include "constants/items.h"
+/* Host may arm only a pinned, validated full target. No donor data/PC injected. */
+EWRAM_DATA volatile u32 gXgbaWholeRocketHop[5] = {0};
+enum { XGBA_HOP_ARMED = 0x58474231, XGBA_HOP_VERSION = 1, XGBA_HOP_ROCKET = 2 };
+static bool8 sXgbaWholeRocketUnavailable;
+static u8 sXgbaWholeRocketWindow;
+#endif
+
 struct XgbaCampaignTown
 {
     u16 map;
@@ -16,7 +26,12 @@ struct XgbaCampaignTown
 };
 #ifdef XGBA_CAMPAIGN_MAP_ART
 static const u8 sXgbaCampaignNames[][24] = {
-    _("Team Rocket · Johto"), _("Emerald · Hoenn"), _("Heart & Soul · Johto"), _("FireRed · Kanto"),
+#ifdef XGBA_WHOLE_ROCKET_HOP
+    _("Team Rocket · Full"),
+#else
+    _("Team Rocket · Johto"),
+#endif
+    _("Emerald · Hoenn"), _("Heart & Soul · Johto"), _("FireRed · Kanto"),
 #ifdef XGBA_CAMPAIGN_MONOMYTH
 #ifdef XGBA_CAMPAIGN_ATHANTO_CHART
     _("Monomyth · Athanto"),
@@ -59,7 +74,11 @@ static const u8 sXgbaCampaignNames[][19] = {
 };
 #endif
 static const struct XgbaCampaignTown sXgbaCampaignTowns[][2] = {
+#ifdef XGBA_WHOLE_ROCKET_HOP
+    {{MAP_XGBA_ROCKET_CAMP, 14, 5, 1, 0, COMPOUND_STRING("Full Rocket 3.06")}},
+#else
     {{MAP_XGBA_ROCKET_CAMP, 14, 5, 1, 0, COMPOUND_STRING("Burned Tower")}},
+#endif
     {{MAP_LITTLEROOT_TOWN, 10, 4, 0, 1, COMPOUND_STRING("Littleroot")},
      {MAP_OLDALE_TOWN, 9, 9, 0, 2, COMPOUND_STRING("Oldale Town")}},
 #ifdef XGBA_CAMPAIGN_JOHTO_STARTER
@@ -126,7 +145,11 @@ static void XgbaCampaignFlyAfterVBlank(void)
          * Change visibility here, not partway through an active LCD frame. */
         ShowBg(0);
         ShowBg(1);
-        if (gXgbaCampaignFlyWitness[4])
+        if (gXgbaCampaignFlyWitness[4]
+#ifdef XGBA_WHOLE_ROCKET_HOP
+            && sXgbaCampaignPage!=XGBA_ROCKET
+#endif
+        )
             ShowBg(2);
         SetGpuRegBits(REG_OFFSET_DISPCNT, DISPCNT_OBJ_1D_MAP | DISPCNT_OBJ_ON);
         sXgbaCampaignGate = FALSE;
@@ -160,6 +183,14 @@ static void XgbaCampaignBegin(void)
         sXgbaCampaignPage=XGBA_MONOMYTH;
 #endif
     sXgbaCampaignTown = 0;
+#ifdef XGBA_WHOLE_ROCKET_HOP
+    sXgbaWholeRocketUnavailable=FALSE;
+    static const struct WindowTemplate wholeWindow={.bg=0,.tilemapLeft=6,.tilemapTop=7,
+        .width=18,.height=4,.paletteNum=15,.baseBlock=0x150};
+    sXgbaWholeRocketWindow=AddWindow(&wholeWindow);
+
+#endif
+
 #ifdef XGBA_CAMPAIGN_MAP_ART
     XgbaCampaignDrawShoulderIcons();
     sXgbaCampaignPicking = TRUE;
@@ -193,9 +224,32 @@ static void XgbaCampaignDrawPage(void)
     ClearStdWindowAndFrameToTransparent(WIN_MAPSEC_NAME_TALL, FALSE);
     DrawStdFrameWithCustomTileAndPalette(WIN_MAPSEC_NAME, FALSE, 101, 13);
     FillWindowPixelBuffer(WIN_MAPSEC_NAME, PIXEL_FILL(1));
+#ifdef XGBA_WHOLE_ROCKET_HOP
+    if (sXgbaCampaignPage==XGBA_ROCKET && sXgbaWholeRocketUnavailable)
+        AddTextPrinterParameterized(WIN_MAPSEC_NAME, FONT_SMALL,
+                                    COMPOUND_STRING("Target unavailable"), 0, 2, 0, NULL);
+    else
+#endif
     AddTextPrinterParameterized(WIN_MAPSEC_NAME, FONT_NORMAL,
                                 eligible ? town->name : COMPOUND_STRING("Not visited"), 0, 1, 0, NULL);
     CopyWindowToVram(WIN_MAPSEC_NAME, COPYWIN_GFX);
+#ifdef XGBA_WHOLE_ROCKET_HOP
+    if (sXgbaWholeRocketWindow != WINDOW_NONE)
+    {
+        if (sXgbaCampaignPage==XGBA_ROCKET)
+        {
+            FillWindowPixelBuffer(sXgbaWholeRocketWindow,PIXEL_FILL(1));
+            DrawStdFrameWithCustomTileAndPalette(sXgbaWholeRocketWindow, FALSE, 101, 13);
+            AddTextPrinterParameterized(sXgbaWholeRocketWindow,FONT_SMALL,
+                COMPOUND_STRING("Original Rocket Edition"),10,3,0,NULL);
+            AddTextPrinterParameterized(sXgbaWholeRocketWindow,FONT_SMALL,
+                COMPOUND_STRING("Open the full game"),16,16,0,NULL);
+            CopyWindowToVram(sXgbaWholeRocketWindow,COPYWIN_GFX);
+        }
+        else
+            ClearStdWindowAndFrameToTransparent(sXgbaWholeRocketWindow,FALSE);
+    }
+#endif
     ScheduleBgCopyTilemapToVram(0);
     gXgbaCampaignFlyWitness[0] = sXgbaCampaignPage;
     gXgbaCampaignFlyWitness[1] = sXgbaCampaignTown;
@@ -244,6 +298,10 @@ static void XgbaCampaignPositionMarker(void)
         return;
 #endif
     case XGBA_ROCKET:
+#ifdef XGBA_WHOLE_ROCKET_HOP
+        cursor->invisible=TRUE;
+        return;
+#endif
         x=6; y=3; /* H&S solo Johto chart: Ecruteak */
         break;
     case XGBA_JOHTO:
@@ -323,6 +381,13 @@ static void XgbaCampaignSwapArt(void)
             && XgbaCampaignCopyArt("hns.fly.johto.grid.00", (u16 *)BG_SCREEN_ADDR(28), 568u, TRUE)
             && XgbaCampaignCopyArt("hns.fly.johto.palette.00", palette, 64u, FALSE);
     }
+#ifdef XGBA_WHOLE_ROCKET_HOP
+    if (sXgbaCampaignPage==XGBA_ROCKET)
+    {
+        const u16 bg=RGB(5,8,13);
+        LoadPalette(&bg,0,2);
+    }
+#endif
     /* Only a real matching chart gets a cursor or becomes visible. */
     if (valid)
     {
@@ -398,6 +463,10 @@ static bool8 XgbaCampaignHandleInput(void)
 #endif
         return TRUE;
     }
+#ifdef XGBA_WHOLE_ROCKET_HOP
+    if (gXgbaWholeRocketHop[1]==XGBA_HOP_VERSION)
+        return TRUE; /* Host must commit then load exact native target, or leave source intact. */
+#endif
     if (!sXgbaCampaignPicking)
         return FALSE;
     if (JOY_NEW(DPAD_UP | DPAD_DOWN) && sXgbaCampaignTowns[sXgbaCampaignPage][1].name != NULL)
@@ -411,6 +480,24 @@ static bool8 XgbaCampaignHandleInput(void)
     else if (JOY_NEW(A_BUTTON))
     {
         const struct XgbaCampaignTown *town = &sXgbaCampaignTowns[sXgbaCampaignPage][sXgbaCampaignTown];
+#ifdef XGBA_WHOLE_ROCKET_HOP
+        if (sXgbaCampaignPage==XGBA_ROCKET)
+        {
+            if (gXgbaWholeRocketHop[0]!=XGBA_HOP_ARMED || !CheckBagHasItem(ITEM_POTION,1))
+            {
+                sXgbaWholeRocketUnavailable=TRUE;
+                ++gXgbaWholeRocketHop[4];
+                XgbaCampaignDrawPage();
+            }
+            else
+            {
+                gXgbaWholeRocketHop[2]=XGBA_HOP_ROCKET;
+                gXgbaWholeRocketHop[3]=ITEM_POTION;
+                gXgbaWholeRocketHop[1]=XGBA_HOP_VERSION;
+            }
+            return TRUE;
+        }
+#endif
         if ((town->providerWorld >= 6u && gXgbaCampaignFlyWitness[4] != sXgbaCampaignPage+1u)
             || (sXgbaCampaignTown && !FlagGet(XGBA_FLY_VISITED + town->visitBit))
             || (town->providerWorld && !XgbaThreeWorldQueue(town->providerWorld, MAP_GROUP(town->map), MAP_NUM(town->map))))

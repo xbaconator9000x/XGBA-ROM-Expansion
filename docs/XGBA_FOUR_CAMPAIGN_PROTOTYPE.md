@@ -382,3 +382,44 @@ Without the explicit native chart option, the old Monomyth local
 terrain image is labelled Preview, not the Athanto region map.
 Unbound remains a Shadow Base landing preview. No donor ROM or chart
 bytes belong in the draft.
+
+## Full Rocket cartridge Fly handoff (independent opt-in)
+
+This variant is separate from the adapted Warehouse and six-region
+map-shell test. Build with --campaign-full-rocket-hop, the campaign
+map-art flags and no extra donor shells. Its native full-Rocket page
+has no invented region or destination marker. The source acceptance
+takes --whole-rocket-check plus the exact private destination ROM
+and Warehouse Flash checkpoint when available.
+
+The field sequence is physical native input: pick up a real Potion
+item ball in Littleroot, view the source Bag, use original Save, then
+open Pokémon, Fly, L, and A. The A action writes a one-shot versioned
+mailbox request only when armed by the host after validating the full
+TRE English 3.06 ROM and compatible empty Warehouse checkpoint. It
+does not warp within Emerald or simulate the donor scene. If the donor
+or compatible checkpoint is absent, the picker visibly refuses and can
+be cancelled to the original field, with the source Potion retained.
+
+The bounded single-host controller launches that input-driven source
+acceptance, stages both Flash images without replacing their original
+inputs, opens the exact complete unpatched TRE cartridge in mGBA,
+performs native Continue, shows its own Bag, and performs native Save.
+A separate emulator process cold-continues the result. Only then does
+the controller commit a shared generation with an atomic pointer.
+The source held exactly one earned Potion before and holds zero after;
+the native target Bag holds one, survives native Save generation 1→2,
+and is still visible after independent Continue. No party, money,
+untracked items, progression flags or return travel are migrated.
+
+The certified source fixture's first Items slot is 0x560 in sector 1;
+TRE's true first Items slot is 0x4C0, not the earlier bulk diagnostic
+slot 0x560 which native TRE compacted on Save. Both sides preserve
+other bytes except the intended four-byte item entry and sector CRC
+during staging. An unavailable/unpinned complete ROM, a wrong and/or
+occupied target checkpoint or a missing native A request is refused
+without writing a transaction. The smoke command is documented by the
+--help interfaces in xgba_whole_rocket_transfer.py and
+xgba_tre_native_acceptance.py; runtime requires mGBA libretro,
+NumPy and Pillow for private native proof, not for the transaction
+guards/unit tests. No ROMs, private saves or captures are distributed.

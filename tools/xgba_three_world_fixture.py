@@ -269,11 +269,12 @@ def campaign_runtime(src, firered_starter, johto_starter):
 
 
 
-def campaign_fly(original, johto_starter, campaign_map_art, monomyth=False, unbound=False, athanto_chart=False):
+def campaign_fly(original, johto_starter, campaign_map_art, monomyth=False, unbound=False, athanto_chart=False, whole_rocket=False):
     anchor="static void CB_HandleFlyMapInput(void)\n{"
     toggle="#define XGBA_CAMPAIGN_JOHTO_STARTER\n" if johto_starter else ""
     if monomyth: toggle+="#define XGBA_CAMPAIGN_MONOMYTH\n"
     if unbound: toggle+="#define XGBA_CAMPAIGN_UNBOUND\n"
+    if whole_rocket: toggle+="#define XGBA_WHOLE_ROCKET_HOP\n"
     if athanto_chart: toggle+="#define XGBA_CAMPAIGN_ATHANTO_CHART\n"
     if campaign_map_art:
         toggle+="#define XGBA_CAMPAIGN_MAP_ART\n"
@@ -508,7 +509,7 @@ def campaign_catch_overworld(original):
 
 
 
-def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False, campaign_starter=False, campaign_firered_starter=False, campaign_johto_starter=False, campaign_map_art=False, campaign_rocket_first=False, campaign_wild_catch=False, campaign_rocket_warehouse=False, campaign_monomyth=False, campaign_unbound=False, warehouse_actors_rom=None, athanto_chart=False):
+def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False, campaign_starter=False, campaign_firered_starter=False, campaign_johto_starter=False, campaign_map_art=False, campaign_rocket_first=False, campaign_wild_catch=False, campaign_rocket_warehouse=False, campaign_monomyth=False, campaign_unbound=False, warehouse_actors_rom=None, athanto_chart=False, whole_rocket=False):
     if campaigns:
         if sajadi or route35 or bryan or kim or mixed:
             raise ValueError("Campaigns is an independent bounded fixture, not the mixed-battle build")
@@ -574,7 +575,7 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                 previous=base[RUNTIME_3]
                 base[RUNTIME_3]=lambda s:"#define XGBA_ROUTE35_FIXTURE\n"+previous(s)
             if campaigns:
-                base[src/"src/region_map.c"]=lambda s:campaign_fly(fly(s,camp),campaign_johto_starter,campaign_map_art,campaign_monomyth,campaign_unbound,athanto_chart)
+                base[src/"src/region_map.c"]=lambda s:campaign_fly(fly(s,camp),campaign_johto_starter,campaign_map_art,campaign_monomyth,campaign_unbound,athanto_chart,whole_rocket)
                 base[src/"src/fieldmap.c"]=lambda s:campaign_field(field(s,camp,gold,{**route,"pallet":pallet,**({"newbark":new_bark} if new_bark else {}),**({"warehouse":warehouse} if warehouse else {}),**imports}))
                 prev=base[RUNTIME_3]
                 base[RUNTIME_3]=lambda s:campaign_runtime(prev(s),campaign_firered_starter,campaign_johto_starter)
@@ -606,9 +607,17 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                     base[src/"src/overworld.c"]=lambda s:new_campaign_fx.clock_patch(prev_clock(s))
 
 
+            if whole_rocket:
+                from xgba_whole_rocket_fixture import patch_room, patch_script
+                map_path=src/"data/maps/LittlerootTown/map.json"
+                script_path=src/"data/maps/LittlerootTown/scripts.inc"
+                prior_map,prior_script=base.get(map_path,lambda s:s),base.get(script_path,lambda s:s)
+                base[map_path]=lambda s:patch_room(prior_map(s))
+                base[script_path]=lambda s:patch_script(prior_script(s))
+
             with replace_text(base):
                 subprocess.run(["make","emerald","-j5"],cwd=src,check=True)
-            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0],**({"campaign_starter":True} if campaign_starter else {}),**({"campaign_firered_starter":True} if campaign_firered_starter else {}),**({"campaign_johto_starter":True,"new_bark_layout":new_bark[0]} if campaign_johto_starter else {}),**({"campaign_map_art":True} if campaign_map_art else {}),**({"campaign_rocket_first":True} if campaign_rocket_first else {}),**({"campaign_wild_catch":True} if campaign_wild_catch else {}),**({"campaign_rocket_warehouse":warehouse[0]} if warehouse else {}),**({"warehouse_actors":True} if warehouse_actors_rom else {}),**({"athanto_chart":True} if athanto_chart else {}),**({"new_campaign_layouts":imports} if imports else {})} if campaigns else {}))
+            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0],**({"campaign_starter":True} if campaign_starter else {}),**({"campaign_firered_starter":True} if campaign_firered_starter else {}),**({"campaign_johto_starter":True,"new_bark_layout":new_bark[0]} if campaign_johto_starter else {}),**({"campaign_map_art":True} if campaign_map_art else {}),**({"campaign_rocket_first":True} if campaign_rocket_first else {}),**({"campaign_wild_catch":True} if campaign_wild_catch else {}),**({"campaign_rocket_warehouse":warehouse[0]} if warehouse else {}),**({"warehouse_actors":True} if warehouse_actors_rom else {}),**({"athanto_chart":True} if athanto_chart else {}),**({"whole_rocket_hop":True} if whole_rocket else {}),**({"new_campaign_layouts":imports} if imports else {})} if campaigns else {}))
 
 
 if __name__=="__main__":
@@ -629,10 +638,13 @@ if __name__=="__main__":
     ap.add_argument("--campaign-wild-catch",action="store_true")
     ap.add_argument("--campaign-rocket-warehouse",action="store_true")
     ap.add_argument("--warehouse-actors-rom",type=Path)
+    ap.add_argument("--campaign-full-rocket-hop",action="store_true")
     ap.add_argument("--campaign-athanto-chart",action="store_true")
     ap.add_argument("--campaign-monomyth",action="store_true")
     ap.add_argument("--campaign-unbound",action="store_true")
     args=ap.parse_args()
+    if args.campaign_full_rocket_hop and (not args.campaign_map_art or args.campaign_rocket_first or args.campaign_monomyth or args.campaign_unbound):
+        ap.error("--campaign-full-rocket-hop is its own native-front-end test variant")
     if args.campaign_athanto_chart and not args.campaign_monomyth:
         ap.error("--campaign-athanto-chart requires --campaign-monomyth")
     if (args.campaign_monomyth or args.campaign_unbound) and (not args.campaign_map_art or args.campaign_rocket_warehouse or args.campaign_wild_catch):
@@ -659,4 +671,4 @@ if __name__=="__main__":
         ap.error("--kim requires --bryan to test same-map trainers")
     if args.mixed and not args.kim:
         ap.error("--mixed expects the Kim route fixture")
-    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns,args.campaign_starter,args.campaign_firered_starter,args.campaign_johto_starter,args.campaign_map_art,args.campaign_rocket_first,args.campaign_wild_catch,args.campaign_rocket_warehouse,args.campaign_monomyth,args.campaign_unbound,args.warehouse_actors_rom,args.campaign_athanto_chart),indent=2)+"\n")
+    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns,args.campaign_starter,args.campaign_firered_starter,args.campaign_johto_starter,args.campaign_map_art,args.campaign_rocket_first,args.campaign_wild_catch,args.campaign_rocket_warehouse,args.campaign_monomyth,args.campaign_unbound,args.warehouse_actors_rom,args.campaign_athanto_chart,args.campaign_full_rocket_hop),indent=2)+"\n")

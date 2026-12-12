@@ -645,6 +645,77 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     const bool flash_baseline=getenv("XGBA_CAMPAIGN_FLASH_BASELINE")!=NULL;
     const char *flash_cut=getenv("XGBA_CAMPAIGN_FLASH_CUT");
     const char *flash_recover=getenv("XGBA_CAMPAIGN_FLASH_RECOVER");
+    const char *hop=getenv("XGBA_NATIVE_WHOLE_ROCKET_HOP");
+    if (hop) {
+        const unsigned long m=strtoul(hop,&end,16);
+        if (end==hop||*end||m<0x02000000u||m>0x0203ffecu||(m&3u)||cold||!write_flash||!map_art)
+            fail("Invalid native whole-Rocket handoff witness");
+        const bool target=getenv("XGBA_NATIVE_WHOLE_ROCKET_READY")!=NULL;
+        #define WH(n) core->busRead32(core,(uint32_t)m+4u*(n))
+        rocket_step(core,0,110);
+        if (RC(ROCKET_FIELD_LAYOUT)!=10u||RC(ROCKET_FIELD)!=0x80000000u||WH(1))
+            fail("Whole-cartridge hop must begin under native source field input");
+        rocket_record_directory=directory;
+        rocket_record_ticks=0;
+        rocket_record_limit=6200u;
+        rocket_press(core,1u<<4,20);
+        rocket_press(core,1u,420);
+        SCREEN("whole-hop-native-potion-pickup");
+        for (unsigned i=0;i<8u && !(RC(ROCKET_FIELD)&0x80000000u);++i)
+            rocket_press(core,1u,135);
+        if (RC(ROCKET_FIELD_LAYOUT)!=10u||RC(ROCKET_FIELD)!=0x80000000u)
+            fail("Native item pickup did not return to source control");
+        rocket_press(core,1u<<3,40);
+        rocket_press(core,1u<<7,20);
+        rocket_press(core,1u,150);
+        SCREEN("whole-hop-source-native-bag");
+        rocket_press(core,1u<<1,140);
+        if (!(RC(ROCKET_FIELD)&0x80000000u))
+            rocket_press(core,1u<<1,95);
+        rocket_campaign_save(core,addr,0u,0u);
+        rocket_step(core,0,340);
+        rocket_press(core,1u,80); /* Acknowledge native “saved the game.” */
+        if (!(RC(ROCKET_FIELD)&0x80000000u))
+            fail("Native Save acknowledgement did not restore source control");
+        if (target) core->busWrite32(core,(uint32_t)m,0x58474231u);
+        const char *cp=getenv("XGBA_NATIVE_WHOLE_ROCKET_START_CURSOR");
+        if (!cp) fail("Missing source Start menu cursor witness");
+        const unsigned long cursor=strtoul(cp,&end,16);
+        if (end==cp||*end||cursor<0x02000000u||cursor>=0x02040000u)
+            fail("Invalid source Start menu cursor witness");
+        rocket_press(core,1u<<3,40);
+        for (unsigned i=0;i<10u && core->busRead8(core,cursor);++i)
+            rocket_press(core,1u<<6,15);
+        if (core->busRead8(core,cursor)) fail("Could not position the physical Start menu cursor");
+        rocket_press(core,1u,90);
+        rocket_press(core,1u,20);
+        rocket_press(core,1u<<7,12);
+        rocket_press(core,1u,100);
+        rocket_press(core,1u<<9,32);
+        if (WC(0)!=0u||WC(4)!=1u||WH(1)||WH(2)||WH(3)||WH(4))
+            fail("Cross-core selection did not start in documented zero-request state");
+        SCREEN("whole-hop-rocket-selection");
+        rocket_press(core,1u,90);
+        if (target) {
+            if (WH(1)!=1u||WH(2)!=2u||WH(3)!=28u||WH(4)||RC(ROCKET_FIELD_LAYOUT)!=10u||RC(ROCKET_DISPATCH))
+                fail("A did not produce a single supported external request without a local warp");
+            SCREEN("whole-hop-native-a-request");
+        } else {
+            if (WH(1)||WH(2)||WH(3)||WH(4)!=1u||RC(ROCKET_FIELD_LAYOUT)!=10u||RC(ROCKET_DISPATCH))
+                fail("Unavailable target lost source state or published a transport request");
+            SCREEN("whole-hop-native-target-refused");
+            for (unsigned i=0;i<4u;++i)
+                rocket_press(core,1u<<1,160);
+            if (RC(ROCKET_FIELD_LAYOUT)!=10u||RC(ROCKET_FIELD)!=0x80000000u||RC(ROCKET_DISPATCH))
+                fail("Unavailable target could not cancel safely to the original source field");
+            SCREEN("whole-hop-refusal-native-source-control");
+        }
+        rocket_record_directory=NULL;
+        printf("PASS_XGBA_WHOLE_ROCKET_SOURCE target_ready=%u request=%u item=%u no_local_warp=1 lcd_samples=%u\n",
+               target,WH(1),WH(3),(rocket_record_ticks+4u)/5u);
+        #undef WH
+        return;
+    }
     const char *opening=getenv("XGBA_NATIVE_CAMPAIGN_WAREHOUSE");
     if (opening) {
         const unsigned long q=strtoul(opening,&end,16);

@@ -38,6 +38,9 @@ cli.add_argument("--campaign-rocket-first",action="store_true")
 cli.add_argument("--campaign-wild-catch",action="store_true")
 cli.add_argument("--campaign-rocket-warehouse",action="store_true")
 cli.add_argument("--campaign-tre-rom",type=Path)
+cli.add_argument("--whole-rocket-donor",type=Path)
+cli.add_argument("--whole-rocket-checkpoint",type=Path)
+cli.add_argument("--whole-rocket-check",action="store_true")
 cli.add_argument("--campaign-monomyth-pages",type=Path)
 cli.add_argument("--campaign-athanto-rom",type=Path)
 cli.add_argument("--campaign-unbound-pages",type=Path)
@@ -99,6 +102,22 @@ os.environ.pop("XGBA_NATIVE_CAMPAIGN_JOHTO_STARTER", None)
 os.environ.pop("XGBA_NATIVE_CAMPAIGN_MAP_ART", None)
 ident=json.loads((priv/'emerald-identity.json').read_text())
 symbol=subprocess.check_output(['arm-none-eabi-nm','-g',rom.with_suffix('.elf')],text=True)
+if args.whole_rocket_check != bool(ident.get("whole_rocket_hop")):
+ cli.error("Whole Rocket check must match its isolated source build")
+if args.whole_rocket_donor and not args.whole_rocket_check:
+ cli.error("Whole Rocket donor is only for its explicit native hop check")
+if args.whole_rocket_check:
+ os.environ["XGBA_NATIVE_WHOLE_ROCKET_HOP"]=next(r.split()[0] for r in symbol.splitlines() if r.endswith(" gXgbaWholeRocketHop"))
+ all_symbols=subprocess.check_output(['arm-none-eabi-nm',rom.with_suffix('.elf')],text=True)
+ os.environ["XGBA_NATIVE_WHOLE_ROCKET_START_CURSOR"]=next(r.split()[0] for r in all_symbols.splitlines() if r.endswith(" sStartMenuCursorPos"))
+ if args.whole_rocket_donor and args.whole_rocket_checkpoint:
+  from xgba_whole_rocket_transfer import preflight_target
+  try:
+   preflight_target(args.whole_rocket_donor,args.whole_rocket_checkpoint)
+  except (OSError,ValueError):
+   pass  # Real UI refuses unknown, missing or invalid full targets.
+  else:
+   os.environ["XGBA_NATIVE_WHOLE_ROCKET_READY"]="1"
 if bool(args.campaign_athanto_rom) != bool(ident.get("athanto_chart")):
  cli.error("Exact Athanto chart requires the pinned donor, matching the private build")
 if args.campaign_athanto_rom and not args.campaign_monomyth_pages:
@@ -318,6 +337,14 @@ manifest=priv/'runtime-sidecar.json'
 manifest.write_text(json.dumps(dict(format=s.FORMAT,version=s.VERSION,source_identity=dict(id='rhh-emerald-burned-tower',sha256=hashlib.sha256(rom.read_bytes()).hexdigest()),data_file='runtime-sidecar.bin',resources=[dict(id=boot,offset=a.RESOURCE_OFFSET,length=a.RESOURCE_SIZE,sha256=hashlib.sha256(a.PAGE_PAYLOAD).hexdigest())]+resources)))
 emulator=args.emulator.resolve()
 party_saved=None
+if args.whole_rocket_check:
+ save=priv/'whole-hop-source.private.sav'
+ save.write_bytes(b'\xff'*0x20000)
+ result=launch.launch(rom,manifest,boot,emulator=emulator,frames=1200,probe_address=probe,
+                      expansion_dir=priv,expansion_target='emerald',expansion_overworld=True,
+                      expansion_rocket=addresses,rocket_flash=save,extra_resource_ids=tuple(x["id"] for x in resources))
+ print(next(l for l in result.stdout.splitlines() if l.startswith("PASS_XGBA_WHOLE_ROCKET_SOURCE")),flush=True)
+ raise SystemExit(0)
 if args.campaign_rocket_warehouse:
  result=launch.launch(rom,manifest,boot,emulator=emulator,frames=1200,probe_address=probe,
                       expansion_dir=priv,expansion_target='emerald',expansion_overworld=True,
