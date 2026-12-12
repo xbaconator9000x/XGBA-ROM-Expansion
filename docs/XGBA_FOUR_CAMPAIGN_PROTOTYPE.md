@@ -1,7 +1,7 @@
 # Four campaigns, one trainer: prototype
 
 This builds on the mixed-source three-world native acceptance branch. The
-first runnable milestone here is a **host reference**, not a ROM feature.
+first milestone was a host reference. The bounded native Fly circuit is now verified separately.
 Start in the Rocket campaign, keep one party, PC, bag, money and Pokédex,
 and preserve each campaign's visits, story flags, badges and quest items.
 Rocket Kanto and FireRed Kanto have separate namespaces.
@@ -38,11 +38,45 @@ and translate species/form, move, item and TM IDs by semantic identity
 with per-build adapters; reject ambiguous or unsupported mappings.
 Only an opening slice from each donor is in scope.
 
-## Native acceptance milestone (not yet implemented)
+## Verified native Fly circuit
 
-1. Extend the existing native Fly picker: L/R pages the four campaigns,
-   with a first-arrival exception and visited-only normal destinations.
-   Leave normal Emerald behaviour intact with the fixture disabled.
+The opt-in campaign fixture uses real L/R and A inputs in Emerald's Fly
+menu to change between Rocket Edition, Hoenn, Heart & Soul and FireRed
+Kanto. The first entrance in each campaign is available before a visit;
+the second configured Hoenn location, Oldale, refuses before a visit.
+The region drawing is still the stock map for the current location,
+not four geographic maps; the campaign and destination labels are real.
+
+The private native run bootstraps with a test lead in Littleroot, then
+flies to Rocket's Burned Tower and claims the original adapted
+Will-O-Wisp gift. It then flies to Hoenn, Johto (Goldenrod), FireRed
+(Pallet Town), back to Rocket and home to Hoenn for native Save. A
+fresh emulator process restores all four visit flags, the existing
+team fingerprint and the TM, without rewriting the saved bytes. A
+provider-disabled replay refuses Rocket. Neither PC boxing nor a
+power interruption during a native Flash write is demonstrated here.
+
+FireRed map JSON is intentionally excluded from the Emerald build's
+native map header table. A direct warp to its stock map ID crashes.
+The fixture instead stages the pinned RHH FireRed Pallet Town 24×20
+outdoor layout's original geometry, layer ordering, 4bpp graphics and
+palette through the authenticated provider. An Emerald-native shell
+supplies a valid header. Pallet connections, doors, starter scripts and
+NPCs are not included. The other donor shells remain bounded too.
+
+To reproduce, use the pinned RHH checkout and existing private
+Rocket/Goldenrod pages from the three-world test. Add `--campaigns`
+to both `tools/xgba_three_world_fixture.py` and
+`tools/xgba_tre_native_acceptance.py`. Do not combine with the
+mixed-battle or Route 35 flags. Run patched mGBA from this exact source
+revision with the generated private ROM/ELF and native save. The
+acceptance runner emits the three `PASS_XGBA_CAMPAIGN_*` lines and
+actual LCD screenshots for claimed reward, travel and cold reload.
+
+## Remaining native acceptance
+
+1. Add geographically correct campaign page backgrounds and start
+   directly in the Rocket campaign rather than through the Littleroot bootstrap.
 2. Adapt one short real opening event from each pinned source. Use the
    stock shared party, PC and bag under the Emerald engine. Allocate
    disjoint local flag/variable ranges with an explicit collision audit

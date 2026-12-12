@@ -63,7 +63,8 @@ static void rocket_fault_log(struct mLogger *logger, int category,
     (void)category;
     struct RocketFaultLogger *trace=(struct RocketFaultLogger *)logger;
     if (level!=mLOG_GAME_ERROR || trace->reports>=12u
-            || (!strstr(format,"Bad BIOS Load") && !strstr(format,"Bad memory Load")))
+            || (!strstr(format,"Bad BIOS Load") && !strstr(format,"Bad memory Load")
+                && !strstr(format,"Jumped to invalid address") && !strstr(format,"Illegal opcode")))
         return;
     ++trace->reports;
     char detail[128];
@@ -423,6 +424,143 @@ static bool rocket_johto_circuit(struct mCore *core,uint32_t probe,const char *d
     return true;
 }
 
+/* Native physical-input acceptance, selected only by the pinned fixture. */
+static void rocket_campaign_fly(struct mCore *core, const char *directory, bool enabled,
+    bool cold, bool write_flash, uint32_t probe, const uint32_t *addr,
+    uint32_t party_addr, const struct XgbaGbaDevice *device, const char *witness)
+{
+    char *end = NULL;
+    unsigned long parsed = strtoul(witness, &end, 16);
+    if (!end || end == witness || *end || parsed < 0x02000000ul
+        || parsed > 0x0203fff0ul || (parsed & 3u))
+        fail("Invalid campaign witness address");
+    const uint32_t w = (uint32_t)parsed;
+    #define WC(n) core->busRead32(core,w+4u*(n))
+    #define RC(n) core->busRead32(core,addr[(n)])
+    #define PC(n) core->busRead32(core,probe+(n))
+    #define SCREEN(name) rhh_overworld_screen(core,directory,"emerald",name,enabled)
+    const uint32_t all_towns = 0x1bu; /* Oldale remains unvisited. */
+    if (cold) {
+        rocket_step(core,0,300);
+        for (unsigned i=0;i<8u && !RC(ROCKET_CONTINUE_MENU);++i)
+            rocket_press(core,1u<<3,110);
+        if (!RC(ROCKET_CONTINUE_MENU) || RC(ROCKET_CONTINUE_SELECTED))
+            fail("Campaign cold process did not reach native Continue");
+        for (unsigned i=0;i<5u && !RC(ROCKET_CONTINUE_SELECTED);++i)
+            rocket_press(core,1u,90);
+        for (unsigned i=0;i<720u && !(RC(ROCKET_FIELD)&0x80000000u);++i)
+            rocket_step(core,0,1);
+        if (WC(2)!=all_towns || RC(ROCKET_FIELD)!=0x80010001u ||
+            RC(ROCKET_FIELD_LAYOUT)!=10u || !RC(ROCKET_CONTINUE_SELECTED) || device->failed_reads)
+            fail("Native Continue did not restore all visit bits and Rocket reward");
+        SCREEN("campaign-cold-continue");
+        printf("PASS_XGBA_CAMPAIGN_COLD visited=%02x party=%08x reward=1\n",
+               WC(2),core->busRead32(core,party_addr));
+        return;
+    }
+    rocket_step(core,0,90);
+    const uint32_t team = core->busRead32(core,party_addr);
+    if (!team || WC(2)!=2u || PC(RHH_LIVE_LAYOUT)!=10u)
+        fail("Campaign fixture should start at Littleroot with exactly its initial visit");
+    rocket_open_fly(core);
+    rocket_press(core,1u<<9,20); /* native L: Hoenn -> Rocket */
+    if (WC(0)!=0u || WC(1)!=0u)
+        fail("Native L did not cycle to Rocket Edition");
+    SCREEN("campaign-fly-rocket");
+    rocket_press(core,1u,2);
+    if (!enabled) {
+        rocket_step(core,0,120);
+        if (WC(3)!=1u || RC(ROCKET_CONFIRM) || WC(2)!=2u || PC(RHH_LIVE_LAYOUT)!=10u)
+            fail("Provider-off Rocket was not declined before travel");
+        rocket_press(core,1u<<1,120);
+        puts("PASS_XGBA_CAMPAIGN_DISABLED rocket_refused=1");
+        return;
+    }
+    for (unsigned i=0;i<1500u && (RC(ROCKET_FIELD_LAYOUT)!=786u || !(RC(ROCKET_FIELD)&0x80000000u));++i)
+        rocket_step(core,0,1);
+    if (RC(ROCKET_FIELD_LAYOUT)!=786u || WC(2)!=3u)
+        fail("First Rocket arrival did not commit its independent visit");
+    SCREEN("campaign-rocket-arrival");
+    for (unsigned i=0;i<180u && PC(RHH_LIVE_Y)>4u;++i)
+        rocket_step(core,1u<<6,1);
+    rocket_step(core,0,32);
+    if (PC(RHH_LIVE_X)!=14u || PC(RHH_LIVE_Y)!=4u)
+        fail("Campaign route failed to walk up to the native Rocket gift");
+    for (unsigned i=0;i<28u && !RC(ROCKET_REWARD);++i)
+        rocket_press(core,1u,140);
+    if (RC(ROCKET_REWARD)!=1u)
+        fail("Native Rocket gift not claimed in campaign mode");
+    SCREEN("campaign-rocket-reward");
+    for (unsigned i=0;i<24u && !(RC(ROCKET_FIELD)&0x80000000u);++i)
+        rocket_press(core,1u,145);
+    if (RC(ROCKET_FIELD)!=0x80010001u)
+        fail("Native Rocket gift left incorrect field state");
+    const unsigned page[] = {1,2,3,0,1};
+    const unsigned layouts[] = {10,787,788,786,10};
+    const unsigned masks[] = {3,11,27,27,27};
+    const char *menus[] = {"campaign-fly-hoenn","campaign-fly-johto",
+                           "campaign-fly-firered","campaign-fly-rocket-revisit","campaign-fly-home"};
+    const char *landings[] = {"campaign-hoenn-arrival","campaign-johto-arrival",
+                              "campaign-firered-arrival","campaign-rocket-return","campaign-hoenn-return"};
+    for (unsigned trip=0;trip<5u;++trip) {
+        rocket_step(core,0,100);
+        const uint32_t ready = RC(ROCKET_READY);
+        rocket_open_fly(core);
+        if (RC(ROCKET_READY) <= ready)
+            fail("Could not reopen the in-game Fly menu after campaign landing");
+        rocket_press(core,1u<<8,20); /* native R: next page, including wrap */
+        if (WC(0)!=page[trip] || WC(1)!=0u)
+            fail("Native R did not choose the expected campaign page");
+        SCREEN(menus[trip]);
+        if (trip==0u) {
+            rocket_press(core,1u<<7,20);
+            if (WC(1)!=1u) fail("Native Down did not select the second Hoenn slot");
+            rocket_press(core,1u,30);
+            if (WC(3)!=1u || WC(2)!=3u || RC(ROCKET_FIELD_LAYOUT)!=786u)
+                fail("Unvisited Oldale selection changed campaign or visited bits");
+            SCREEN("campaign-unvisited-refused");
+            rocket_press(core,1u<<6,20);
+        }
+        const struct GBA *gba = core->board;
+        struct RocketFaultLogger trace={{rocket_fault_log,NULL},gba->cpu,core,
+          addr[ROCKET_RELOAD_OBJECT],addr[ROCKET_RELOAD_POINTER],0};
+        struct mLogger *prior=mLogGetContext();
+        mLogSetDefaultLogger(&trace.logger);
+        rocket_press(core,1u,2);
+        for (unsigned i=0;i<1500u && (RC(ROCKET_FIELD_LAYOUT)!=layouts[trip] ||
+                !(RC(ROCKET_FIELD)&0x80000000u));++i)
+            rocket_step(core,0,1);
+        rocket_step(core,0,75);
+        mLogSetDefaultLogger(prior);
+        fprintf(stderr,"Campaign trip %u layout=%u mask=%x field=%x failed=%u\n",trip,
+                RC(ROCKET_FIELD_LAYOUT),WC(2),RC(ROCKET_FIELD),device->failed_reads);
+        if (RC(ROCKET_FIELD_LAYOUT)!=layouts[trip] || WC(2)!=masks[trip] ||
+            RC(ROCKET_FIELD)!=0x80010001u || device->failed_reads)
+            fail("Campaign Fly failed its destination layout, state, or sidecar check");
+        SCREEN(landings[trip]);
+    }
+    if (core->busRead32(core,party_addr)!=team)
+        fail("Native four-page circuit changed the lead Pokémon fingerprint");
+    if (!write_flash) fail("Campaign acceptance requires native Flash output");
+    rocket_press(core,1u<<3,35);
+    for (unsigned n=0;n<10u && !RC(ROCKET_SAVE_CURSOR);++n)
+        rocket_press(core,1u<<7,12);
+    if (!RC(ROCKET_SAVE_CURSOR) || RC(ROCKET_SAVE_CONFIRMS) || RC(ROCKET_SAVE_WRITES))
+        fail("Cannot reach the untouched native Save option");
+    rocket_press(core,1u,130);
+    for (unsigned n=0;n<7u && !RC(ROCKET_SAVE_WRITES);++n)
+        rocket_press(core,1u,100);
+    if (RC(ROCKET_SAVE_CONFIRMS)!=1u || RC(ROCKET_SAVE_WRITES)!=1u)
+        fail("Campaign fixture failed a physical native Save");
+    SCREEN("campaign-native-saved");
+    printf("PASS_XGBA_CAMPAIGN_ROUNDTRIP visited=%02x party=%08x flights=6 reward=1 unvisited_refused=1\n",
+           WC(2),core->busRead32(core,party_addr));
+    #undef SCREEN
+    #undef PC
+    #undef RC
+    #undef WC
+}
+
 static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
         const char *addresses, const char *directory, const struct XgbaGbaDevice *device,
         const struct ResourceFile *resource, int enabled, bool write_flash, bool cold_continue)
@@ -460,6 +598,14 @@ static void xgba_expansion_native_rocket(struct mCore *core, uint32_t probe,
     }
     #define RR(i) core->busRead32(core,addr[(i)])
     #define RP(i) core->busRead32(core,probe+(i))
+    const char *campaign_witness = getenv("XGBA_NATIVE_CAMPAIGN_WITNESS");
+    if (campaign_witness) {
+        if (!three || sajadi || loss || missing)
+            fail("Campaign acceptance needs the bounded no-trainer four-page fixture");
+        rocket_campaign_fly(core,directory,enabled,cold_continue,write_flash,probe,addr,
+            addr[ROCKET_SYMBOL_COUNT]+4u,device,campaign_witness);
+        return;
+    }
     bool tre = false;
     for (unsigned i=0;i<resource->extra_count;++i)
         if (!strcmp(resource->extra[i].id,"tre.burned.map.00")) tre = true;

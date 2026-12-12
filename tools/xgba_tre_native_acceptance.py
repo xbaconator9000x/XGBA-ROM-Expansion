@@ -26,6 +26,7 @@ cli.add_argument("--preserved-flash",type=Path,help="Private valid baseline Flas
 cli.add_argument("--keep-flash",type=Path,help="Copy verified Flash to this private path after native cold Continue")
 cli.add_argument("--mixed-party-fault",choices=("missing","corrupt"))
 cli.add_argument("--mixed-stress-laps",type=int,choices=range(1,17),default=1,metavar="1..16")
+cli.add_argument("--campaigns",action="store_true",help="Native hinged Fly menu / campaign state acceptance")
 args=cli.parse_args()
 if args.blackout_cycles>1 and args.signoff!="loss":
  cli.error("--blackout-cycles requires --signoff loss")
@@ -51,8 +52,13 @@ priv=args.private_input.resolve()
 
 import xgba_expansion_native_acceptance as a, xgba_resource_sidecar as s, xgba_mgba_run as launch
 rom=priv/('three-world-private.gba' if three else 'ported-private.gba')
+os.environ.pop("XGBA_NATIVE_CAMPAIGN_WITNESS", None)
 ident=json.loads((priv/'emerald-identity.json').read_text())
 symbol=subprocess.check_output(['arm-none-eabi-nm','-g',rom.with_suffix('.elf')],text=True)
+if args.campaigns != bool(ident.get("campaigns")) or (args.campaigns and (not three or args.sajadi)):
+ cli.error("Campaigns requires the bounded native fixture with Rocket and Goldenrod sidecars, without trainers")
+if args.campaigns:
+ os.environ["XGBA_NATIVE_CAMPAIGN_WITNESS"]=next(r.split()[0] for r in symbol.splitlines() if r.endswith(" gXgbaCampaignFlyWitness"))
 if bool(args.route35)!=bool(ident.get("route35")):
  cli.error("Route 35 requires matching private pages and native fixture")
 if bool(args.bryan)!=bool(ident.get("bryan")):
@@ -177,6 +183,9 @@ for trainer,prefix in ((args.sajadi,"tre.burned.sajadi."),(args.bryan,"hns.route
   with (priv/'runtime-sidecar.bin').open('ab') as out:
    offset=out.tell(); out.write(data)
   resources.append(dict(id=row['id'],offset=offset,length=len(data),sha256=row['sha256']))
+if args.campaigns:
+ from xgba_firered_pallet_pages import append_pages
+ append_pages(args.upstream.resolve(),priv/'runtime-sidecar.bin',ident['pallet_layout'],resources)
 boot='expansion.emerald.bridge'
 manifest=priv/'runtime-sidecar.json'
 manifest.write_text(json.dumps(dict(format=s.FORMAT,version=s.VERSION,source_identity=dict(id='rhh-emerald-burned-tower',sha256=hashlib.sha256(rom.read_bytes()).hexdigest()),data_file='runtime-sidecar.bin',resources=[dict(id=boot,offset=a.RESOURCE_OFFSET,length=a.RESOURCE_SIZE,sha256=hashlib.sha256(a.PAGE_PAYLOAD).hexdigest())]+resources)))
@@ -195,6 +204,19 @@ try:
   digest_before = hashlib.sha256(save.read_bytes()).hexdigest() if stage in ('cold','missing','fault') else None
   r=launch.launch(rom,manifest,boot,emulator=emulator,frames=1200,probe_address=probe,expansion_dir=priv,expansion_target='emerald',expansion_overworld=True,
            expansion_rocket=stage_addresses,rocket_flash=save if stage!='negative' else None,rocket_continue=stage=='cold' or bool(args.preserved_flash),disabled=stage=='negative',extra_resource_ids=tuple(x['id'] for x in resources))
+  if args.campaigns:
+   key = {"positive": "PASS_XGBA_CAMPAIGN_ROUNDTRIP", "cold": "PASS_XGBA_CAMPAIGN_COLD", "negative": "PASS_XGBA_CAMPAIGN_DISABLED"}[stage]
+   line=next((line for line in r.stdout.splitlines() if line.startswith(key)),None)
+   if not line: raise AssertionError(f"Missing campaign witness: {stage}")
+   print(line,flush=True)
+   if stage=="positive":
+    party_saved=re.search(r"party=([0-9a-f]{8})",line)[1]
+   if stage=="cold":
+    if re.search(r"party=([0-9a-f]{8})",line)[1]!=party_saved:
+     raise AssertionError("Cold Continue changed the native campaign party")
+    if hashlib.sha256(save.read_bytes()).hexdigest()!=digest_before:
+     raise AssertionError("Cold Continue rewrote Flash unexpectedly")
+   continue
   if stage == "fault":
    witness=next((line for line in r.stdout.splitlines() if line.startswith("PASS_XGBA_MIXED_PARTY_FAULT ")),None)
    if not witness or hashlib.sha256(save.read_bytes()).hexdigest()!=digest_before:

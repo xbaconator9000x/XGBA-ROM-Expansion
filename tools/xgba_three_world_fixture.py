@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build an opt-in Goldenrod + Burned Tower play route without ROM donor bytes."""
 from __future__ import annotations
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import argparse
 import json
 from pathlib import Path
@@ -17,6 +17,7 @@ from xgba_tre_room_port import patched_field_camera
 from xgba_tre_emerald_fixture import (tre_config, replace_text, patch_field_data,
                                      patch_menu, CLAIM_FLAG, RUNTIME)
 
+CAMPAIGN_INC=Path(__file__).resolve().parents[1]/"integration/expansion/xgba_campaign_fly.inc"
 RUNTIME_3=RUNTIME.with_name("xgba_three_world_runtime.inc")
 GOLD_NAME="XgbaGoldenrod"
 GOLD_MAP="MAP_XGBA_GOLDENROD"
@@ -102,6 +103,97 @@ def fly(original,camp):
                 else if (XgbaRocketMenuIsHome(tempRegionMap->mapSecId))""","Goldenrod native Fly warp")
 
 
+@contextmanager
+def pallet_shell(src):
+    # Emerald's native header table excludes REGION_KANTO. Use an
+    # Emerald-compatible shell and stage the real Pallet layout externally.
+    groups,layouts,events=(src/p for p in ("data/maps/map_groups.json",
+        "data/layouts/layouts.json","data/event_scripts.s"))
+    raw_g,raw_l,raw_e=(p.read_bytes() for p in (groups,layouts,events))
+    g,l=json.loads(raw_g),json.loads(raw_l)
+    name="XgbaPallet"
+    native_layout=len(l["layouts"])+1
+    group=g["group_order"][0]
+    map_number=len(g[group])
+    g[group].append(name)
+    if l["layouts"][-1]["id"]!=GOLD_LAYOUT or native_layout!=788:
+        raise ValueError("Campaign Pallet shell location drift")
+    l["layouts"].append(dict(l["layouts"][-1],id="LAYOUT_XGBA_PALLET",
+        name=name+"_Layout",width=24,height=20,blockdata_filepath=f"data/layouts/{name}/map.bin"))
+    route=json.loads((src/"data/maps/PalletTown_Frlg/map.json").read_text())
+    route.update(id="MAP_XGBA_PALLET",name=name,layout="LAYOUT_XGBA_PALLET",
+        region="REGION_HOENN",connections=None,warp_events=[],coord_events=[],bg_events=[],object_events=[])
+    created=[]
+    try:
+        for d in (src/"data/layouts"/name,src/"data/maps"/name):
+            d.mkdir()
+            created.append(d)
+        (created[0]/"map.bin").write_bytes(struct.pack("<H",0x3401)*(24*20))
+        (created[1]/"map.json").write_text(json.dumps(route,indent=2)+"\n")
+        (created[1]/"scripts.inc").write_text(f"{name}_MapScripts::\n    .byte 0\n")
+        events.write_bytes(raw_e+f'\n\t.include "data/maps/{name}/scripts.inc"\n'.encode())
+        groups.write_text(json.dumps(g,indent=2)+"\n")
+        layouts.write_text(json.dumps(l,indent=2)+"\n")
+        yield native_layout,map_number
+    finally:
+        groups.write_bytes(raw_g)
+        layouts.write_bytes(raw_l)
+        events.write_bytes(raw_e)
+        for d in reversed(created):
+            for filename in ("map.json","scripts.inc","map.bin","header.inc","events.inc","connections.inc"):
+                (d/filename).unlink(missing_ok=True)
+            d.rmdir()
+
+
+def campaign_runtime(src):
+    line='    {"hns.goldenrod.grid.00","hns.goldenrod.border.00","hns.goldenrod.layers.00","hns.goldenrod.palette.00",\n     "hns.goldenrod.primary.00","hns.goldenrod.secondary.00",2668u,512u},'
+    row='    {"fr.pallet.grid.00","fr.pallet.border.00","fr.pallet.layers.00","fr.pallet.palette.00",\n     "fr.pallet.primary.00","fr.pallet.secondary.00",480u,512u},'
+    return _one(src,line,line+"\n"+row,"Pallet protected sidecar descriptor")
+
+
+
+def campaign_fly(original):
+    anchor="static void CB_HandleFlyMapInput(void)\n{"
+    result=_one(original,anchor,f'#include "{CAMPAIGN_INC.as_posix()}"\n\n'+anchor,
+                "Native campaign Fly input implementation")
+    result=_one(result,"static void CB_FadeInFlyMap(void);",
+                "static void CB_FadeInFlyMap(void);\nstatic void XgbaCampaignBegin(void);",
+                "Campaign menu initializer declaration")
+    result=_one(result,"        SetFlyMapCallback(CB_FadeInFlyMap);",
+                "        XgbaCampaignBegin();\n        SetFlyMapCallback(CB_FadeInFlyMap);",
+                "Initialize campaign menu from native map")
+    result=_one(result,"        switch (DoRegionMapInputCallback())",
+                "        if (XgbaCampaignHandleInput())\n            return;\n        switch (DoRegionMapInputCallback())",
+                "Route L/R through native Fly callback")
+    return _one(result,"                if (XgbaRocketMenuIsCamp(tempRegionMap->mapSecId))",
+                "                if (sXgbaCampaignPicking)\n                    XgbaCampaignSetWarp();\n                else if (XgbaRocketMenuIsCamp(tempRegionMap->mapSecId))",
+                "Keep native Fly animation and warp dispatch")
+
+
+def campaign_field(original):
+    call="    XgbaThreeWorldBindDestination(gSaveBlock1Ptr->location.mapGroup,gSaveBlock1Ptr->location.mapNum);"
+    result=_one(original,"static void InitMapLayoutData(const struct MapHeader *mapHeader)\n{",
+                "extern void XgbaCampaignRecordArrival(u8 group, u8 number);\n"
+                "static void InitMapLayoutData(const struct MapHeader *mapHeader)\n{",
+                "Campaign native arrival declaration")
+    return _one(result,call,call+"\n    XgbaCampaignRecordArrival(gSaveBlock1Ptr->location.mapGroup,gSaveBlock1Ptr->location.mapNum);",
+                "Mark campaign towns on actual map initialization")
+
+
+def audit_campaign_flags(src):
+    flags=src/"include/constants/flags.h"
+    for i in range(0x271,0x276):
+        name=f"FLAG_UNUSED_0x{i:X}"
+        if not any(line.split()[:3]==["#define",name,f"0x{i:X}"] and "Unused Flag" in line
+                   for line in flags.read_text().splitlines()):
+            raise ValueError(f"Campaign flag not reserved: {name}")
+        for directory in ("src","data"):
+            for path in (src/directory).rglob("*"):
+                if path.suffix in (".c",".h",".inc",".s",".json") and name in path.read_text(errors="replace"):
+                    raise ValueError(f"Campaign flag referenced by stock source: {name}: {path}")
+
+
+
 def field(original,camp,gold,route):
     s=patch_field_data(original,camp)
     s=_one(s,f'#include "{RUNTIME.as_posix()}"',
@@ -145,9 +237,15 @@ def overworld(original):
       "Record the actual gameplay party across the three worlds")
     return s.replace(f"FlagGet({rocket.FLAG})",f"FlagGet({CLAIM_FLAG})")
 
-def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False):
+def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False):
+    if campaigns:
+        if sajadi or route35 or bryan or kim or mixed:
+            raise ValueError("Campaigns is an independent bounded fixture, not the mixed-battle build")
+        audit_campaign_flags(src)
     with patched_source(src,"emerald",overworld_play=True,fly_ui_witness=True), tre_config():
-        with rocket.overlay(src,"emerald") as camp, goldenrod_shell(src,camp) as (gold,number), route35_fx.shells(src,camp,route35,bryan,kim,mixed) as route:
+        with rocket.overlay(src,"emerald") as camp, goldenrod_shell(src,camp) as (gold,number), (
+                pallet_shell(src) if campaigns else nullcontext(None)) as pallet, (
+                route35_fx.shells(src,camp,route35,bryan,kim,mixed)) as route:
             base={
                 src/"data/maps"/camp.name/"scripts.inc":lambda s:s.replace(
                     "    msgbox XgbaTreReward_Intro","    callnative XgbaTreOriginalIntro").replace(
@@ -201,9 +299,14 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False)
             if route35:
                 previous=base[RUNTIME_3]
                 base[RUNTIME_3]=lambda s:"#define XGBA_ROUTE35_FIXTURE\n"+previous(s)
+            if campaigns:
+                base[src/"src/region_map.c"]=lambda s:campaign_fly(fly(s,camp))
+                base[src/"src/fieldmap.c"]=lambda s:campaign_field(field(s,camp,gold,{**route,"pallet":pallet}))
+                prev=base[RUNTIME_3]
+                base[RUNTIME_3]=lambda s:campaign_runtime(prev(s))
             with replace_text(base):
                 subprocess.run(["make","emerald","-j5"],cwd=src,check=True)
-            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed)
+            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0]} if campaigns else {}))
 
 
 if __name__=="__main__":
@@ -215,6 +318,7 @@ if __name__=="__main__":
     ap.add_argument("--bryan",action="store_true")
     ap.add_argument("--kim",action="store_true")
     ap.add_argument("--mixed",action="store_true")
+    ap.add_argument("--campaigns",action="store_true")
     args=ap.parse_args()
     if args.bryan and not (args.route35 and args.sajadi):
         ap.error("--bryan uses the same trainer table as Sajadi and requires Route 35")
@@ -222,4 +326,4 @@ if __name__=="__main__":
         ap.error("--kim requires --bryan to test same-map trainers")
     if args.mixed and not args.kim:
         ap.error("--mixed expects the Kim route fixture")
-    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed),indent=2)+"\n")
+    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns),indent=2)+"\n")
