@@ -159,6 +159,21 @@ static bool rocket_sajadi_heap(struct mCore *core,uint32_t heap,uint32_t *availa
     return false;
 }
 
+/* Extract the occupied/free partition at a validated Moonblast heap low.
+ * Reads actual native headers, never guesses from total and largest. */
+static void rocket_effect_holes(struct mCore *core,uint32_t heap,unsigned frame,unsigned lcd,uint32_t move,uint32_t free,uint32_t largest)
+{
+    const uint32_t limit=heap+0x18500u;
+    printf("XGBA_PLAYER_EFFECT_HEAP frame=%u lcd_frame=%u move=%u free=%u largest=%u holes=",
+           frame,lcd,move,free,largest);
+    for (uint32_t at=heap;at<limit;) {
+        const uint32_t flag=core->busRead32(core,at), size=core->busRead32(core,at+4u)&0x3ffffu;
+        if (!(flag&1u))
+            printf("%05" PRIx32 ":%" PRIu32 ",",at-heap,size);
+        at+=16u+size;
+    }
+    putchar('\n');
+}
 struct RocketHeapMinimum {
     uint32_t free, largest, count;
 };
@@ -260,6 +275,16 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
     bool compound=trainer==2u && getenv("XGBA_NATIVE_COMPOUND_KIM");
     const bool doubles=compound && getenv("XGBA_NATIVE_COMPOUND_DOUBLE");
     bool double_appear=false, double_switch=false;
+    const bool player_back=doubles && getenv("XGBA_NATIVE_COMPOUND_PLAYER_BACK");
+    bool four_art=false, reserve_art=false, party_initiated=false, switch_back_selected=false, returned_lead=false;
+    uint32_t pfuncs=0, paction=0, pcursor=0, pmove=0, panim=0, pattacker=0;
+    unsigned p_effect_frames=0, p_effect_obj=0;
+    struct RocketHeapMinimum p_effect_heap={UINT32_MAX,UINT32_MAX,0};
+    const char *p_fault=player_back ? getenv("XGBA_NATIVE_PLAYER_BACK_FAULT") : NULL;
+    const struct ExtraResourceFile *p_reserve=NULL;
+    unsigned p_reserve_reads=0, p_accept_reads=0;
+    uint8_t p_stock[2080];
+    uint8_t rayquaza[2080], latios[2080], gardevoir[2080];
     uint8_t weezing[2080];
     uint32_t double_flags=0u,double_count=0u;
     unsigned double_peak_obj=0u;
@@ -277,7 +302,7 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
     if (compound) {
         rocket_record_directory=directory;
         rocket_record_ticks=0u;
-        rocket_record_limit=doubles ? 23000u : 14000u;
+        rocket_record_limit=player_back ? 25100u : doubles ? 23000u : 14000u;
         compound_w=(uint32_t)strtoul(getenv("XGBA_NATIVE_COMPOUND_WITNESS"),NULL,10);
         if (compound_w<0x02000000u || compound_w>0x02040000u-16u || (compound_w&3u))
             fail("Invalid linked compound witness address");
@@ -298,6 +323,35 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
                 double_count<0x02000000u || double_count>=0x02040000u)
                 fail("Invalid double battle witness address");
             rocket_compound_read(resource,"hns.route35.kim.front.02",weezing,sizeof(weezing));
+        }
+        if (player_back) {
+            rocket_compound_read(resource,"hns.route35.kim.back.00",rayquaza,sizeof(rayquaza));
+            rocket_compound_read(resource,"hns.route35.kim.back.01",latios,sizeof(latios));
+            rocket_compound_read(resource,"hns.route35.kim.back.02",gardevoir,sizeof(gardevoir));
+            for (unsigned i=0;i<resource->extra_count;++i)
+                if (!strcmp(resource->extra[i].id,"hns.route35.kim.back.02"))
+                    p_reserve=resource->extra+i;
+            if (!p_reserve) fail("Missing authenticated player reserve page");
+            p_reserve_reads=p_reserve->complete_reads;
+            if (p_fault) {
+                FILE *q=fopen(p_fault,"rb");
+                if (!q || fread(p_stock,1,sizeof(p_stock),q)!=sizeof(p_stock) || fgetc(q)!=EOF || ferror(q))
+                    fail("Missing exact linked stock player fallback");
+                fclose(q);
+                if (!memcmp(p_stock,gardevoir,sizeof(p_stock))) fail("Player fallback not distinct from donor");
+            }
+            pmove=(uint32_t)strtoul(getenv("XGBA_NATIVE_PLAYER_BACK_MOVE"),NULL,10);
+            panim=(uint32_t)strtoul(getenv("XGBA_NATIVE_PLAYER_BACK_ANIM"),NULL,10);
+            pattacker=(uint32_t)strtoul(getenv("XGBA_NATIVE_PLAYER_BACK_ATTACKER"),NULL,10);
+            if (pmove<0x02000000u || pmove>0x0203fffeu || panim<0x02000000u || panim>0x0203ffffu ||
+                pattacker<0x02000000u || pattacker>0x0203ffffu)
+                fail("Invalid linked native effect symbols");
+            pfuncs=(uint32_t)strtoul(getenv("XGBA_NATIVE_PLAYER_BACK_FUNCTIONS"),NULL,10);
+            paction=(uint32_t)strtoul(getenv("XGBA_NATIVE_PLAYER_BACK_ACTION"),NULL,10)|1u;
+            pcursor=(uint32_t)strtoul(getenv("XGBA_NATIVE_PLAYER_BACK_CURSOR"),NULL,10);
+            if (pfuncs<0x03000000u || pfuncs>0x03007ff0u || pcursor<0x02000000u || pcursor>0x0203fffcu
+                || paction<0x08000001u || paction>0x09ffffffu)
+                fail("Invalid player action witnesses");
         }
         if (fault_fallback) {
             FILE *f=fopen(fault_fallback,"rb");
@@ -328,10 +382,36 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
     rocket_press(core,1u,130);
     snprintf(shot,sizeof(shot),"%s-01-original-intro",labels[trainer]);
     rhh_overworld_screen(core,directory,"emerald",shot,enabled);
-    for (unsigned a=0; a<(doubles ? 1540u : 920u) && !core->busRead32(core,witness+4u); ++a) {
+    for (unsigned a=0; a<(player_back ? 1690u : doubles ? 1540u : 920u) && !core->busRead32(core,witness+4u); ++a) {
         for (unsigned f=0;f<14u;++f) {
             uint32_t free_bytes,largest;
-            rocket_step(core,f==0u?1u:0u,1);
+            if (player_back && four_art && (!party_initiated || (p_effect_frames && !switch_back_selected))
+                && core->busRead32(core,pfuncs)==paction) {
+                const bool switch_back=party_initiated;
+                party_initiated=true;
+                switch_back_selected=switch_back;
+                if (p_fault && !switch_back) {
+                    if (compound_short_delivered || compound_short_target || p_reserve->complete_reads!=p_reserve_reads)
+                        fail("Player reserve page was touched before the actual switch");
+                    compound_short_target=p_reserve;
+                }
+                const unsigned menu=core->busRead8(core,pcursor);
+                if (menu&1u) rocket_press(core,1u<<5,3);
+                if (!(menu&2u)) rocket_press(core,1u<<7,3);
+                if (core->busRead8(core,pcursor)!=2u) fail("Player Pokemon submenu was not selected by D-pad");
+                rocket_press(core,1u,80);
+                if (!switch_back) rhh_overworld_screen(core,directory,"emerald","kim-player-party-before-switch",enabled);
+                rocket_press(core,1u<<4,8); /* right from active left to reserve at top right */
+                if (!switch_back) rhh_overworld_screen(core,directory,"emerald","kim-player-party-reserve-selected",enabled);
+                rocket_press(core,1u,25);  /* choose reserve */
+                rocket_press(core,1u,100); /* Shift */
+                if (!switch_back) rhh_overworld_screen(core,directory,"emerald","kim-player-party-switch-confirmed",enabled);
+            }
+            uint32_t primary=f==0u?1u:0u;
+            if (player_back && party_initiated && core->busRead32(core,pfuncs)==paction &&
+                (core->busRead8(core,pcursor)&2u))
+                primary=f==0u?1u<<6:0u; /* restore Fight after previous switch */
+            rocket_step(core,primary,1);
             if (!portrait_seen && core->busRead32(core,witness)>prior_portrait_loads && rocket_sajadi_portrait_in_oam(core,portrait)) {
                 portrait_seen=true;
                 snprintf(shot,sizeof(shot),"%s-02-original-portrait",labels[trainer]);
@@ -347,6 +427,34 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
                         compound_short_target=compound_front;
                     }
                     rhh_overworld_screen(core,directory,"emerald","kim-compound-firered-magcargo-front",enabled);
+                }
+                if (player_back && !four_art && (loaded&0x305u)==0x305u &&
+                    core->busRead8(core,double_count)==4u &&
+                    rocket_art_in_oam(core,front0,true) && rocket_art_in_oam(core,weezing,true) &&
+                    rocket_art_in_oam(core,rayquaza,true) && rocket_art_in_oam(core,latios,true)) {
+                    four_art=true;
+                    printf("WITNESS_XGBA_SIMULTANEOUS_EXTERNAL_ART fronts=2 backs=2 frame=%u\n",elapsed);
+                    fflush(stdout);
+                    rhh_overworld_screen(core,directory,"emerald","kim-doubles-four-active-donor-art",enabled);
+                }
+                if (player_back && !reserve_art && (((loaded&0x605u)==0x605u) ||
+                    (p_fault && compound_short_delivered && (loaded&0x605u)==0x205u)) &&
+                    core->busRead8(core,double_count)==4u &&
+                    rocket_art_in_oam(core,front0,true) && rocket_art_in_oam(core,weezing,true) &&
+                    rocket_art_in_oam(core,p_fault ? p_stock : gardevoir,true) && rocket_art_in_oam(core,latios,true) &&
+                    !rocket_art_in_oam(core,rayquaza,true)) {
+                    if (core->busRead32(core,probe+RHH_PAGE_RESIDENT) || core->busRead32(core,probe+RHH_LEASE_OWNER))
+                        fail("Incoming player rear art reached OAM while the provider held a lease");
+                    reserve_art=true;
+                    p_accept_reads=p_reserve->complete_reads-p_reserve_reads;
+                    fprintf(stderr,"WITNESS_XGBA_NATIVE_PLAYER_SWITCH reserve=gardevoir fronts=2 backs=2 frame=%u\n",elapsed);
+                    rhh_overworld_screen(core,directory,"emerald","kim-gba-player-reserve-four-donor-art",enabled);
+                }
+                if (player_back && switch_back_selected && !returned_lead &&
+                    rocket_art_in_oam(core,rayquaza,true) && rocket_art_in_oam(core,latios,true) &&
+                    !rocket_art_in_oam(core,gardevoir,true) && !(p_fault && rocket_art_in_oam(core,p_stock,true))) {
+                    returned_lead=true;
+                    rhh_overworld_screen(core,directory,"emerald","kim-gba-player-original-lead-restored",enabled);
                 }
                 if (doubles && elapsed==2000u)
                     fprintf(stderr,"doubles live flags=%" PRIx32 " count=%u first=%u second=%u\n",
@@ -401,6 +509,21 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
                             ++visible;
                     }
                     if (visible>double_peak_obj) double_peak_obj=visible;
+                    if (reserve_art && core->busRead16(core,pmove)==585u && core->busRead8(core,panim)
+                        && core->busRead8(core,pattacker)==0u) {
+                        if (!p_effect_frames)
+                            rhh_overworld_screen(core,directory,"emerald","kim-gba-player-moonblast",enabled);
+                        ++p_effect_frames;
+                        if (visible>p_effect_obj) p_effect_obj=visible;
+                        uint32_t effect_free,effect_largest;
+                        if (rocket_sajadi_heap(core,heap,&effect_free,&effect_largest)) {
+                            if (effect_largest<p_effect_heap.largest)
+                                rocket_effect_holes(core,heap,elapsed,rocket_record_ticks,585u,effect_free,effect_largest);
+                            if (effect_free<p_effect_heap.free) p_effect_heap.free=effect_free;
+                            if (effect_largest<p_effect_heap.largest) p_effect_heap.largest=effect_largest;
+                            ++p_effect_heap.count;
+                        }
+                    }
                 }
                 if (!seen_bg && core->busRead32(core,compound_w+8u)==7u &&
                     rocket_compound_linked(core,0x06008000u,bgtiles,sizeof(bgtiles)) &&
@@ -415,7 +538,15 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
                     min_frame=132u+14u*a+f+1u;
                     min_portrait_visible=portrait_seen;
                 }
-                if (largest<min_largest) min_largest=largest;
+                if (largest<min_largest) {
+                    min_largest=largest;
+                    if (player_back && largest<8252u)
+                        printf("XGBA_PLAYER_FIRST_HEAP_LOW frame=%u lcd_frame=%u phase=%s move=%u active=%u free=%u largest=%u\n",
+                            132u+14u*a+f+1u,rocket_record_ticks,
+                            !party_initiated ? "opening" : !reserve_art ? "incoming" :
+                            !switch_back_selected ? "reserve_active" : !returned_lead ? "returning" : "lead_restored",
+                            core->busRead16(core,pmove),core->busRead8(core,panim),free_bytes,largest);
+                }
                 ++heap_samples;
                 if (compound && seen0) {
                     const uint32_t load=core->busRead32(core,compound_w);
@@ -449,7 +580,12 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
              compound_short_bytes+1u==compound_front->length && !compound_short_target);
         const uint32_t expected_loaded=(fault_fallback ? 1u : 3u) | (doubles ? 4u : 0u);
         const uint32_t expected_moves=doubles ? 7u : 3u;
-        if (!seen0 || !seen1 || !seen_bg || loaded!=expected_loaded || moves!=expected_moves || arena!=7u ||
+        const bool p_read_ok=p_fault
+            ? (p_accept_reads==0u && compound_short_delivered==1u && compound_short_bytes==2079u && !compound_short_target)
+            : (p_accept_reads>=1u);
+        if (player_back && (min_largest<5708u || min_free<8220u || returned_largest<87840u || returned_free<87840u))
+            fail("Pinned player-back stress fell below its known contiguous or total native heap baseline");
+        if ((player_back && (!four_art || !reserve_art || !returned_lead || !p_effect_frames || !p_effect_heap.count || !p_read_ok)) || !seen0 || !seen1 || !seen_bg || (loaded & ~(p_fault ? 0x400u : 0u))!=(expected_loaded | (player_back ? (p_fault ? 0x300u : 0x700u) : 0u)) || moves!=expected_moves || arena!=7u ||
             !frames0 || !frames1 || !frames_bridging || !return_heap || !reads_ok ||
             (doubles && (!double_appear || !double_switch))) {
             fprintf(stderr,"compound: observed=%u,%u,%u loaded=%u moves=%u arena=%u frames=%u,%u,%u return=%u\n",
@@ -474,6 +610,9 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
             printf("PASS_XGBA_COMPOUND_FRONT_SEEK id=%s offset=%" PRIu64 " size=%" PRIu64
                    " complete_guest_reads_since_preflight=%u exact_oam=1\n",
                    compound_front->id,compound_front->offset,compound_front->length,exact_oam_read_delta);
+        if (player_back)
+            printf("PASS_XGBA_PLAYER_BACK_SWITCH fronts=2 backs=2 reserve=gardevoir short=%u complete_reads_at_visible=%u moonblast_native_frames=%u peak_visible_obj=%u effect_heap_free=%u effect_heap_largest=%u lease=0\n",
+                p_fault ? compound_short_delivered : 0u,p_accept_reads,p_effect_frames,p_effect_obj,p_effect_heap.free,p_effect_heap.largest);
         if (doubles)
             printf("PASS_XGBA_COMPOUND_DOUBLE first_two_donor_fronts_simultaneous=1 "
                    "reserve_transition_with_existing_opponent=1 battlers=4 moves=protect_splash_detect "

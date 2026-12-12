@@ -20,6 +20,8 @@ cli.add_argument("--mixed",action="store_true")
 cli.add_argument("--compound",action="store_true")
 cli.add_argument("--compound-double",action="store_true",
     help="run the opt-in native doubles tagged fixture and require simultaneous source art")
+cli.add_argument("--player-back",action="store_true")
+cli.add_argument("--player-back-fault",action="store_true")
 cli.add_argument("--compound-switch-fault",action="store_true",
     help="inject exactly one short *visual* provider read after the first opponent is active")
 cli.add_argument("--compound-far",action="store_true",
@@ -34,6 +36,10 @@ cli.add_argument("--keep-flash",type=Path,help="Copy verified Flash to this priv
 cli.add_argument("--mixed-party-fault",choices=("missing","corrupt"))
 cli.add_argument("--mixed-stress-laps",type=int,choices=range(1,17),default=1,metavar="1..16")
 args=cli.parse_args()
+if args.player_back_fault and (not args.player_back or args.compound_switch_fault):
+ cli.error("Player reserve fault requires player back and no opponent fault")
+if args.player_back and not args.compound_double:
+ cli.error("Player back proof requires native doubles")
 if args.compound_double and not args.compound:
  cli.error("--compound-double requires --compound")
 if args.compound_switch_fault and (not args.compound or args.mixed_stress_laps>1 or args.signoff or args.mixed_party_fault):
@@ -69,6 +75,16 @@ os.environ.pop("XGBA_NATIVE_COMPOUND_SWITCH_FAULT",None)
 os.environ.pop("XGBA_NATIVE_COMPOUND_DOUBLE",None)
 if bool(ident.get("double"))!=args.compound_double:
  cli.error("Doubles input and fixture disagree")
+if bool(ident.get("player_back"))!=args.player_back:
+ cli.error("Player back input and fixture disagree")
+os.environ.pop("XGBA_NATIVE_PLAYER_BACK_FAULT",None)
+if args.player_back_fault:
+ from xgba_compound_battle import stock_gardevoir_back
+ stock=priv/"stock-gardevoir-back-private.bin"
+ stock.write_bytes(stock_gardevoir_back(rom,(args.upstream/"tools/compresSmol/compresSmol").resolve()))
+ os.environ["XGBA_NATIVE_PLAYER_BACK_FAULT"]=str(stock)
+if args.player_back:
+ os.environ["XGBA_NATIVE_COMPOUND_PLAYER_BACK"]="1"
 if args.compound_double:
  os.environ["XGBA_NATIVE_COMPOUND_DOUBLE"]="1"
 if args.compound_switch_fault:
@@ -76,7 +92,18 @@ if args.compound_switch_fault:
  stock=priv/"stock-tentacruel-fallback-private.bin"
  stock.write_bytes(stock_front(rom,(args.upstream/"tools/compresSmol/compresSmol").resolve()))
  os.environ["XGBA_NATIVE_COMPOUND_SWITCH_FAULT"]=str(stock)
-symbol=subprocess.check_output(['arm-none-eabi-nm','-g',rom.with_suffix('.elf')],text=True)
+symbol=subprocess.check_output(['arm-none-eabi-nm',rom.with_suffix('.elf')],text=True)
+if args.player_back:
+ entries=[(int(line.split()[0],16),line.split()[-1]) for line in symbol.splitlines() if len(line.split())==3]
+ player_handler=next(addr for addr,name in entries if name=="PlayerHandleChooseAction")
+ input_handler=min(addr for addr,name in entries if name=="HandleInputChooseAction" and addr>player_handler)
+ if input_handler-player_handler>0x200:
+  cli.error("Could not locate exact player-controller action handler")
+ os.environ["XGBA_NATIVE_PLAYER_BACK_ACTION"]=str(input_handler)
+ for field,env in (("gBattlerControllerFuncs","FUNCTIONS"),("gActionSelectionCursor","CURSOR"),
+                   ("gCurrentMove","MOVE"),("gAnimScriptActive","ANIM"),("gBattleAnimAttacker","ATTACKER")):
+  os.environ["XGBA_NATIVE_PLAYER_BACK_"+env]=str(int(next(x.split()[0]
+     for x in symbol.splitlines() if x.endswith(" "+field)),16))
 if args.compound_double:
  for field,env in (("gBattleTypeFlags","DOUBLE_FLAGS"),("gBattlersCount","DOUBLE_COUNT")):
   os.environ["XGBA_NATIVE_COMPOUND_"+env]=str(int(next(x.split()[0]
@@ -101,6 +128,8 @@ if args.mixed:
   validate_compound_manifest(mix_manifest)
   if bool(mix_manifest["compound"].get("double"))!=args.compound_double:
    cli.error("Doubles assets and fixture disagree")
+  if bool(mix_manifest["compound"].get("player_back"))!=args.player_back:
+   cli.error("Player back assets and fixture disagree")
   os.environ["XGBA_NATIVE_COMPOUND_KIM"]="1"
   os.environ["XGBA_NATIVE_COMPOUND_WITNESS"]=str(int(next(r.split()[0] for r in symbol.splitlines()
       if r.endswith(" gXgbaCompoundKimWitness")),16))
@@ -290,6 +319,15 @@ try:
    line=next((line for line in r.stdout.splitlines() if line.startswith(key)),None)
    if not line: raise AssertionError("Missing repeated native crossings witness")
    print(line,flush=True)
+  if args.player_back and stage=="positive":
+   line=next((l for l in r.stdout.splitlines() if l.startswith("PASS_XGBA_PLAYER_BACK_SWITCH ")),None)
+   if not line or f"short={int(args.player_back_fault)}" not in line:
+    raise AssertionError("Missing full player back switch provenance/animation witness")
+   print(line,flush=True)
+   holes=[l for l in r.stdout.splitlines() if l.startswith("XGBA_PLAYER_EFFECT_HEAP ")]
+   if not holes: raise AssertionError("No measured Moonblast free-block distribution")
+   for l in r.stdout.splitlines():
+    if l in holes or l.startswith("XGBA_PLAYER_FIRST_HEAP_LOW "): print(l,flush=True)
   if args.compound and stage=="positive":
    line=next((line for line in r.stdout.splitlines() if line.startswith("PASS_XGBA_COMPOUND_BATTLE ")),None)
    if not line: raise AssertionError("No authenticated compound battle witness")

@@ -42,6 +42,26 @@ DOUBLE_DIGESTS = {"party.02":"c316a3496d1bd0cbeee94260db36ecea537d86e4779c7822a9
                   "front.02":"6da61004d34693abde3f6878524dc1a38ff72b5c82cf855b0e003776fec5df79"}
 
 
+# ROM revision, back & palette tables, national species ID, SHA-256 of tiles+palette.
+PLAYER_BACK = (
+    ("firered", 0x23654C, 0x23730C, 384, "96458818bda54df2b8a852c2cc1611c1d92a213d53e610dedf6467a8048aca68"),
+    ("hoenn", 0x3028B8, 0x303678, 381, "b4ec10b7603c0aba6975c1acadcd53afef8aed7a2d84e942135678d4e4d18422"),
+    ("hoenn", 0x3028B8, 0x303678, 282, "e64d3c6b1d6428b35188f973339cd63302507af6cd4bac4f641cf7faa8b449a0"),
+)
+
+def player_back_page(data, index):
+    donor, table, palettes, species, digest = PLAYER_BACK[index]
+    blob=data[donor]
+    verify_stock(donor, blob)
+    pix,length,tag=struct.unpack_from("<IHH",blob,table+species*8)
+    pal,ptag,pad=struct.unpack_from("<IHH",blob,palettes+species*8)
+    if (length,tag,ptag,pad)!=(2048,species,species,0):
+        raise ValueError("Back descriptor does not match pinned donor")
+    page=gba_lz(blob,pix-GBA_ROM,2048)+gba_lz(blob,pal-GBA_ROM,32)
+    require_hash(page,digest)
+    return page
+
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -126,11 +146,40 @@ def stock_front(rom, decoder):
     return combined
 
 
+def stock_gardevoir_back(rom, decoder):
+    """Decode the second path's native linked stock fallback independently of donor pack."""
+    symbols=subprocess.check_output(["arm-none-eabi-nm","-S","-g",str(rom.with_suffix(".elf"))],
+                                    text=True).splitlines()
+    blob=rom.read_bytes()
+    def linked(name):
+        addr,size,_,_=next(x.split() for x in symbols if x.endswith(" "+name))
+        start=int(addr,16)-GBA_ROM
+        length=int(size,16)
+        if not 0<start<len(blob) or length<1 or start+length>len(blob):
+            raise ValueError("Stock fallback symbol outside linked ROM")
+        return blob[start:start+length]
+    with tempfile.TemporaryDirectory() as work:
+        coded,raw=Path(work)/"back.smol",Path(work)/"back.4bpp"
+        coded.write_bytes(linked("gMonBackPic_Gardevoir"))
+        subprocess.run([str(decoder),"-d",str(coded),str(raw)], timeout=15,check=True,capture_output=True)
+        art=raw.read_bytes()
+    pal=linked("gMonPalette_Gardevoir")
+    if len(art)!=2048 or len(pal)!=32 or sha(art+pal)==PLAYER_BACK[2][-1]:
+        raise ValueError("Native fallback must have distinct exact rear tiles/palette")
+    return art+pal
+
+
 def validate_compound_manifest(manifest):
     expected={"party.00":36,"party.01":36,"front.00":2080,"front.01":4128,"text.00":256,"portrait.00":2080, **{f"arena.0{i}":n for i,(_,n) in enumerate(ARENA)}}
     double=manifest.get("compound",{}).get("double",False)
     if double:
         expected.update({"party.02":36,"front.02":2080})
+    backs=manifest.get("compound",{}).get("player_back",False)
+    hashes=dict(PAGE_DIGESTS,**DOUBLE_DIGESTS) if double else dict(PAGE_DIGESTS)
+    if backs:
+        if not double: raise ValueError("Player backs require doubles")
+        expected.update({f"back.0{i}":2080 for i in range(len(PLAYER_BACK))})
+        hashes.update({f"back.0{i}":p[-1] for i,p in enumerate(PLAYER_BACK)})
     rows=manifest["pages"]
     if manifest.get("compound",{}).get("schema")!=1 or len(rows)!=len(expected) or {
         r["id"].removeprefix(PREFIX):r["length"] for r in rows if r["id"].startswith(PREFIX)
@@ -139,12 +188,13 @@ def validate_compound_manifest(manifest):
     if manifest["compound"].get("donors") != dict(STOCK_HASH,**{
         "rocket":SOURCE_HASH,"heart-soul":SOURCE.rom_sha256}):
         raise ValueError("Unpinned compound donor identity")
-    if {r["id"].removeprefix(PREFIX):r.get("sha256") for r in rows} != (
-        dict(PAGE_DIGESTS,**DOUBLE_DIGESTS) if double else PAGE_DIGESTS):
+    if {r["id"].removeprefix(PREFIX):r.get("sha256") for r in rows} != hashes:
         raise ValueError("Compound page did not match its pinned donor bytes")
 
 
-def save(out,hns,rocket,fire,emerald,decoder,double=False):
+def save(out,hns,rocket,fire,emerald,decoder,double=False,player_back=False):
+    if player_back and not double:
+        raise ValueError("Player backs require doubles")
     data = {k: p.read_bytes() for k,p in (("heart-soul",hns),("rocket",rocket),("firered",fire),("hoenn",emerald))}
     require_hash(data["heart-soul"], SOURCE.rom_sha256)
     require_hash(data["rocket"], SOURCE_HASH)
@@ -164,6 +214,8 @@ def save(out,hns,rocket,fire,emerald,decoder,double=False):
     if double:
         weezing=verified_roster(BinaryMapDiscovery(rocket))[72:108]
         materials.extend([("party.02",weezing),("front.02",front(data["firered"],"firered",110))])
+    if player_back:
+        materials.extend((f"back.0{i}",player_back_page(data,i)) for i in range(len(PLAYER_BACK)))
     save_kim(hns,decoder.resolve(),out,rocket)
     path=out/"private-manifest.json"
     manifest=json.loads(path.read_text())
@@ -179,11 +231,13 @@ def save(out,hns,rocket,fire,emerald,decoder,double=False):
         manifest["compound"]["double"]=True
         manifest["compound"]["roster"].insert(1,{"source":"rocket","species":110,
                     "level":73,"art":"firered","move":"Emerald Splash"})
+    if player_back:
+        manifest["compound"]["player_back"]=True
     validate_compound_manifest(manifest)
     path.write_text(json.dumps(manifest,indent=2)+"\n")
 
 
-def battle_graphics(text):
+def battle_graphics(text, player_back=False):
     marker="void BattleLoadMonSpriteGfx(struct Pokemon *mon, enum BattlerId battler)"
     start=text.index(marker)
     stop=text.index("\n}",start)+2
@@ -198,6 +252,14 @@ def battle_graphics(text):
               "    if (!nativeDonorLoaded && !XgbaExpansionTryMonPic(!IsOnPlayerSide(battler),",
               "Preserve stock fallback for unbound front art")
     tail=_one(tail,"    LoadPalette(paletteData, paletteOffset, PLTT_SIZE_4BPP);","    if (nativeDonorLoaded) paletteData=nativeDonorPalette;\n    LoadPalette(paletteData, paletteOffset, PLTT_SIZE_4BPP);","Exact front palette")
+    if player_back:
+        tail=_one(tail, "const bool8 nativeDonorLoaded = !IsOnPlayerSide(battler) && !isShiny &&",
+            "const bool8 nativeDonorLoaded = !isShiny &&", "Enable guarded player back donor")
+        tail=_one(tail, "XgbaCompoundKimFront(species, gMonSpritesGfxPtr->spritesGfx[position], nativeDonorPalette);",
+            "(IsOnPlayerSide(battler) ? (!illusionMon && XgbaCompoundKimBack(species, gMonSpritesGfxPtr->spritesGfx[position], nativeDonorPalette))\n"
+            "                                : XgbaCompoundKimFront(species, gMonSpritesGfxPtr->spritesGfx[position], nativeDonorPalette));",
+            "Dispatch to separately authenticated back art")
+        prefix+="extern bool8 XgbaCompoundKimBack(u32 species, void *dest, u16 *palette);\n"
     return prefix+"extern bool8 XgbaCompoundKimFront(u32 species, void *dest, u16 *palette);\n"+tail+text[stop:]
 
 
@@ -223,7 +285,7 @@ def battle_background(text):
     return first+tail
 
 
-def patch_compound_sources(src,base,double=False):
+def patch_compound_sources(src,base,double=False,player_back=False):
     p=src/"src/data.c"
     original=base[p]
     def two_party(text):
@@ -238,7 +300,7 @@ def patch_compound_sources(src,base,double=False):
     base[p]=two_party
     p=src/"src/battle_gfx_sfx_util.c"
     original_graphics=base[p]
-    base[p]=lambda text:battle_graphics(original_graphics(text))
+    base[p]=lambda text:battle_graphics(original_graphics(text),player_back=player_back)
     base[src/"src/battle_bg.c"]=battle_background
 
 
@@ -246,5 +308,6 @@ if __name__=="__main__":
     ap=argparse.ArgumentParser(description=__doc__)
     for name in ("out","hns","rocket","fire","emerald","decoder"): ap.add_argument(name,type=Path)
     ap.add_argument("--double",action="store_true")
+    ap.add_argument("--player-back",action="store_true")
     args=ap.parse_args()
     save(**vars(args))

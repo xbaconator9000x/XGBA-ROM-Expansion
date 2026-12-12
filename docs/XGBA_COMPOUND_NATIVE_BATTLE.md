@@ -156,3 +156,46 @@ observable. In clean doubles the opening 8,252-byte block was also
 the overall minimum, while normal send-in had 9,820 bytes contiguous.
 The faulted send-in reduced that corresponding block to 7,708 bytes.
 After the reserve phase and field return the two heaps converged.
+
+### Optional player-side backs and a real reserve switch
+
+This is a private, opt-in test variant. Add `--player-back` to the existing
+compound doubles fixture build, private asset export, and native acceptance
+commands (export also still needs `--double`). The added manifest records
+are three independent, authenticated 2,080-byte original pages: FireRed
+Rayquaza back, Emerald Latios back, and Emerald Gardevoir back. For these
+species the corresponding Nintendo FireRed/Emerald pages are byte-identical
+to each other; donor choice does not imply a different design. All three
+differ from the RHH guest's linked stock backs. The pack stores no new animation
+scripts. The impact animation sampled here is the pinned RHH Emerald engine's
+native Moonblast.
+
+The replay presses the native Pokémon action and reserve menu. It verifies the
+new active rear (and disappearance of the recalled lead) with the other three
+validated OBJ tile/palette objects simultaneously displayed. It plays Moonblast,
+restores the original lead through the same menu, finishes the actual native
+trainer battle, returns through the earlier route, and verifies Save/Continue.
+The host logs the first observation of each smaller Moonblast contiguous free
+block alongside a separate total-free value and the raw free-block distribution.
+The extra two menu transitions and a longer legal battle have a 1,690-iteration
+bound only in this mode; older replays retain their existing limits.
+
+Only after the clean case passes, repeat with `--player-back-fault`. One
+card callback returns a true 2,079-byte short read for the initial Gardevoir
+sendout, after two authentic player and two authentic opponent sprites
+were visible. Before accepting the replacement, the host requires one
+observed shortage, zero completed reads since entering the encounter for
+that page, an engine-owned visible stock rear/palette decoded independently
+from the exact linked fixture, three other unchanged authenticated art
+objects, and a released page lease. A later genuine screen reload can read
+a valid page; it must not be counted as replacing proof of the first fallback.
+Neither case ships any sprite, ROM, save, raw hardware frames, nor packed assets.
+
+Pinned regression floor: 5,708 B largest contiguous block, 8,220 B minimum
+total free (different samples), and 87,840 B both total and contiguous on the
+field after battle. While Moonblast was active in both paired runs, each low
+had 144 B, 3,936 B and 5,708 B in its three free payload blocks (9,788 B total).
+The earlier opponent-only doubles baseline was 8,252 B total and contiguous.
+This observes heap fragmentation, not individual allocation/deallocation
+lifetimes; it does not change the allocator. The full run rejects regressions
+below the pinned baseline while allowing increases.

@@ -149,6 +149,42 @@ bool8 XgbaCompoundKimFront(u32 species, void *dest, u16 *palette)
     XgbaExpansionPageRelease();
     return page!=NULL;
 }
+
+#ifdef XGBA_COMPOUND_PLAYER_BACK
+static const char *const sCompoundBack[]={
+    "hns.route35.kim.back.00", "hns.route35.kim.back.01", "hns.route35.kim.back.02"
+};
+
+bool8 XgbaCompoundKimBack(u32 species, void *dest, u16 *palette)
+{
+    const struct XgbaImportedTrainer *t=XgbaImportedTrainerForBattle();
+    const u32 slotBytes=MON_PIC_SIZE*MAX_MON_PIC_FRAMES;
+    const u32 totalBytes=slotBytes*MAX_BATTLERS_COUNT;
+    const u32 idx=species==SPECIES_RAYQUAZA ? 0u : species==SPECIES_LATIOS ? 1u : species==SPECIES_GARDEVOIR ? 2u : 3u;
+    if (!t || t->nativeId!=TRAINER_XGBA_KIM || !gMonSpritesGfxPtr
+        || !gMonSpritesGfxPtr->firstDecompressed || !dest || !palette || idx>=ARRAY_COUNT(sCompoundBack))
+        return FALSE;
+    const u32 base=(u32)gMonSpritesGfxPtr->firstDecompressed;
+    const u32 a=(u32)dest;
+    const u32 lease=(u32)gHeap+HEAP_SIZE-XGBA_EXPANSION_PAGE_CAPACITY;
+    if ((a & 3u) || base<0x02000000u || base>lease-totalBytes ||
+        a<base || a>=base+totalBytes || (a-base)%slotBytes ||
+        gMonSpritesGfxPtr->spritesGfx[(a-base)/slotBytes]!=dest)
+        return FALSE;
+    const u8 *page=NULL;
+    if (XgbaExpansionPageAcquire(sCompoundBack[idx],MON_PIC_SIZE+32u)==MON_PIC_SIZE+32u)
+        page=XgbaExpansionPageData();
+    if (page) {
+        for (u32 i=0;i<MAX_MON_PIC_FRAMES;++i)
+            CpuCopy32(page, (u8 *)dest+i*MON_PIC_SIZE, MON_PIC_SIZE);
+        CpuCopy16(page+MON_PIC_SIZE,palette,32u);
+        gXgbaCompoundKimWitness[0]|=1u<<(idx+8u);
+    }
+    XgbaExpansionPageRelease();
+    return page!=NULL;
+}
+#endif
+
 #endif
 
 static bool8 XgbaImportedTrainerLoad(u8 world,bool8 preflight)

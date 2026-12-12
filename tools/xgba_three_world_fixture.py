@@ -145,7 +145,9 @@ def overworld(original):
       "Record the actual gameplay party across the three worlds")
     return s.replace(f"FlagGet({rocket.FLAG})",f"FlagGet({CLAIM_FLAG})")
 
-def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, compound=False, double=False):
+def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, compound=False, double=False, player_back=False):
+    if player_back and not (compound and double):
+        raise ValueError("Player back proof requires the native compound doubles fixture")
     with patched_source(src,"emerald",overworld_play=True,fly_ui_witness=True), tre_config():
         with rocket.overlay(src,"emerald") as camp, goldenrod_shell(src,camp) as (gold,number), route35_fx.shells(src,camp,route35,bryan,kim,mixed) as route:
             base={
@@ -180,6 +182,7 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                     + ("#define XGBA_MIXED_KIM\n" if mixed else "")
                     + ("#define XGBA_COMPOUND_KIM\n" if compound else "")
                     + ("#define XGBA_DOUBLE_KIM\n" if double else "")
+                    + ("#define XGBA_COMPOUND_PLAYER_BACK\n" if player_back else "")
                     + s.replace("XGBA_HNS_NPC_HEADER",str(RUNTIME_3.with_name("xgba_hns_npc_runtime.h")))
                        .replace("XGBA_IMPORTED_TRAINER_HEADER",str(RUNTIME_3.with_name("xgba_three_world_trainer_runtime.h"))))
                 shared=RUNTIME_3.with_name("xgba_three_world_trainer_runtime.h")
@@ -199,7 +202,7 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                     "Sajadi external field palette")
             if compound:
                 from xgba_compound_battle import patch_compound_sources
-                patch_compound_sources(src, base, double=double)
+                patch_compound_sources(src, base, double=double, player_back=player_back)
             if bryan:
                 previous_overworld=base[src/"src/overworld.c"]
                 base[src/"src/overworld.c"]=lambda s,previous=previous_overworld:previous(s).replace("MOVE_PSYCHIC, 0","MOVE_POWER_GEM, 0")
@@ -214,9 +217,17 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
         ScriptGiveMon(SPECIES_LATIOS, 100, ITEM_CHOICE_SPECS);
         SetMonMoveSlot(&gPlayerParty[1], MOVE_PROTECT, 0);
 ""","Opt-in double challenge's second participant")
+            if player_back:
+                previous_overworld=base[src/"src/overworld.c"]
+                base[src/"src/overworld.c"]=lambda s,previous=previous_overworld:_one(previous(s).replace("MOVE_POWER_GEM, 0", "MOVE_PSYSTRIKE, 0"),
+                    "        SetMonMoveSlot(&gPlayerParty[1], MOVE_PROTECT, 0);",
+                    "        SetMonMoveSlot(&gPlayerParty[1], MOVE_PROTECT, 0);\n"
+                    "        ScriptGiveMon(SPECIES_GARDEVOIR, 100, ITEM_CHOICE_SPECS);\n"
+                    "        SetMonMoveSlot(&gPlayerParty[2], MOVE_MOONBLAST, 0);",
+                    "Opt-in native party menu reserve")
             with replace_text(base):
                 subprocess.run(["make","emerald","-j5"],cwd=src,check=True)
-            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,compound=compound,double=double)
+            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,compound=compound,double=double,player_back=player_back)
 
 
 if __name__=="__main__":
@@ -230,6 +241,7 @@ if __name__=="__main__":
     ap.add_argument("--mixed",action="store_true")
     ap.add_argument("--compound",action="store_true")
     ap.add_argument("--compound-double",action="store_true")
+    ap.add_argument("--player-back",action="store_true")
     args=ap.parse_args()
     if args.bryan and not (args.route35 and args.sajadi):
         ap.error("--bryan uses the same trainer table as Sajadi and requires Route 35")
@@ -241,4 +253,6 @@ if __name__=="__main__":
         ap.error("--compound requires --mixed")
     if args.compound_double and not args.compound:
         ap.error("--compound-double requires --compound")
-    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.compound,args.compound_double),indent=2)+"\n")
+    if args.player_back and not args.compound_double:
+        ap.error("--player-back requires --compound-double")
+    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.compound,args.compound_double,args.player_back),indent=2)+"\n")

@@ -4,7 +4,7 @@ import sys
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 from xgba_compound_battle import (gba_lz,validate_compound_manifest,PAGE_DIGESTS,ARENA,PREFIX,
-                                 STOCK_HASH,SOURCE_HASH,SOURCE,DOUBLE_DIGESTS)
+                                 STOCK_HASH,SOURCE_HASH,SOURCE,DOUBLE_DIGESTS,PLAYER_BACK)
 
 
 class NativeCompoundContractTests(unittest.TestCase):
@@ -44,6 +44,23 @@ class NativeCompoundContractTests(unittest.TestCase):
             manifest["pages"].append({"id":PREFIX+name,"length":size,"sha256":DOUBLE_DIGESTS[name]})
         validate_compound_manifest(manifest)
         manifest["pages"][-1]["sha256"]=PAGE_DIGESTS["front.00"]
+        with self.assertRaisesRegex(ValueError,"pinned donor bytes"):
+            validate_compound_manifest(manifest)
+
+    def test_player_back_requires_doubles_and_three_authentic_distinct_pages(self):
+        manifest=self.manifest()
+        manifest["compound"]["player_back"]=True
+        with self.assertRaisesRegex(ValueError,"backs require doubles"):
+            validate_compound_manifest(manifest)
+        manifest["compound"]["double"]=True
+        for name,size in (("party.02",36),("front.02",2080)):
+            manifest["pages"].append({"id":PREFIX+name,"length":size,"sha256":DOUBLE_DIGESTS[name]})
+        with self.assertRaisesRegex(ValueError,"asset set"):
+            validate_compound_manifest(manifest)
+        for i,entry in enumerate(PLAYER_BACK):
+            manifest["pages"].append({"id":PREFIX+f"back.0{i}","length":2080,"sha256":entry[-1]})
+        validate_compound_manifest(manifest)
+        manifest["pages"][-1]["sha256"]=manifest["pages"][-2]["sha256"]
         with self.assertRaisesRegex(ValueError,"pinned donor bytes"):
             validate_compound_manifest(manifest)
 
