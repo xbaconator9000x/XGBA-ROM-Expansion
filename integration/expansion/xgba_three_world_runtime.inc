@@ -32,6 +32,26 @@ static EWRAM_DATA u8 sWorldMap=0;
 static EWRAM_DATA u8 sPendingWorld=0;
 static EWRAM_DATA u8 sPendingGroup=0;
 static EWRAM_DATA u8 sPendingMap=0;
+enum { XGBA_LOAD_NONE, XGBA_LOAD_DESTINATION, XGBA_LOAD_SOURCE };
+static EWRAM_DATA struct {
+    struct WarpData source;
+    u8 mode, failed, world;
+} sWorldLoad={0};
+
+bool8 XgbaThreeWorldLoadPending(void) { return sWorldLoad.mode!=XGBA_LOAD_NONE; }
+void XgbaThreeWorldNoteLoadFailure(void)
+{
+    if (XgbaThreeWorldLoadPending())
+        sWorldLoad.failed=TRUE;
+}
+bool8 XgbaThreeWorldCommitInitialLoad(void)
+{
+    if (!XgbaThreeWorldLoadPending() || sWorldLoad.failed)
+        return FALSE;
+    sWorldLoad.mode=XGBA_LOAD_NONE;
+    return TRUE;
+}
+
 EWRAM_DATA volatile u32 gXgbaGoldenrodNpcWitness[2]={0,0};
 
 void XgbaThreeWorldObserveParty(void)
@@ -114,7 +134,10 @@ static bool8 XgbaThreeWorldGrid(u8 world, u16 width, u16 height)
 static void XgbaThreeWorldLoadGrid(u16 width, u16 height)
 {
     if (sWorld && !XgbaThreeWorldGrid(sWorld,width,height))
+    {
+        XgbaThreeWorldNoteLoadFailure();
         sWorld=0;
+    }
 }
 
 static bool8 XgbaThreeWorldRoomResources(u8 world,bool8 preflight)
@@ -217,19 +240,59 @@ void XgbaThreeWorldQueueCrossing(struct ScriptContext *ctx)
 /* Consume the authenticated queue before changing the native destination.
  * BindDestination still handles direct initialization/Continue, but normal
  * field warps cannot publish a donor shell after a failed activation. */
-bool8 XgbaThreeWorldPrepareWarp(u8 group,u8 number,u8 sourceGroup,u8 sourceMap,bool8 *sourceReady)
+bool8 XgbaThreeWorldPrepareWarp(s8 group,s8 number,bool8 *sourceReady)
 {
     const u8 world=sPendingWorld;
     *sourceReady=TRUE;
-    if (!world || group!=sPendingGroup || number!=sPendingMap)
+    if (!world || group<0 || number<0 || group!=sPendingGroup || number!=sPendingMap)
         return TRUE;
     sPendingWorld=0u;
-    const u8 origin=(sWorldGroup==sourceGroup && sWorldMap==sourceMap)?sWorld:0u;
+    sWorldLoad.source=gSaveBlock1Ptr->location;
+    sWorldLoad.source.warpId=WARP_ID_NONE;
+    sWorldLoad.source.x=gSaveBlock1Ptr->pos.x;
+    sWorldLoad.source.y=gSaveBlock1Ptr->pos.y;
+    *sourceReady=sWorldLoad.source.mapGroup>=0 && sWorldLoad.source.mapNum>=0
+        && sWorldLoad.source.x>=0 && sWorldLoad.source.y>=0;
+    const u8 origin=(*sourceReady && sWorldGroup==sWorldLoad.source.mapGroup
+        && sWorldMap==sWorldLoad.source.mapNum)?sWorld:0u;
+    sWorldLoad.world=origin;
+    sWorldLoad.failed=FALSE;
+    sWorldLoad.mode=XGBA_LOAD_NONE;
     if (XgbaThreeWorldActivate(world,group,number))
+    {
+        sWorldLoad.mode=XGBA_LOAD_DESTINATION;
         return TRUE;
+    }
     if (origin)
-        *sourceReady=XgbaThreeWorldActivate(origin,sourceGroup,sourceMap);
+    {
+        *sourceReady=XgbaThreeWorldActivate(origin,sWorldLoad.source.mapGroup,sWorldLoad.source.mapNum);
+        if (*sourceReady)
+            sWorldLoad.mode=XGBA_LOAD_SOURCE;
+    }
     return FALSE;
+}
+
+bool8 XgbaThreeWorldRecoverInitialLoad(struct WarpData *warp)
+{
+    if (!sWorldLoad.failed || !XgbaThreeWorldLoadPending())
+        return FALSE;
+
+    const bool8 fromDestination=sWorldLoad.mode==XGBA_LOAD_DESTINATION;
+    sWorldLoad.mode=XGBA_LOAD_NONE;
+    sWorldLoad.failed=FALSE;
+    sWorld=0;
+    if (fromDestination && sWorldLoad.source.mapGroup>=0 && sWorldLoad.source.mapNum>=0
+        && sWorldLoad.source.x>=0 && sWorldLoad.source.y>=0 && (!sWorldLoad.world ||
+        XgbaThreeWorldActivate(sWorldLoad.world,sWorldLoad.source.mapGroup,sWorldLoad.source.mapNum)))
+    {
+        if (sWorldLoad.world)
+            sWorldLoad.mode=XGBA_LOAD_SOURCE;
+        *warp=sWorldLoad.source;
+    }
+    else
+        *warp=(struct WarpData){ .mapGroup=MAP_GROUP(MAP_LITTLEROOT_TOWN),
+            .mapNum=MAP_NUM(MAP_LITTLEROOT_TOWN), .warpId=WARP_ID_NONE, .x=11, .y=8 };
+    return TRUE;
 }
 
 void XgbaThreeWorldBindDestination(u8 group,u8 number)

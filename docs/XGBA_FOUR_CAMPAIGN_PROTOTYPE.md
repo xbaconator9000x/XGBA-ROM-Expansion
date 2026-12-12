@@ -559,9 +559,47 @@ needed.
 | `XGBA_TEST_LOCAL_SHORT_READ=2 XGBA_TEST_LOCAL_WITH_GIFT=1 XGBA_TEST_EXTERNAL_SOURCE=dual` | Also interrupt external origin recovery; use stock Littleroot and retry. |
 | `XGBA_TEST_LOCAL_SHORT_READ=2 XGBA_TEST_LOCAL_WITH_GIFT=1 XGBA_TEST_SAVE_REFUSAL=1` | Use stock Save after the refusal; fresh Continue retains the exact party, Rocket gift and visit flags, never a false Athanto visit. |
 
-This regression covers reads **during queued activation**, and does not
-claim that every read later in native map loading is transactional.
-Grid transfer and tileset uploads can still request pages after binding;
-test those stages separately. The headless test is opt-in and uses only
-disposable local saves. Keep donor images, assets, extracted pages and
-Flash out of Git.
+These first tests cover reads **during queued activation**. The separate
+checks below exercise the subsequent grid and tileset reads. The headless
+test is opt-in and uses only disposable local saves. Keep donor images,
+assets, extracted pages and Flash out of Git.
+
+### Initial map load after Fly binding
+
+A successful activation still has to load the real map grid and upload
+both tile banks. The native local loader does not mark an incoming
+donor visited until these copies have succeeded and the native background
+DMA queue has drained. If a real read inside this load fails, the
+loader abandons that frame before map draw, cancels queued background
+copies, releases the transfer leases, and reruns the stock field load
+for the restored origin. If the foreign origin fails its own reload,
+the included Littleroot field is used.
+
+The same private command above can test the actual post-bind read sites.
+For each case use `--new-donor-check monomyth` and a fresh output:
+
+| Settings | Interrupted read |
+| --- | --- |
+| `XGBA_TEST_LOCAL_SHORT_READ=3 XGBA_TEST_LATE_ART_ID=new.monooutside.grid.00` | Third request, writing the actual native map grid. |
+| `XGBA_TEST_LOCAL_SHORT_READ=1 XGBA_TEST_LATE_ART_ID=rhh.p.0318.00` | Uploading the primary bank. |
+| `XGBA_TEST_LOCAL_SHORT_READ=1 XGBA_TEST_LATE_ART_ID=rhh.s.0318.00` | Uploading the secondary bank. |
+
+Use the same gift, external-source and native Save modes from the
+activation test. In the late dual case, the second failure occurs
+during the actual Rocket primary bank upload, after origin
+reactivation itself succeeded. The check witnesses every frame after
+confirmation for false visits or enabled destination control, validates
+matching origin graphics and zero outstanding leases when applicable,
+and retries the normal Fly route. The recovery Save/Continue and the
+healthy destination Continue use the existing native Flash path. This
+transaction is for the queued native local initial-load path, not
+arbitrary callbacks, link/cable-club loads, mid-field refreshes, or
+new read failures during a cold Continue.
+
+The prototype uses 12 additional bytes of EWRAM for a native
+`WarpData` origin and transaction state (242,928 of 262,144 bytes in
+the verified six-page build). Both early and late rollback preserve
+the native signed 16-bit source coordinates without the stock
+`SetWarpDestination` helper's 8-bit argument truncation. Negative
+source IDs or unset coordinates use the embedded stock fallback. No
+map buffer or tile banks are duplicated.

@@ -336,7 +336,7 @@ def campaign_field(original):
                 "extern void XgbaCampaignRecordArrival(u8 group, u8 number);\n"
                 "static void InitMapLayoutData(const struct MapHeader *mapHeader)\n{",
                 "Campaign native arrival declaration")
-    return _one(result,call,call+"\n    XgbaCampaignRecordArrival(gSaveBlock1Ptr->location.mapGroup,gSaveBlock1Ptr->location.mapNum);",
+    return _one(result,call,call+"\n    if (!XgbaThreeWorldLoadPending())\n        XgbaCampaignRecordArrival(gSaveBlock1Ptr->location.mapGroup,gSaveBlock1Ptr->location.mapNum);",
                 "Mark campaign towns on actual map initialization")
 
 
@@ -439,6 +439,10 @@ def field(original,camp,gold,route):
     s=_one(s, ' && XgbaTreRoomGrid() != NULL\n        && TreRead("tre.burned.map.00", sTreGrid, sizeof(sTreGrid)))\n    {\n        InitBackupMapLayoutData(XgbaTreRoomGrid(), mapLayout->width, mapLayout->height);\n    }',
            ')\n        XgbaThreeWorldLoadGrid(mapLayout->width,mapLayout->height);', "Copy authenticated grid directly into native layout")
     s=_one(s, 'XgbaTreRoomGrid() != NULL', 'XgbaThreeWorldLoaded()', "Use shared layout state")
+    texture="    if (XgbaExpansionTryTilesetCopy(tileset, numTiles, offset))\n        return;"
+    if s.count(texture)!=2:
+        raise ValueError("Drift in native tileset copy entrypoints")
+    s=s.replace(texture, texture+"\n    if (XgbaThreeWorldLoadPending())\n    {\n        XgbaThreeWorldNoteLoadFailure();\n        return;\n    }")
     return _one(s, "    InitBackupMapLayoutConnections(mapHeader);",
         "    InitBackupMapLayoutConnections(mapHeader);","Existing warped-map connection lifecycle").replace(
         "    InitBackupMapLayoutData(mapLayout->map, mapLayout->width, mapLayout->height);\n    if ((mapHeader->mapLayoutId",
@@ -457,7 +461,47 @@ def tile_animations(original):
     return hooked
 
 
-def overworld(original):
+def imported_initial_load(original, campaigns=False):
+    anchor="static bool32 LoadMapInStepsLocal(u8 *state, bool32 a2)\n{"
+    helper="""#include "dma3.h"
+extern void XgbaExpansionGraphicsPoll(void);
+extern bool8 XgbaThreeWorldRecoverInitialLoad(struct WarpData *warp);
+extern bool8 XgbaThreeWorldCommitInitialLoad(void);
+
+static bool8 XgbaRollbackBeforeField(u8 *state)
+{
+    if (!XgbaThreeWorldRecoverInitialLoad(&sWarpDestination))
+        return FALSE;
+    ClearDma3Requests();
+    XgbaExpansionGraphicsPoll();
+    WarpIntoMap();
+    *state=0;
+    return TRUE;
+}
+
+"""
+    if campaigns:
+        helper="extern void XgbaCampaignRecordArrival(u8 group,u8 number);\n"+helper
+    out=_one(original,anchor,helper+anchor,"Install recovery before native field publication")
+    a=out.index(anchor)
+    b=out.index("static bool32 ReturnToFieldLocal(u8 *state)\n{",a)
+    chunk=out[a:b]
+    for call in ("LoadMapFromWarp(a2);", "CopyPrimaryTilesetToVram(gMapHeader.mapLayout);",
+                 "CopySecondaryTilesetToVram(gMapHeader.mapLayout);"):
+        chunk=_one(chunk,"        "+call,
+            "        "+call+"\n        if (XgbaRollbackBeforeField(state))\n            break;",
+            "Recover native initial load when a real map read failed")
+    commit="            XgbaThreeWorldCommitInitialLoad();"
+    if campaigns:
+        commit="""            if (XgbaThreeWorldCommitInitialLoad())
+                XgbaCampaignRecordArrival(gSaveBlock1Ptr->location.mapGroup,gSaveBlock1Ptr->location.mapNum);"""
+    chunk=_one(chunk,"            LoadMapTilesetPalettes(gMapHeader.mapLayout);",
+            "            XgbaExpansionGraphicsPoll();\n            LoadMapTilesetPalettes(gMapHeader.mapLayout);\n"+commit,
+            "Commit after both tile banks and palette are ready, before any map draw")
+    return out[:a]+chunk+out[b:]
+
+
+def overworld(original,campaigns=False):
     s=rocket.rocket_observers(rocket.fly_prerequisites(original),"emerald")
     s=_one(s, "    if (!IS_FRLG)\n        ScriptGiveMon(SPECIES_TAILLOW, 5, ITEM_NONE);",
        '    StringCopy(gSaveBlock2Ptr->playerName, COMPOUND_STRING("PLAYER"));\n'
@@ -468,24 +512,28 @@ def overworld(original):
       "static void XgbaRocketObserveField(void)\n{\n    XgbaThreeWorldObserveParty();",
       "Record the actual gameplay party across the three worlds")
     s=_one(s,"void WarpIntoMap(void)\n{\n    ApplyCurrentWarp();",
-        """extern bool8 XgbaThreeWorldPrepareWarp(u8 group,u8 number,u8 sourceGroup,u8 sourceMap,bool8 *sourceReady);
+        """extern bool8 XgbaThreeWorldPrepareWarp(s8 group,s8 number,bool8 *sourceReady);
 
 void WarpIntoMap(void)
 {
     bool8 sourceReady;
-    if (!XgbaThreeWorldPrepareWarp(sWarpDestination.mapGroup,sWarpDestination.mapNum,
-                                  gSaveBlock1Ptr->location.mapGroup,gSaveBlock1Ptr->location.mapNum,&sourceReady))
+    if (!XgbaThreeWorldPrepareWarp(sWarpDestination.mapGroup,sWarpDestination.mapNum,&sourceReady))
     {
         if (sourceReady)
-            SetWarpDestination(gSaveBlock1Ptr->location.mapGroup,gSaveBlock1Ptr->location.mapNum,
-                               WARP_ID_NONE,gSaveBlock1Ptr->pos.x,gSaveBlock1Ptr->pos.y);
+        {
+            /* SetWarpDestination takes s8 coordinates, but WarpData stores s16. */
+            sWarpDestination=gSaveBlock1Ptr->location;
+            sWarpDestination.warpId=WARP_ID_NONE;
+            sWarpDestination.x=gSaveBlock1Ptr->pos.x;
+            sWarpDestination.y=gSaveBlock1Ptr->pos.y;
+        }
         else
             /* Both foreign rooms are unavailable. Use the included stock map;
              * never publish an external shell as a playable recovery. */
             SetWarpDestination(MAP_GROUP(MAP_LITTLEROOT_TOWN),MAP_NUM(MAP_LITTLEROOT_TOWN),WARP_ID_NONE,11,8);
     }
     ApplyCurrentWarp();""", "Refuse incomplete donor activation before native location commit")
-    return s.replace(f"FlagGet({rocket.FLAG})",f"FlagGet({CLAIM_FLAG})")
+    return imported_initial_load(s,campaigns).replace(f"FlagGet({rocket.FLAG})",f"FlagGet({CLAIM_FLAG})")
 
 def campaign_rocket_start(original):
     anchor="    WarpIntoMap();\n    XgbaExpansionLiveStage(4u);"
@@ -593,6 +641,7 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                 previous=base[RUNTIME_3]
                 base[RUNTIME_3]=lambda s:"#define XGBA_ROUTE35_FIXTURE\n"+previous(s)
             if campaigns:
+                base[src/"src/overworld.c"]=lambda s:overworld(s,True)
                 base[src/"src/region_map.c"]=lambda s:campaign_fly(fly(s,camp),campaign_johto_starter,campaign_map_art,campaign_monomyth,campaign_unbound,athanto_chart,whole_rocket)
                 base[src/"src/fieldmap.c"]=lambda s:campaign_field(field(s,camp,gold,{**route,"pallet":pallet,**({"newbark":new_bark} if new_bark else {}),**({"warehouse":warehouse} if warehouse else {}),**imports}))
                 prev=base[RUNTIME_3]
@@ -600,7 +649,7 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                 if campaign_starter:
                     base[src/"data/maps/LittlerootTown/map.json"]=campaign_birch_object
                     base[src/"data/maps/LittlerootTown/scripts.inc"]=campaign_birch_script
-                    base[src/"src/overworld.c"]=lambda s:campaign_starter_overworld(overworld(s),campaign_firered_starter,campaign_johto_starter)
+                    base[src/"src/overworld.c"]=lambda s:campaign_starter_overworld(overworld(s,True),campaign_firered_starter,campaign_johto_starter)
                 if campaign_rocket_first:
                     start=base[src/"src/overworld.c"]
                     base[src/"src/overworld.c"]=lambda s:campaign_rocket_start(start(s))

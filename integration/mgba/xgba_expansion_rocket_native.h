@@ -1010,12 +1010,31 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
             const uint32_t old_refusals = WC(3);
             const uint32_t visit_before = WC(2);
             fault_occurrence=(unsigned)strtoul(local_fault,NULL,10);
-            fault_dependency="new.monooutside.layers.00";
+            fault_dependency=getenv("XGBA_TEST_LATE_ART_ID");
+            if (!fault_dependency) fault_dependency="new.monooutside.layers.00";
             if (external_source && !strcmp(external_source,"dual"))
-                fault_rollback_dependency="tre.burned.layers.00";
+                fault_rollback_dependency=getenv("XGBA_TEST_LATE_ART_ID")?"rhh.p.0312.00":"tre.burned.layers.00";
 
-            rocket_press(core,1u,3);
-            rocket_step(core,0,1600);
+            unsigned leaked_visit=0, leaked_control=0, max_pending=0, settled=0;
+            rocket_fly_trace_directory=directory;
+            rocket_fly_trace_active=getenv("XGBA_TEST_LATE_ART_CAPTURE")!=NULL;
+            for (unsigned frame=0;frame<1600u;++frame) {
+                rocket_step(core,frame<2u?1u:0u,1u);
+                const unsigned pending=core->busRead32(core,probe+RHH_GFX_PENDING);
+                if (max_pending<pending) max_pending=pending;
+                if (WC(2)!=(unsigned)visit_before) ++leaked_visit;
+                if (RC(ROCKET_FIELD_LAYOUT)==layout && (RC(ROCKET_FIELD)&0x80000000u))
+                    ++leaked_control;
+                if (fault_consumed && (RC(ROCKET_FIELD)&0x80000000u)) {
+                    if (++settled>=45u) break;
+                }
+            }
+            rocket_fly_trace_active=false;
+            rocket_fly_trace_directory=NULL;
+            printf("OBS_XGBA_LATE_PUBLISH visit_frames=%u control_frames=%u max_gfx_pending=%u settled=%u\n",
+                   leaked_visit,leaked_control,max_pending,settled);
+            if (getenv("XGBA_TEST_LATE_ART_ID") && (leaked_visit || leaked_control || settled!=45u))
+                fail("Fault published foreign control/visit or did not restore native control");
             SCREEN("campaign-fault-reaction");
             printf("OBS_XGBA_LOCAL_SHORT_READ occurrence=%u consumed=%u observed_reads=%u failed_reads=%u layout=%u field=%08x visit=%x baseline_visit=%x party=%08x baseline_party=%08x dispatch_delta=%u refusals_delta=%u\n",
                     fault_occurrence,fault_consumed,fault_seen,device->failed_reads-failed,RC(ROCKET_FIELD_LAYOUT),RC(ROCKET_FIELD),WC(2),visit_before,core->busRead32(core,party_addr),oldParty,RC(ROCKET_DISPATCH)-old_dispatch,WC(3)-old_refusals);
@@ -1028,6 +1047,9 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
             if (core->busRead32(core,probe+RHH_PAGE_RESIDENT) || core->busRead32(core,probe+RHH_LEASE_OWNER) ||
                 core->busRead32(core,probe+RHH_GFX_PENDING))
                 fail("Fault left a page or a graphics lease active");
+            if (getenv("XGBA_TEST_LATE_ART_ID") && (PC(RHH_LIVE_X)!=(double_fault?11u:source_x) ||
+                PC(RHH_LIVE_Y)!=(double_fault?8u:source_y)))
+                fail("Late recovery did not restore the measured source tile");
             if (external_source) {
                 uint32_t dst_vram=2166136261u;
                 for (unsigned i=0;i<32768u;++i) dst_vram=(dst_vram^core->busRead8(core,0x06000000u+i))*16777619u;
@@ -1039,10 +1061,10 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
             }
             fault_dependency=NULL;
             fault_rollback_dependency=NULL;
-            if (fault_occurrence==1u && WC(3)!=old_refusals+1u)
+            if (fault_occurrence==1u && !getenv("XGBA_TEST_LATE_ART_ID") && WC(3)!=old_refusals+1u)
                 fail("Preflight failure did not register its refusal");
             if (fault_occurrence==1u || getenv("XGBA_TEST_SAVE_REFUSAL")) {
-                if (fault_occurrence==1u && getenv("XGBA_TEST_SAVE_REFUSAL"))
+                if (fault_occurrence==1u && !getenv("XGBA_TEST_LATE_ART_ID") && getenv("XGBA_TEST_SAVE_REFUSAL"))
                     rocket_press(core,1u<<1,120);
             }
             if (getenv("XGBA_TEST_SAVE_REFUSAL")) {
@@ -1055,7 +1077,7 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
                 SCREEN("campaign-fault-saved-source");
                 printf("PASS_XGBA_LOCAL_SHORT_SAVE layout=%u visit=%x party=%08x reward=%u\n",RC(ROCKET_FIELD_LAYOUT),WC(2),oldParty,RC(ROCKET_FIELD)&1u);
             } else {
-                if (fault_occurrence!=1u) {
+                if (fault_occurrence!=1u || getenv("XGBA_TEST_LATE_ART_ID")) {
                     rocket_open_fly(core);
                     for (unsigned i=0;i<6u && WC(0)!=page;++i) rocket_press(core,1u<<8,24);
                 }
