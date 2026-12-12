@@ -432,12 +432,13 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     char *end = NULL;
     unsigned long parsed = strtoul(witness, &end, 16);
     if (!end || end == witness || *end || parsed < 0x02000000ul
-        || parsed > 0x0203fff0ul || (parsed & 3u))
+        || parsed > 0x0203ffecUL || (parsed & 3u))
         fail("Invalid campaign witness address");
     const uint32_t w = (uint32_t)parsed;
     const char *starter_arg=getenv("XGBA_NATIVE_CAMPAIGN_STARTER");
     const bool firered=getenv("XGBA_NATIVE_CAMPAIGN_FIRERED_STARTER")!=NULL;
     const bool johto=getenv("XGBA_NATIVE_CAMPAIGN_JOHTO_STARTER")!=NULL;
+    const bool map_art=getenv("XGBA_NATIVE_CAMPAIGN_MAP_ART")!=NULL;
     uint32_t starter=0;
     if (starter_arg) {
         const unsigned long st=strtoul(starter_arg,&end,16);
@@ -538,8 +539,8 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
         fail("Starting Hoenn event must be untouched with exactly six travelling Pokémon");
     rocket_open_fly(core);
     rocket_press(core,1u<<9,20); /* native L: Hoenn -> Rocket */
-    if (WC(0)!=0u || WC(1)!=0u)
-        fail("Native L did not cycle to Rocket Edition");
+    if (WC(0)!=0u || WC(1)!=0u || (map_art && WC(4)!=(enabled ? 1u : 0u)))
+        fail("Native L did not cycle to Rocket Edition with the correct authenticated backdrop");
     SCREEN("campaign-fly-rocket");
     rocket_press(core,1u,2);
     if (!enabled) {
@@ -583,8 +584,8 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
         if (RC(ROCKET_READY) <= ready)
             fail("Could not reopen the in-game Fly menu after campaign landing");
         rocket_press(core,1u<<8,20); /* native R: next page, including wrap */
-        if (WC(0)!=page[trip] || WC(1)!=0u)
-            fail("Native R did not choose the expected campaign page");
+        if (WC(0)!=page[trip] || WC(1)!=0u || (map_art && WC(4)!=page[trip]+1u))
+            fail("Native R did not choose the expected campaign page and visible map art");
         SCREEN(menus[trip]);
         if (trip==0u) {
             rocket_press(core,1u<<7,20);
@@ -700,6 +701,7 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     if (RC(ROCKET_SAVE_CONFIRMS)!=1u || RC(ROCKET_SAVE_WRITES)!=1u)
         fail("Campaign fixture failed a physical native Save");
     SCREEN("campaign-native-saved");
+    if (map_art) puts("PASS_XGBA_CAMPAIGN_MAP_ART native_art_pages=4 source_johto=1 rocket_chrome=1");
     printf("PASS_XGBA_CAMPAIGN_ROUNDTRIP visited=%02x party=%08x flights=6 reward=1 unvisited_refused=1\n",
            WC(2),core->busRead32(core,party_addr));
     #undef SC

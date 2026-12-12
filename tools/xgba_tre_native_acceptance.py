@@ -32,7 +32,10 @@ cli.add_argument("--campaign-firered-starter",action="store_true",help="Independ
 cli.add_argument("--campaign-johto-starter",action="store_true",help="Independent Elm gift in the four-campaign starter fixture")
 cli.add_argument("--campaign-hns-rom",type=Path)
 cli.add_argument("--campaign-hns-decoder",type=Path)
+cli.add_argument("--campaign-map-art",action="store_true",help="Use source-specific rendered campaign maps in the Fly picker")
 args=cli.parse_args()
+if args.campaign_map_art and not args.campaign_johto_starter:
+ cli.error("--campaign-map-art requires --campaign-johto-starter")
 if args.campaign_johto_starter and (not args.campaign_firered_starter or not args.campaign_hns_rom or not args.campaign_hns_decoder):
  cli.error("--campaign-johto-starter requires FireRed starter mode and the pinned private H&S donor + decoder")
 if not args.campaign_johto_starter and (args.campaign_hns_rom or args.campaign_hns_decoder):
@@ -69,8 +72,13 @@ os.environ.pop("XGBA_NATIVE_CAMPAIGN_WITNESS", None)
 os.environ.pop("XGBA_NATIVE_CAMPAIGN_STARTER", None)
 os.environ.pop("XGBA_NATIVE_CAMPAIGN_FIRERED_STARTER", None)
 os.environ.pop("XGBA_NATIVE_CAMPAIGN_JOHTO_STARTER", None)
+os.environ.pop("XGBA_NATIVE_CAMPAIGN_MAP_ART", None)
 ident=json.loads((priv/'emerald-identity.json').read_text())
 symbol=subprocess.check_output(['arm-none-eabi-nm','-g',rom.with_suffix('.elf')],text=True)
+if args.campaign_map_art != bool(ident.get("campaign_map_art")):
+ cli.error("Map art acceptance must match the native fixture")
+if args.campaign_map_art:
+ os.environ["XGBA_NATIVE_CAMPAIGN_MAP_ART"]="1"
 if args.campaign_johto_starter != bool(ident.get("campaign_johto_starter")):
  cli.error("Johto starter acceptance must match the private native build")
 if args.campaign_johto_starter:
@@ -218,6 +226,9 @@ if args.campaign_johto_starter:
  from xgba_hns_new_bark_pages import append_pages
  append_pages(args.campaign_hns_rom.resolve(),args.campaign_hns_decoder.resolve(),
               priv/'runtime-sidecar.bin',ident['new_bark_layout'],resources)
+if args.campaign_map_art:
+ from xgba_campaign_map_art import append_pages
+ append_pages(args.campaign_hns_rom.resolve(),priv/'runtime-sidecar.bin',resources)
 boot='expansion.emerald.bridge'
 manifest=priv/'runtime-sidecar.json'
 manifest.write_text(json.dumps(dict(format=s.FORMAT,version=s.VERSION,source_identity=dict(id='rhh-emerald-burned-tower',sha256=hashlib.sha256(rom.read_bytes()).hexdigest()),data_file='runtime-sidecar.bin',resources=[dict(id=boot,offset=a.RESOURCE_OFFSET,length=a.RESOURCE_SIZE,sha256=hashlib.sha256(a.PAGE_PAYLOAD).hexdigest())]+resources)))
@@ -258,6 +269,22 @@ try:
     print(elm_line,flush=True)
    if stage=="positive":
     party_saved=re.search(r"party=([0-9a-f]{8})",line)[1]
+    if args.campaign_map_art:
+     from PIL import Image
+     from itertools import combinations
+     art_key="PASS_XGBA_CAMPAIGN_MAP_ART"
+     art_line=next((line for line in r.stdout.splitlines() if line.startswith(art_key)),None)
+     if not art_line: raise AssertionError("Missing native campaign map-art witness")
+     charts={}
+     for page in ("rocket","hoenn","johto","firered"):
+      # Audit visible world geometry and frame only; ignore page/destination labels below Y=128.
+      with Image.open(priv/f"rhh-emerald-external-campaign-fly-{page}.png") as lcd:
+       if lcd.size!=(240,160): raise AssertionError("Only actual native LCD frame dimensions qualify")
+       charts[page]=list(lcd.convert("RGB").crop((0,0,240,128)).getdata())
+     for left,right in combinations(charts,2):
+      delta=sum(a!=b for a,b in zip(charts[left],charts[right]))
+      if delta < 200: raise AssertionError(f"Fly charts do not visibly distinguish {left} and {right}: {delta}")
+     print(art_line,flush=True)
    if stage=="cold":
     if re.search(r"party=([0-9a-f]{8})",line)[1]!=party_saved:
      raise AssertionError("Cold Continue changed the native campaign party")

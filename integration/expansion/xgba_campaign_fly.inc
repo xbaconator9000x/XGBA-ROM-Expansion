@@ -21,9 +21,12 @@ static const struct XgbaCampaignTown sXgbaCampaignTowns[][2] = {
 #endif
     {{MAP_XGBA_PALLET, 11, 13, 3, 4, COMPOUND_STRING("Pallet Town")}},
 };
-EWRAM_DATA volatile u32 gXgbaCampaignFlyWitness[4] = {0};
+EWRAM_DATA volatile u32 gXgbaCampaignFlyWitness[5] = {0};
 static u8 sXgbaCampaignPage, sXgbaCampaignTown;
 static bool8 sXgbaCampaignPicking;
+#ifdef XGBA_CAMPAIGN_MAP_ART
+static bool8 sXgbaCampaignArtPending;
+#endif
 
 static bool8 XgbaCampaignIsTown(const struct XgbaCampaignTown *town, u8 group, u8 number)
 {
@@ -54,7 +57,13 @@ static void XgbaCampaignBegin(void)
             if (XgbaCampaignIsTown(&sXgbaCampaignTowns[page][slot], group, number))
                 sXgbaCampaignPage = page;
     sXgbaCampaignTown = 0;
+#ifdef XGBA_CAMPAIGN_MAP_ART
+    sXgbaCampaignPicking = TRUE;
+    sXgbaCampaignArtPending = TRUE;
+    HideBg(2);
+#else
     sXgbaCampaignPicking = FALSE;
+#endif
     gXgbaCampaignFlyWitness[0] = sXgbaCampaignPage;
     gXgbaCampaignFlyWitness[1] = 0;
 }
@@ -78,14 +87,130 @@ static void XgbaCampaignDrawPage(void)
     gXgbaCampaignFlyWitness[1] = sXgbaCampaignTown;
 }
 
+#ifdef XGBA_CAMPAIGN_MAP_ART
+static bool8 XgbaCampaignCopyArt(const char *resource, void *dest, u32 len, bool8 decompress)
+{
+    bool8 ok = FALSE;
+    if (XgbaExpansionPageAcquire(resource, len) == len)
+    {
+        const u8 *data = XgbaExpansionPageData();
+        if (data != NULL && ((u32)data & 3u) == 0 && XgbaExpansionPageResidentBytes() == len)
+        {
+            if (decompress)
+                DecompressDataWithHeaderVram((const u32 *)data, dest);
+            else
+                CpuCopy16(data, dest, len);
+            ok = TRUE;
+        }
+    }
+    XgbaExpansionPageRelease();
+    return ok;
+}
+
+static void XgbaCampaignPositionMarker(void)
+{
+    u16 x, y, width, height;
+    struct Sprite *cursor = sFlyMap->regionMap.cursorSprite;
+    if (cursor == NULL)
+        return;
+    switch (sXgbaCampaignPage)
+    {
+    case XGBA_ROCKET:
+        x=6; y=3; /* H&S solo Johto chart: Ecruteak */
+        break;
+    case XGBA_JOHTO:
+#ifdef XGBA_CAMPAIGN_JOHTO_STARTER
+        x=13; y=11; /* H&S solo Johto chart: New Bark */
+#else
+        x=4; y=7; /* H&S solo Johto chart: Goldenrod */
+#endif
+        break;
+    case XGBA_FIRERED:
+        GetMapSecDimensions(MAPSEC_PALLET_TOWN,&x,&y,&width,&height);
+        break;
+    default:
+        GetMapSecDimensions(sXgbaCampaignTown ? MAPSEC_OLDALE_TOWN : MAPSEC_LITTLEROOT_TOWN,
+                            &x,&y,&width,&height);
+        break;
+    }
+    sFlyMap->regionMap.cursorMovementFrameCounter = 0;
+    cursor->x = (x+MAPCURSOR_X_MIN)*8+4;
+    cursor->y = (y+MAPCURSOR_Y_MIN)*8+4;
+    cursor->invisible = gXgbaCampaignFlyWitness[4] == 0;
+}
+
+static void XgbaCampaignSwapArt(void)
+{
+    u16 palette[48] = {0};
+    u16 frame[16];
+    bool8 valid = TRUE;
+    gXgbaCampaignFlyWitness[4] = 0;
+    /* The caller hid BG2 the preceding frame; no half-decompressed page
+     * can become visible. BG0 text and the stock window frame stay live. */
+    if (sXgbaCampaignPage == XGBA_HOENN || sXgbaCampaignPage == XGBA_FIRERED)
+    {
+        const struct RegionMapInfo *map = &gRegionMapInfos[
+            sXgbaCampaignPage == XGBA_HOENN ? REGION_MAP_HOENN : REGION_MAP_KANTO];
+        u32 paletteBytes = sXgbaCampaignPage == XGBA_HOENN ? sizeof(sRegionMapBg_Pal) : sizeof(sRegionMapKanto_Pal);
+        DecompressDataWithHeaderVram(map->regionMapGfx, (u16 *)BG_CHAR_ADDR(2));
+        DecompressDataWithHeaderVram(map->regionMapTilemap, (u16 *)BG_SCREEN_ADDR(28));
+        CpuCopy16(map->regionMapPalette,palette,paletteBytes);
+    }
+    else
+    {
+        valid = XgbaCampaignCopyArt("hns.fly.johto.gfx.00", (u16 *)BG_CHAR_ADDR(2), 2656u, TRUE)
+            && XgbaCampaignCopyArt("hns.fly.johto.grid.00", (u16 *)BG_SCREEN_ADDR(28), 568u, TRUE)
+            && XgbaCampaignCopyArt("hns.fly.johto.palette.00", palette, 64u, FALSE);
+    }
+    /* Only a real matching chart gets a cursor or becomes visible. */
+    if (valid)
+    {
+        LoadPalette(palette, BG_PLTT_ID(7), sizeof(palette));
+        gXgbaCampaignFlyWitness[4] = sXgbaCampaignPage+1u;
+        ShowBg(2);
+    }
+    CpuCopy16(sRegionMapFramePal,frame,sizeof(frame));
+    if (sXgbaCampaignPage == XGBA_ROCKET)
+    {
+        frame[3] = RGB(11,2,3);
+        frame[4] = RGB(23,8,7);
+        frame[15] = RGB(31,26,21);
+    }
+    LoadPalette(frame,BG_PLTT_ID(1),sizeof(frame));
+    for (u32 i=0;i<MAX_SPRITES;++i)
+        if (gSprites[i].inUse && gSprites[i].template==&sFlyDestIconSpriteTemplate)
+            DestroySprite(&gSprites[i]);
+    if (sFlyMap->regionMap.playerIconSprite != NULL)
+    {
+        sFlyMap->regionMap.playerIconSprite->callback=SpriteCallbackDummy;
+        sFlyMap->regionMap.playerIconSprite->invisible=TRUE;
+    }
+    XgbaCampaignPositionMarker();
+    XgbaCampaignDrawPage();
+}
+#endif
+
 static bool8 XgbaCampaignHandleInput(void)
 {
+#ifdef XGBA_CAMPAIGN_MAP_ART
+    if (sXgbaCampaignArtPending)
+    {
+        sXgbaCampaignArtPending = FALSE;
+        XgbaCampaignSwapArt();
+        return TRUE;
+    }
+#endif
     if ((gMain.newKeys & (L_BUTTON | R_BUTTON)) == L_BUTTON || (gMain.newKeys & (L_BUTTON | R_BUTTON)) == R_BUTTON)
     {
         sXgbaCampaignPage = (sXgbaCampaignPage + (JOY_NEW(L_BUTTON) ? XGBA_CAMPAIGNS - 1 : 1)) % XGBA_CAMPAIGNS;
         sXgbaCampaignTown = 0;
         sXgbaCampaignPicking = TRUE;
+#ifdef XGBA_CAMPAIGN_MAP_ART
+        HideBg(2);
+        sXgbaCampaignArtPending = TRUE;
+#else
         XgbaCampaignDrawPage();
+#endif
         return TRUE;
     }
     if (!sXgbaCampaignPicking)
@@ -93,6 +218,9 @@ static bool8 XgbaCampaignHandleInput(void)
     if (JOY_NEW(DPAD_UP | DPAD_DOWN) && sXgbaCampaignTowns[sXgbaCampaignPage][1].name != NULL)
     {
         sXgbaCampaignTown ^= 1;
+#ifdef XGBA_CAMPAIGN_MAP_ART
+        XgbaCampaignPositionMarker();
+#endif
         XgbaCampaignDrawPage();
     }
     else if (JOY_NEW(A_BUTTON))

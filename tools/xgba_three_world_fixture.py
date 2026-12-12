@@ -267,9 +267,11 @@ def campaign_runtime(src, firered_starter, johto_starter):
 
 
 
-def campaign_fly(original, johto_starter):
+def campaign_fly(original, johto_starter, campaign_map_art):
     anchor="static void CB_HandleFlyMapInput(void)\n{"
     toggle="#define XGBA_CAMPAIGN_JOHTO_STARTER\n" if johto_starter else ""
+    if campaign_map_art:
+        toggle+="#define XGBA_CAMPAIGN_MAP_ART\n"
     result=_one(original,anchor,toggle+f'#include "{CAMPAIGN_INC.as_posix()}"\n\n'+anchor,
                 "Native campaign Fly input implementation")
     result=_one(result,"static void CB_FadeInFlyMap(void);",
@@ -425,7 +427,7 @@ def overworld(original):
       "Record the actual gameplay party across the three worlds")
     return s.replace(f"FlagGet({rocket.FLAG})",f"FlagGet({CLAIM_FLAG})")
 
-def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False, campaign_starter=False, campaign_firered_starter=False, campaign_johto_starter=False):
+def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False, campaign_starter=False, campaign_firered_starter=False, campaign_johto_starter=False, campaign_map_art=False):
     if campaigns:
         if sajadi or route35 or bryan or kim or mixed:
             raise ValueError("Campaigns is an independent bounded fixture, not the mixed-battle build")
@@ -489,7 +491,7 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                 previous=base[RUNTIME_3]
                 base[RUNTIME_3]=lambda s:"#define XGBA_ROUTE35_FIXTURE\n"+previous(s)
             if campaigns:
-                base[src/"src/region_map.c"]=lambda s:campaign_fly(fly(s,camp),campaign_johto_starter)
+                base[src/"src/region_map.c"]=lambda s:campaign_fly(fly(s,camp),campaign_johto_starter,campaign_map_art)
                 base[src/"src/fieldmap.c"]=lambda s:campaign_field(field(s,camp,gold,{**route,"pallet":pallet,**({"newbark":new_bark} if new_bark else {})}))
                 prev=base[RUNTIME_3]
                 base[RUNTIME_3]=lambda s:campaign_runtime(prev(s),campaign_firered_starter,campaign_johto_starter)
@@ -499,7 +501,7 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                     base[src/"src/overworld.c"]=lambda s:campaign_starter_overworld(overworld(s),campaign_firered_starter,campaign_johto_starter)
             with replace_text(base):
                 subprocess.run(["make","emerald","-j5"],cwd=src,check=True)
-            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0],**({"campaign_starter":True} if campaign_starter else {}),**({"campaign_firered_starter":True} if campaign_firered_starter else {}),**({"campaign_johto_starter":True,"new_bark_layout":new_bark[0]} if campaign_johto_starter else {})} if campaigns else {}))
+            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0],**({"campaign_starter":True} if campaign_starter else {}),**({"campaign_firered_starter":True} if campaign_firered_starter else {}),**({"campaign_johto_starter":True,"new_bark_layout":new_bark[0]} if campaign_johto_starter else {}),**({"campaign_map_art":True} if campaign_map_art else {})} if campaigns else {}))
 
 
 if __name__=="__main__":
@@ -515,7 +517,10 @@ if __name__=="__main__":
     ap.add_argument("--campaign-starter",action="store_true")
     ap.add_argument("--campaign-firered-starter",action="store_true")
     ap.add_argument("--campaign-johto-starter",action="store_true")
+    ap.add_argument("--campaign-map-art",action="store_true")
     args=ap.parse_args()
+    if args.campaign_map_art and not args.campaign_johto_starter:
+        ap.error("--campaign-map-art requires --campaign-johto-starter")
     if args.campaign_johto_starter and not args.campaign_firered_starter:
         ap.error("--campaign-johto-starter requires --campaign-firered-starter")
     if args.campaign_firered_starter and not args.campaign_starter:
@@ -528,4 +533,4 @@ if __name__=="__main__":
         ap.error("--kim requires --bryan to test same-map trainers")
     if args.mixed and not args.kim:
         ap.error("--mixed expects the Kim route fixture")
-    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns,args.campaign_starter,args.campaign_firered_starter,args.campaign_johto_starter),indent=2)+"\n")
+    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns,args.campaign_starter,args.campaign_firered_starter,args.campaign_johto_starter,args.campaign_map_art),indent=2)+"\n")

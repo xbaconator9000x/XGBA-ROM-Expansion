@@ -137,23 +137,31 @@ The fresh process does not rewrite the save. Full Johto and FireRed
 campaigns, original professor quest chains, and gallery/map art swapping
 are outside this milestone.
 
+## Verified native region artwork in Fly
+
+Append `--campaign-map-art` to both builder and runner flags for the
+full starter fixture. L/R changes the chart and selected landing, not
+just the header. Hoenn and FireRed Kanto use engine art, while Johto
+uses the exact chart, tiles and palette from the pinned private H&S
+2.0.6 ROM. Rocket's Burned Tower is in Ecruteak, so its page uses that
+same Johto geography with a maroon campaign frame and Ecruteak marker;
+it is not original Team Rocket Edition chart artwork. Heart & Soul
+instead marks New Bark Town. The initial page matches the active campaign.
+
+Native mGBA replay checked four distinct charts using LCD captures and
+native art witnesses, then completed six flights, three independent
+starter gifts, Rocket's one-time reward, and stock Save / cold Continue.
+Unvisited Oldale still refuses travel and disabled provider still
+refuses Rocket. Only the listed destinations are in this prototype.
+
 ## Remaining native acceptance
 
-1. Add geographically correct campaign page backgrounds and start
-   directly in the Rocket campaign rather than through the Littleroot bootstrap.
-2. Adapt one short real opening event from each pinned source. Use the
-   stock shared party, PC and bag under the Emerald engine. Allocate
-   disjoint local flag/variable ranges with an explicit collision audit
-   in the fixture builder, including save data and scripts. A starter
-   grant must never overwrite a populated party or consume the same
-   local story flag in another campaign.
-3. Use real inputs to go Rocket -> Hoenn -> Johto -> FireRed -> Rocket.
-   Prove native starter or encounter, item, PC, visit and local script
-   state, then use the stock Save menu and a cold Continue. Refuse an
-   unavailable destination without modifying the last good save.
-4. Test an interrupted native Flash write separately: recover a complete
-   old or complete new snapshot, never a mixture. Check the largest
-   free heap block in a full-party run against the prior stress results.
+1. Start directly in the Rocket campaign rather than through the
+   Littleroot bootstrap. Expand the playable campaigns beyond the
+   current isolated opening and gift fixtures.
+2. Test an interrupted native Flash write: recover a complete old or
+   complete new snapshot, never a mixture. Check the largest free heap
+   block in a full-party run against the prior stress results.
 
 No donor ROMs, extracted assets, scripts, data or saves should be added
 to Git. Native faults are test-harness checks, not a cue to remove the
