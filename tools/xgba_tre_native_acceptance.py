@@ -29,7 +29,14 @@ cli.add_argument("--mixed-stress-laps",type=int,choices=range(1,17),default=1,me
 cli.add_argument("--campaigns",action="store_true",help="Native hinged Fly menu / campaign state acceptance")
 cli.add_argument("--campaign-starter",action="store_true",help="Native Birch full-party/PC starter branch")
 cli.add_argument("--campaign-firered-starter",action="store_true",help="Independent Oak gift in the four-campaign starter fixture")
+cli.add_argument("--campaign-johto-starter",action="store_true",help="Independent Elm gift in the four-campaign starter fixture")
+cli.add_argument("--campaign-hns-rom",type=Path)
+cli.add_argument("--campaign-hns-decoder",type=Path)
 args=cli.parse_args()
+if args.campaign_johto_starter and (not args.campaign_firered_starter or not args.campaign_hns_rom or not args.campaign_hns_decoder):
+ cli.error("--campaign-johto-starter requires FireRed starter mode and the pinned private H&S donor + decoder")
+if not args.campaign_johto_starter and (args.campaign_hns_rom or args.campaign_hns_decoder):
+ cli.error("H&S donor inputs are only used by the Johto starter fixture")
 if args.campaign_firered_starter and not args.campaign_starter:
  cli.error("--campaign-firered-starter requires --campaign-starter")
 if args.campaign_starter and not args.campaigns:
@@ -61,8 +68,13 @@ rom=priv/('three-world-private.gba' if three else 'ported-private.gba')
 os.environ.pop("XGBA_NATIVE_CAMPAIGN_WITNESS", None)
 os.environ.pop("XGBA_NATIVE_CAMPAIGN_STARTER", None)
 os.environ.pop("XGBA_NATIVE_CAMPAIGN_FIRERED_STARTER", None)
+os.environ.pop("XGBA_NATIVE_CAMPAIGN_JOHTO_STARTER", None)
 ident=json.loads((priv/'emerald-identity.json').read_text())
 symbol=subprocess.check_output(['arm-none-eabi-nm','-g',rom.with_suffix('.elf')],text=True)
+if args.campaign_johto_starter != bool(ident.get("campaign_johto_starter")):
+ cli.error("Johto starter acceptance must match the private native build")
+if args.campaign_johto_starter:
+ os.environ["XGBA_NATIVE_CAMPAIGN_JOHTO_STARTER"]="1"
 if args.campaign_firered_starter != bool(ident.get("campaign_firered_starter")):
  cli.error("FireRed starter acceptance must match the private native build")
 if args.campaign_firered_starter:
@@ -202,6 +214,10 @@ for trainer,prefix in ((args.sajadi,"tre.burned.sajadi."),(args.bryan,"hns.route
 if args.campaigns:
  from xgba_firered_pallet_pages import append_pages
  append_pages(args.upstream.resolve(),priv/'runtime-sidecar.bin',ident['pallet_layout'],resources,oak=args.campaign_firered_starter)
+if args.campaign_johto_starter:
+ from xgba_hns_new_bark_pages import append_pages
+ append_pages(args.campaign_hns_rom.resolve(),args.campaign_hns_decoder.resolve(),
+              priv/'runtime-sidecar.bin',ident['new_bark_layout'],resources)
 boot='expansion.emerald.bridge'
 manifest=priv/'runtime-sidecar.json'
 manifest.write_text(json.dumps(dict(format=s.FORMAT,version=s.VERSION,source_identity=dict(id='rhh-emerald-burned-tower',sha256=hashlib.sha256(rom.read_bytes()).hexdigest()),data_file='runtime-sidecar.bin',resources=[dict(id=boot,offset=a.RESOURCE_OFFSET,length=a.RESOURCE_SIZE,sha256=hashlib.sha256(a.PAGE_PAYLOAD).hexdigest())]+resources)))
@@ -235,6 +251,11 @@ try:
     oak_line=next((line for line in r.stdout.splitlines() if line.startswith(oak_key)),None)
     if not oak_line: raise AssertionError(f"Missing native Oak starter witness: {stage}")
     print(oak_line,flush=True)
+   if args.campaign_johto_starter and stage in ("positive","cold"):
+    elm_key={"positive":"PASS_XGBA_CAMPAIGN_JOHTO_NATURAL","cold":"PASS_XGBA_CAMPAIGN_JOHTO_COLD"}[stage]
+    elm_line=next((line for line in r.stdout.splitlines() if line.startswith(elm_key)),None)
+    if not elm_line: raise AssertionError(f"Missing native Elm starter witness: {stage}")
+    print(elm_line,flush=True)
    if stage=="positive":
     party_saved=re.search(r"party=([0-9a-f]{8})",line)[1]
    if stage=="cold":

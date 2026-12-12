@@ -437,10 +437,11 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     const uint32_t w = (uint32_t)parsed;
     const char *starter_arg=getenv("XGBA_NATIVE_CAMPAIGN_STARTER");
     const bool firered=getenv("XGBA_NATIVE_CAMPAIGN_FIRERED_STARTER")!=NULL;
+    const bool johto=getenv("XGBA_NATIVE_CAMPAIGN_JOHTO_STARTER")!=NULL;
     uint32_t starter=0;
     if (starter_arg) {
         const unsigned long st=strtoul(starter_arg,&end,16);
-        if (end==starter_arg || *end || st<0x02000000ul || st>0x0203ffdcUL || (st&3u) || st==w)
+        if (end==starter_arg || *end || st<0x02000000ul || st>0x0203ffccUL || (st&3u) || st==w)
             fail("Invalid campaign starter witness address");
         starter=(uint32_t)st;
     }
@@ -500,6 +501,31 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
             SCREEN("campaign-oak-cold-duplicate");
             puts("PASS_XGBA_CAMPAIGN_FIRERED_COLD both_starters_in_pc=1 dex_caught=1 duplicate_refused=1");
         }
+        if (johto) {
+            if (!starter || SC(9)!=1u || SC(10)!=1u || SC(11)!=1u || SC(12))
+                fail("Fresh Continue did not restore Johto starter state separately from the other regions");
+            for (unsigned i=0;i<12u && !(RC(ROCKET_FIELD)&0x80000000u);++i)
+                rocket_press(core,1u,140);
+            rocket_open_fly(core);
+            rocket_press(core,1u<<9,20);
+            if (WC(0)!=2u || WC(1))
+                fail("Cold native L from FireRed did not select New Bark");
+            rocket_press(core,1u,2);
+            for (unsigned i=0;i<1500u && (RC(ROCKET_FIELD_LAYOUT)!=789u ||
+                    !(RC(ROCKET_FIELD)&0x80000000u));++i)
+                rocket_step(core,0,1);
+            rocket_step(core,0,75);
+            if (RC(ROCKET_FIELD_LAYOUT)!=789u || WC(2)!=all_towns)
+                fail("Could not return to New Bark in a new emulator process");
+            rocket_press(core,1u<<6,20);
+            rocket_press(core,1u,180);
+            if (SC(12)!=1u || SC(9)!=1u || SC(10)!=1u || SC(11)!=1u ||
+                SC(0)!=1u || SC(2)!=1u || SC(3)!=1u || SC(5)!=1u || SC(6)!=1u || SC(7)!=1u)
+                fail("Cold Elm duplicate did not take native repeat branch or altered another starter");
+            rocket_step(core,0,540);
+            SCREEN("campaign-elm-cold-duplicate");
+            puts("PASS_XGBA_CAMPAIGN_JOHTO_COLD three_starters_in_pc=1 dex_caught=1 duplicate_refused=1");
+        }
         printf("PASS_XGBA_CAMPAIGN_COLD visited=%02x party=%08x reward=1\n",
                WC(2),core->busRead32(core,party_addr));
         return;
@@ -544,7 +570,7 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     if (RC(ROCKET_FIELD)!=0x80010001u)
         fail("Native Rocket gift left incorrect field state");
     const unsigned page[] = {1,2,3,0,1};
-    const unsigned layouts[] = {10,787,788,786,10};
+    const unsigned layouts[] = {10,johto?789u:787u,788,786,10};
     const unsigned masks[] = {3,11,27,27,27};
     const char *menus[] = {"campaign-fly-hoenn","campaign-fly-johto",
                            "campaign-fly-firered","campaign-fly-rocket-revisit","campaign-fly-home"};
@@ -586,6 +612,30 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
             RC(ROCKET_FIELD)!=0x80010001u || device->failed_reads)
             fail("Campaign Fly failed its destination layout, state, or sidecar check");
         SCREEN(landings[trip]);
+        if (johto && trip==1u) {
+            if (!starter || SC(0)!=1u || SC(1)!=6u || SC(2)!=1u || SC(3)!=1u ||
+                SC(5) || SC(6) || SC(7) || SC(9) || SC(10) || SC(11) || SC(12))
+                fail("Johto starter must be untouched after Birch and before Oak");
+            if (!rocket_sprite_in_oam(core,addr[ROCKET_SPRITE_BUFFER],
+                                      addr[ROCKET_UNFADED_PALETTES],addr[ROCKET_FADED_PALETTES]))
+                fail("Elm's authentic staged frame and BGR555 palette were not in native video memory");
+            rocket_press(core,1u<<6,20);
+            rocket_press(core,1u,180);
+            rocket_step(core,0,540);
+            if (SC(9) || SC(10) || SC(11)) fail("Cyndaquil was given before confirming Elm's offer");
+            SCREEN("campaign-elm-offer");
+            for (unsigned n=0;n<5u && !SC(9);++n)
+                rocket_press(core,1u,90);
+            if (SC(9)!=1u || SC(1)!=6u || SC(10)!=1u || SC(11)!=1u || SC(12) ||
+                SC(0)!=1u || SC(2)!=1u || SC(3)!=1u || SC(5) || SC(6) || SC(7))
+                fail("Native Elm did not box Cyndaquil separately from Birch and Oak");
+            rocket_step(core,0,540);
+            SCREEN("campaign-elm-starter-boxed");
+            for (unsigned n=0;n<8u && !(RC(ROCKET_FIELD)&0x80000000u);++n)
+                rocket_press(core,1u,90);
+            if (!(RC(ROCKET_FIELD)&0x80000000u)) fail("Elm grant did not release native field controls");
+            puts("PASS_XGBA_CAMPAIGN_JOHTO_NATURAL authentic_obj=1 distinct_joins=1 dex_caught=1");
+        }
         if (firered && trip==2u) {
             if (!starter || SC(0)!=1u || SC(1)!=6u || SC(2)!=1u || SC(3)!=1u || SC(5) || SC(6) || SC(7) || SC(8))
                 fail("FireRed starter state should start untouched while Hoenn is already complete");
@@ -632,6 +682,8 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     }
     if (starter && (SC(0)!=1u || SC(1)!=6u || SC(2)!=1u || SC(3)!=1u || SC(4)))
         fail("Visiting other campaigns after receiving a starter altered the live PC or Pokédex");
+    if (johto && (SC(9)!=1u || SC(10)!=1u || SC(11)!=1u || SC(12)))
+        fail("Later campaigns affected Johto starter data");
     if (firered && (SC(5)!=1u || SC(6)!=1u || SC(7)!=1u || SC(8)))
         fail("Returning to Rocket and Hoenn lost FireRed starter data");
     if (core->busRead32(core,party_addr)!=team)

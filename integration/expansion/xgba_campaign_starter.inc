@@ -2,7 +2,7 @@
 #include "pokemon_storage_system.h"
 #include "pokedex.h"
 
-EWRAM_DATA volatile u32 gXgbaCampaignStarterWitness[9] = {0};
+EWRAM_DATA volatile u32 gXgbaCampaignStarterWitness[13] = {0};
 
 void XgbaCampaignObserveStarterDuplicate(struct ScriptContext *ctx)
 {
@@ -18,6 +18,14 @@ void XgbaCampaignObserveOakDuplicate(struct ScriptContext *ctx)
 }
 #endif
 
+#ifdef XGBA_CAMPAIGN_JOHTO_STARTER
+void XgbaCampaignObserveElmDuplicate(struct ScriptContext *ctx)
+{
+    (void)ctx;
+    ++gXgbaCampaignStarterWitness[12];
+}
+#endif
+
 static void XgbaCampaignObserveStarter(void)
 {
     gXgbaCampaignStarterWitness[0] = FlagGet(FLAG_UNUSED_0x276);
@@ -26,7 +34,16 @@ static void XgbaCampaignObserveStarter(void)
     gXgbaCampaignStarterWitness[3] = GetSetPokedexFlag(SpeciesToNationalPokedexNum(SPECIES_TREECKO), FLAG_GET_CAUGHT);
 #ifdef XGBA_CAMPAIGN_FIRERED_STARTER
     gXgbaCampaignStarterWitness[5] = FlagGet(FLAG_UNUSED_0x277);
+#ifdef XGBA_CAMPAIGN_JOHTO_STARTER
+    gXgbaCampaignStarterWitness[6] = GetBoxMonDataAt(0, 2, MON_DATA_SPECIES) == SPECIES_SQUIRTLE;
+#else
     gXgbaCampaignStarterWitness[6] = GetBoxMonDataAt(0, 1, MON_DATA_SPECIES) == SPECIES_SQUIRTLE;
+#endif
     gXgbaCampaignStarterWitness[7] = GetSetPokedexFlag(SpeciesToNationalPokedexNum(SPECIES_SQUIRTLE), FLAG_GET_CAUGHT);
+#endif
+#ifdef XGBA_CAMPAIGN_JOHTO_STARTER
+    gXgbaCampaignStarterWitness[9] = FlagGet(FLAG_UNUSED_0x278);
+    gXgbaCampaignStarterWitness[10] = GetBoxMonDataAt(0, 1, MON_DATA_SPECIES) == SPECIES_CYNDAQUIL;
+    gXgbaCampaignStarterWitness[11] = GetSetPokedexFlag(SpeciesToNationalPokedexNum(SPECIES_CYNDAQUIL), FLAG_GET_CAUGHT);
 #endif
 }

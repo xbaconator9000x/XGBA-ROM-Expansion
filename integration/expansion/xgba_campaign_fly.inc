@@ -14,7 +14,11 @@ static const struct XgbaCampaignTown sXgbaCampaignTowns[][2] = {
     {{MAP_XGBA_ROCKET_CAMP, 14, 5, 1, 0, COMPOUND_STRING("Burned Tower")}},
     {{MAP_LITTLEROOT_TOWN, 10, 4, 0, 1, COMPOUND_STRING("Littleroot")},
      {MAP_OLDALE_TOWN, 9, 9, 0, 2, COMPOUND_STRING("Oldale Town")}},
+#ifdef XGBA_CAMPAIGN_JOHTO_STARTER
+    {{MAP_XGBA_NEW_BARK, 10, 11, 4, 3, COMPOUND_STRING("New Bark Town")}},
+#else
     {{MAP_XGBA_GOLDENROD, 39, 24, 2, 3, COMPOUND_STRING("Goldenrod City")}},
+#endif
     {{MAP_XGBA_PALLET, 11, 13, 3, 4, COMPOUND_STRING("Pallet Town")}},
 };
 EWRAM_DATA volatile u32 gXgbaCampaignFlyWitness[4] = {0};

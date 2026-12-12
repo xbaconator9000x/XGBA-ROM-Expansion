@@ -113,6 +113,30 @@ Pallet. Talking to Oak in that fresh process takes his duplicate refusal
 branch without writing Flash. No FireRed source ROM, tile bank, sprite,
 original script bytecode, or save is published.
 
+## Verified independent Heart & Soul starter
+
+Append `--campaign-johto-starter` to the three prior build/run flags to
+use New Bark Town instead of Goldenrod as the Johto landing. The runner
+also needs `--campaign-hns-rom` (exact original H&S 2.0.6) and
+`--campaign-hns-decoder` (the pinned compresSmol decoder). The extractor
+validates the whole ROM and known New Bark header for the 30×39 outdoor
+map, plus the separate original lab's Elm object, nine frames and BGR555
+palette. Native mGBA renders the exact map and verifies Elm's staged OBJ
+frame and palette. His one-choice outdoor Cyndaquil offer is an adapted
+event, not a copy of the original lab quest.
+
+Actual menu confirmation checks Elm unclaimed while Treecko was already
+boxed. Elm's native gift adds Cyndaquil to the second PC slot, sets its
+caught bit and a different Johto claim flag. Oak later boxes Squirtle
+in the third slot. The run compares the full six-member party before
+and after, and after native Save and fresh Continue verifies all three
+boxed starters, their caught entries, independent claims, four travel
+visits and the single Rocket TM. It talks to Birch again and uses actual
+Fly between FireRed and Johto for both Oak and Elm duplicate refusals.
+The fresh process does not rewrite the save. Full Johto and FireRed
+campaigns, original professor quest chains, and gallery/map art swapping
+are outside this milestone.
+
 ## Remaining native acceptance
 
 1. Add geographically correct campaign page backgrounds and start

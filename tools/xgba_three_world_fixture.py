@@ -152,6 +152,49 @@ def pallet_shell(src, firered_starter):
             d.rmdir()
 
 
+@contextmanager
+def new_bark_shell(src):
+    groups,layouts,events=(src/p for p in ("data/maps/map_groups.json",
+        "data/layouts/layouts.json","data/event_scripts.s"))
+    raw_g,raw_l,raw_e=(p.read_bytes() for p in (groups,layouts,events))
+    g,l=json.loads(raw_g),json.loads(raw_l)
+    name="XgbaNewBark"
+    native_layout=len(l["layouts"])+1
+    group=g["group_order"][0]
+    map_number=len(g[group])
+    g[group].append(name)
+    if l["layouts"][-1]["id"]!="LAYOUT_XGBA_PALLET" or native_layout!=789:
+        raise ValueError("Campaign New Bark shell location drift")
+    l["layouts"].append(dict(l["layouts"][-1],id="LAYOUT_XGBA_NEW_BARK",
+        name=name+"_Layout",width=30,height=39,blockdata_filepath=f"data/layouts/{name}/map.bin"))
+    route=json.loads((src/"data/maps/XgbaGoldenrod/map.json").read_text())
+    elm=dict(route["object_events"][0],x=10,y=10,script="XgbaCampaignElm")
+    route.update(id="MAP_XGBA_NEW_BARK",name=name,layout="LAYOUT_XGBA_NEW_BARK",
+        region="REGION_HOENN",connections=None,warp_events=[],coord_events=[],bg_events=[],object_events=[elm])
+    created=[]
+    try:
+        for d in (src/"data/layouts"/name,src/"data/maps"/name):
+            d.mkdir()
+            created.append(d)
+        (created[0]/"map.bin").write_bytes(struct.pack("<H",0x3401)*(30*39))
+        (created[1]/"map.json").write_text(json.dumps(route,indent=2)+"\n")
+        script=campaign_oak_script().replace("Oak","Elm").replace("OAK:","ELM:").replace(
+            "KANTO","JOHTO").replace("SQUIRTLE","CYNDAQUIL").replace("0x277","0x278")
+        (created[1]/"scripts.inc").write_text(f"{name}_MapScripts::\n    .byte 0\n"+script)
+        events.write_bytes(raw_e+f'\n\t.include "data/maps/{name}/scripts.inc"\n'.encode())
+        groups.write_text(json.dumps(g,indent=2)+"\n")
+        layouts.write_text(json.dumps(l,indent=2)+"\n")
+        yield native_layout,map_number
+    finally:
+        groups.write_bytes(raw_g)
+        layouts.write_bytes(raw_l)
+        events.write_bytes(raw_e)
+        for d in reversed(created):
+            for filename in ("map.json","scripts.inc","map.bin","header.inc","events.inc","connections.inc"):
+                (d/filename).unlink(missing_ok=True)
+            d.rmdir()
+
+
 def campaign_oak_script():
     return r"""
 
@@ -199,9 +242,12 @@ XgbaCampaignOakRepeat::
 """
 
 
-def campaign_runtime(src, firered_starter):
+def campaign_runtime(src, firered_starter, johto_starter):
     line='    {"hns.goldenrod.grid.00","hns.goldenrod.border.00","hns.goldenrod.layers.00","hns.goldenrod.palette.00",\n     "hns.goldenrod.primary.00","hns.goldenrod.secondary.00",2668u,512u},'
     row='    {"fr.pallet.grid.00","fr.pallet.border.00","fr.pallet.layers.00","fr.pallet.palette.00",\n     "fr.pallet.primary.00","fr.pallet.secondary.00",480u,512u},'
+    if johto_starter:
+        row+='\n    {"hns.newbark.grid.00","hns.newbark.border.00","hns.newbark.layers.00","hns.newbark.palette.00",\n'
+        row+='     "hns.newbark.primary.00","hns.newbark.secondary.00",1170u,512u},'
     result=_one(src,line,line+"\n"+row,"Pallet protected sidecar descriptor")
     if not firered_starter:
         return result
@@ -209,16 +255,22 @@ def campaign_runtime(src, firered_starter):
     result=_one(result,activate,
         '    if (world==3u && !TreRead("fr.pallet.oak.00",gObjectEventPic_RocketM,2336u))\n'
         '        return FALSE;\n'+activate,"Load Oak in the reused external object slot")
+    if johto_starter:
+        result=_one(result,activate,
+            '    if (world==4u && !TreRead("hns.newbark.elm.00",gObjectEventPic_RocketM,2336u))\n'
+            '        return FALSE;\n'+activate,"Load Elm in the reused external object slot")
     return _one(result,'    if (!XgbaThreeWorldRoomResources(world,TRUE) ||',
         '    if ((world==3u && !TreRead("fr.pallet.oak.00",NULL,2336u)) ||\n'
-        '        !XgbaThreeWorldRoomResources(world,TRUE) ||',
-        "Refuse before travel without Oak's authenticated sprite")
+        + ('        (world==4u && !TreRead("hns.newbark.elm.00",NULL,2336u)) ||\n' if johto_starter else "")
+        + '        !XgbaThreeWorldRoomResources(world,TRUE) ||',
+        "Refuse before travel without authenticated professor graphics")
 
 
 
-def campaign_fly(original):
+def campaign_fly(original, johto_starter):
     anchor="static void CB_HandleFlyMapInput(void)\n{"
-    result=_one(original,anchor,f'#include "{CAMPAIGN_INC.as_posix()}"\n\n'+anchor,
+    toggle="#define XGBA_CAMPAIGN_JOHTO_STARTER\n" if johto_starter else ""
+    result=_one(original,anchor,toggle+f'#include "{CAMPAIGN_INC.as_posix()}"\n\n'+anchor,
                 "Native campaign Fly input implementation")
     result=_one(result,"static void CB_FadeInFlyMap(void);",
                 "static void CB_FadeInFlyMap(void);\nstatic void XgbaCampaignBegin(void);",
@@ -301,9 +353,10 @@ XgbaCampaignBirchRepeat::
 """
 
 
-def campaign_starter_overworld(original, firered_starter):
+def campaign_starter_overworld(original, firered_starter, johto_starter):
     result=_one(original,"static void XgbaRocketObserveField(void)\n{",
         ("#define XGBA_CAMPAIGN_FIRERED_STARTER\n" if firered_starter else "")+
+        ("#define XGBA_CAMPAIGN_JOHTO_STARTER\n" if johto_starter else "")+
         f'#include "{STARTER_INC.as_posix()}"\n\n'
         "static void XgbaRocketObserveField(void)\n{\n    XgbaCampaignObserveStarter();",
         "Read live native PC and Pokédex on field frames")
@@ -315,9 +368,9 @@ def campaign_starter_overworld(original, firered_starter):
 """+anchor,"Arrival test brings six existing Pokémon")
 
 
-def audit_campaign_flags(src, starter, firered_starter):
+def audit_campaign_flags(src, starter, firered_starter, johto_starter):
     flags=src/"include/constants/flags.h"
-    for i in range(0x271,0x278 if firered_starter else 0x277 if starter else 0x276):
+    for i in range(0x271,0x279 if johto_starter else 0x278 if firered_starter else 0x277 if starter else 0x276):
         name=f"FLAG_UNUSED_0x{i:X}"
         if not any(line.split()[:3]==["#define",name,f"0x{i:X}"] and "Unused Flag" in line
                    for line in flags.read_text().splitlines()):
@@ -372,14 +425,15 @@ def overworld(original):
       "Record the actual gameplay party across the three worlds")
     return s.replace(f"FlagGet({rocket.FLAG})",f"FlagGet({CLAIM_FLAG})")
 
-def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False, campaign_starter=False, campaign_firered_starter=False):
+def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False, campaign_starter=False, campaign_firered_starter=False, campaign_johto_starter=False):
     if campaigns:
         if sajadi or route35 or bryan or kim or mixed:
             raise ValueError("Campaigns is an independent bounded fixture, not the mixed-battle build")
-        audit_campaign_flags(src, campaign_starter, campaign_firered_starter)
+        audit_campaign_flags(src, campaign_starter, campaign_firered_starter, campaign_johto_starter)
     with patched_source(src,"emerald",overworld_play=True,fly_ui_witness=True), tre_config():
         with rocket.overlay(src,"emerald") as camp, goldenrod_shell(src,camp) as (gold,number), (
                 pallet_shell(src,campaign_firered_starter) if campaigns else nullcontext(None)) as pallet, (
+                new_bark_shell(src) if campaign_johto_starter else nullcontext(None)) as new_bark, (
                 route35_fx.shells(src,camp,route35,bryan,kim,mixed)) as route:
             base={
                 src/"data/maps"/camp.name/"scripts.inc":lambda s:s.replace(
@@ -435,17 +489,17 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                 previous=base[RUNTIME_3]
                 base[RUNTIME_3]=lambda s:"#define XGBA_ROUTE35_FIXTURE\n"+previous(s)
             if campaigns:
-                base[src/"src/region_map.c"]=lambda s:campaign_fly(fly(s,camp))
-                base[src/"src/fieldmap.c"]=lambda s:campaign_field(field(s,camp,gold,{**route,"pallet":pallet}))
+                base[src/"src/region_map.c"]=lambda s:campaign_fly(fly(s,camp),campaign_johto_starter)
+                base[src/"src/fieldmap.c"]=lambda s:campaign_field(field(s,camp,gold,{**route,"pallet":pallet,**({"newbark":new_bark} if new_bark else {})}))
                 prev=base[RUNTIME_3]
-                base[RUNTIME_3]=lambda s:campaign_runtime(prev(s),campaign_firered_starter)
+                base[RUNTIME_3]=lambda s:campaign_runtime(prev(s),campaign_firered_starter,campaign_johto_starter)
                 if campaign_starter:
                     base[src/"data/maps/LittlerootTown/map.json"]=campaign_birch_object
                     base[src/"data/maps/LittlerootTown/scripts.inc"]=campaign_birch_script
-                    base[src/"src/overworld.c"]=lambda s:campaign_starter_overworld(overworld(s),campaign_firered_starter)
+                    base[src/"src/overworld.c"]=lambda s:campaign_starter_overworld(overworld(s),campaign_firered_starter,campaign_johto_starter)
             with replace_text(base):
                 subprocess.run(["make","emerald","-j5"],cwd=src,check=True)
-            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0],**({"campaign_starter":True} if campaign_starter else {}),**({"campaign_firered_starter":True} if campaign_firered_starter else {})} if campaigns else {}))
+            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0],**({"campaign_starter":True} if campaign_starter else {}),**({"campaign_firered_starter":True} if campaign_firered_starter else {}),**({"campaign_johto_starter":True,"new_bark_layout":new_bark[0]} if campaign_johto_starter else {})} if campaigns else {}))
 
 
 if __name__=="__main__":
@@ -460,7 +514,10 @@ if __name__=="__main__":
     ap.add_argument("--campaigns",action="store_true")
     ap.add_argument("--campaign-starter",action="store_true")
     ap.add_argument("--campaign-firered-starter",action="store_true")
+    ap.add_argument("--campaign-johto-starter",action="store_true")
     args=ap.parse_args()
+    if args.campaign_johto_starter and not args.campaign_firered_starter:
+        ap.error("--campaign-johto-starter requires --campaign-firered-starter")
     if args.campaign_firered_starter and not args.campaign_starter:
         ap.error("--campaign-firered-starter requires --campaign-starter")
     if args.campaign_starter and not args.campaigns:
@@ -471,4 +528,4 @@ if __name__=="__main__":
         ap.error("--kim requires --bryan to test same-map trainers")
     if args.mixed and not args.kim:
         ap.error("--mixed expects the Kim route fixture")
-    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns,args.campaign_starter,args.campaign_firered_starter),indent=2)+"\n")
+    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns,args.campaign_starter,args.campaign_firered_starter,args.campaign_johto_starter),indent=2)+"\n")
