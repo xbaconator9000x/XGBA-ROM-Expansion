@@ -4,7 +4,7 @@ import sys
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 from xgba_compound_battle import (gba_lz,validate_compound_manifest,PAGE_DIGESTS,ARENA,PREFIX,
-                                 STOCK_HASH,SOURCE_HASH,SOURCE,DOUBLE_DIGESTS,PLAYER_BACK,reshow_scratch_first)
+                                 STOCK_HASH,SOURCE_HASH,SOURCE,DOUBLE_DIGESTS,PLAYER_BACK,reshow_scratch_first,omit_offline_fixture_link_buffers)
 
 
 class NativeCompoundContractTests(unittest.TestCase):
@@ -79,6 +79,23 @@ class NativeCompoundContractTests(unittest.TestCase):
         arena,ordinary=result.split("else")
         self.assertLess(arena.index("BattleInitBgsAndWindows"),arena.index("AllocateBattleGfxResources"))
         self.assertLess(ordinary.index("AllocateBattleGfxResources"),ordinary.index("BattleInitBgsAndWindows"))
+
+    def test_queue_omission_refuses_drift_and_is_local_specific(self):
+        from hashlib import sha256
+        from unittest.mock import patch
+        text='''#include "window.h"
+    gLinkBattleSendBuffer = AllocZeroed(BATTLE_BUFFER_LINK_SIZE);
+    gLinkBattleRecvBuffer = AllocZeroed(BATTLE_BUFFER_LINK_SIZE);'''
+        with self.assertRaisesRegex(ValueError,"pinned verified input"):
+            omit_offline_fixture_link_buffers(text)
+        with patch("xgba_compound_battle.LINK_BUFFERS_INPUT_SHA256",sha256(text.encode()).hexdigest()):
+            result=omit_offline_fixture_link_buffers(text)
+        no_queue,original=result.split("else")
+        self.assertIn("(gBattleTypeFlags & ~BATTLE_TYPE_IS_MASTER) == testFlags",no_queue)
+        self.assertIn("TRAINER_BATTLE_PARAM.opponentA == TRAINER_XGBA_KIM",no_queue)
+        self.assertIn("!gReceivedRemoteLinkPlayers && !gWirelessCommType",no_queue)
+        self.assertIn("gLinkBattleRecvBuffer = NULL",no_queue)
+        self.assertEqual(2,original.count("AllocZeroed(BATTLE_BUFFER_LINK_SIZE)"))
 
     def test_native_lz_overlapping_copy_and_limits(self):
         packet=bytes((16,6,0,0,0x20,0x12,0x34,0x10,1))

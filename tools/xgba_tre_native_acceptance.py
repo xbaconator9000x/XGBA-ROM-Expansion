@@ -22,6 +22,7 @@ cli.add_argument("--compound-double",action="store_true",
     help="run the opt-in native doubles tagged fixture and require simultaneous source art")
 cli.add_argument("--player-back",action="store_true")
 cli.add_argument("--reshow-scratch-first",action="store_true")
+cli.add_argument("--omit-offline-fixture-link-queues",action="store_true")
 cli.add_argument("--reshow-cancel-cycles",type=int,choices=range(0,4),default=0)
 cli.add_argument("--player-back-fault",action="store_true")
 cli.add_argument("--compound-switch-fault",action="store_true",
@@ -40,6 +41,8 @@ cli.add_argument("--mixed-stress-laps",type=int,choices=range(1,17),default=1,me
 args=cli.parse_args()
 if args.player_back_fault and (not args.player_back or args.compound_switch_fault):
  cli.error("Player reserve fault requires player back and no opponent fault")
+if args.omit_offline_fixture_link_queues and not args.reshow_scratch_first:
+ cli.error("Offline queue omission requires the reordered local player-back fixture")
 if args.reshow_scratch_first and not args.player_back:
  cli.error("Re-show order requires player backs")
 if args.reshow_cancel_cycles and (not args.reshow_scratch_first or args.player_back_fault):
@@ -82,6 +85,10 @@ os.environ.pop("XGBA_NATIVE_COMPOUND_DOUBLE",None)
 if bool(ident.get("double"))!=args.compound_double:
  cli.error("Doubles input and fixture disagree")
 os.environ.pop("XGBA_RESHOW_SCRATCH_FIRST",None)
+os.environ.pop("XGBA_OMIT_LOCAL_LINK_QUEUES",None)
+if bool(ident.get("offline_queues"))!=args.omit_offline_fixture_link_queues:
+ cli.error("Offline queue omission fixture identity and replay disagree")
+if args.omit_offline_fixture_link_queues: os.environ["XGBA_OMIT_LOCAL_LINK_QUEUES"]="1"
 os.environ.pop("XGBA_RESHOW_CANCEL_ROUNDS",None)
 if bool(ident.get("reshow_first"))!=args.reshow_scratch_first:
  cli.error("Re-show order fixture identity and replay disagree")
@@ -107,6 +114,10 @@ if args.compound_switch_fault:
  stock.write_bytes(stock_front(rom,(args.upstream/"tools/compresSmol/compresSmol").resolve()))
  os.environ["XGBA_NATIVE_COMPOUND_SWITCH_FAULT"]=str(stock)
 symbol=subprocess.check_output(['arm-none-eabi-nm',rom.with_suffix('.elf')],text=True)
+if args.omit_offline_fixture_link_queues:
+ for field,env in (("gLinkBattleSendBuffer","SEND"),("gLinkBattleRecvBuffer","RECV")):
+  os.environ["XGBA_OFFLINE_LINK_"+env]=str(int(next(x.split()[0]
+      for x in symbol.splitlines() if x.endswith(" "+field)),16))
 if args.player_back:
  entries=[(int(line.split()[0],16),line.split()[-1]) for line in symbol.splitlines() if len(line.split())==3]
  player_handler=next(addr for addr,name in entries if name=="PlayerHandleChooseAction")
@@ -340,6 +351,10 @@ try:
    print(line,flush=True)
    holes=[l for l in r.stdout.splitlines() if l.startswith("XGBA_PLAYER_EFFECT_HEAP ")]
    if not holes: raise AssertionError("No measured Moonblast free-block distribution")
+   if args.omit_offline_fixture_link_queues:
+    queues=[line for line in r.stdout.splitlines() if line.startswith("PASS_XGBA_EXACT_OFFLINE_NO_LINK_QUEUES ")]
+    if len(queues)!=1: raise AssertionError("Missing live offline queue-omission witness")
+    print(queues[0],flush=True)
    if args.reshow_cancel_cycles:
     cancel_pass=[l for l in r.stdout.splitlines() if l.startswith("PASS_XGBA_RESHOW_CANCEL ")]
     cancel_rounds=[l for l in r.stdout.splitlines() if l.startswith("XGBA_RESHOW_CANCEL iteration=")]

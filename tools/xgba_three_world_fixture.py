@@ -145,11 +145,13 @@ def overworld(original):
       "Record the actual gameplay party across the three worlds")
     return s.replace(f"FlagGet({rocket.FLAG})",f"FlagGet({CLAIM_FLAG})")
 
-def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, compound=False, double=False, player_back=False, reshow_first=False):
+def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, compound=False, double=False, player_back=False, reshow_first=False, offline_queues=False):
     if player_back and not (compound and double):
         raise ValueError("Player back proof requires the native compound doubles fixture")
     if reshow_first and not player_back:
         raise ValueError("Re-show order requires native compound doubles with player backs")
+    if offline_queues and not (reshow_first and player_back and compound and double):
+        raise ValueError("Offline queue omission requires the verified reordered player-back fixture")
     with patched_source(src,"emerald",overworld_play=True,fly_ui_witness=True), tre_config():
         with rocket.overlay(src,"emerald") as camp, goldenrod_shell(src,camp) as (gold,number), route35_fx.shells(src,camp,route35,bryan,kim,mixed) as route:
             base={
@@ -204,7 +206,7 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                     "Sajadi external field palette")
             if compound:
                 from xgba_compound_battle import patch_compound_sources
-                patch_compound_sources(src, base, double=double, player_back=player_back,reshow_first=reshow_first)
+                patch_compound_sources(src, base, double=double, player_back=player_back,reshow_first=reshow_first,offline_queues=offline_queues)
             if bryan:
                 previous_overworld=base[src/"src/overworld.c"]
                 base[src/"src/overworld.c"]=lambda s,previous=previous_overworld:previous(s).replace("MOVE_PSYCHIC, 0","MOVE_POWER_GEM, 0")
@@ -229,7 +231,7 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                     "Opt-in native party menu reserve")
             with replace_text(base):
                 subprocess.run(["make","emerald","-j5"],cwd=src,check=True)
-            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,compound=compound,double=double,player_back=player_back,**({"reshow_first":True} if reshow_first else {}))
+            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,compound=compound,double=double,player_back=player_back,**({"reshow_first":True} if reshow_first else {}),**({"offline_queues":True} if offline_queues else {}))
 
 
 if __name__=="__main__":
@@ -245,6 +247,7 @@ if __name__=="__main__":
     ap.add_argument("--compound-double",action="store_true")
     ap.add_argument("--player-back",action="store_true")
     ap.add_argument("--reshow-scratch-first",action="store_true")
+    ap.add_argument("--omit-offline-fixture-link-queues",action="store_true")
     args=ap.parse_args()
     if args.bryan and not (args.route35 and args.sajadi):
         ap.error("--bryan uses the same trainer table as Sajadi and requires Route 35")
@@ -260,4 +263,6 @@ if __name__=="__main__":
         ap.error("--player-back requires --compound-double")
     if args.reshow_scratch_first and not args.player_back:
         ap.error("--reshow-scratch-first requires --player-back")
-    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.compound,args.compound_double,args.player_back,args.reshow_scratch_first),indent=2)+"\n")
+    if args.omit_offline_fixture_link_queues and not args.reshow_scratch_first:
+        ap.error("Offline queue omission requires --reshow-scratch-first")
+    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.compound,args.compound_double,args.player_back,args.reshow_scratch_first,args.omit_offline_fixture_link_queues),indent=2)+"\n")

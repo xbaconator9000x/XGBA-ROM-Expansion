@@ -277,6 +277,16 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
     bool double_appear=false, double_switch=false;
     const bool player_back=doubles && getenv("XGBA_NATIVE_COMPOUND_PLAYER_BACK");
     const bool reshow_first=player_back && getenv("XGBA_RESHOW_SCRATCH_FIRST");
+    const bool offline_queues=reshow_first && getenv("XGBA_OMIT_LOCAL_LINK_QUEUES");
+    uint32_t queue_send=0,queue_recv=0;
+    bool queue_witness=false;
+    if (offline_queues) {
+        queue_send=(uint32_t)strtoul(getenv("XGBA_OFFLINE_LINK_SEND"),NULL,10);
+        queue_recv=(uint32_t)strtoul(getenv("XGBA_OFFLINE_LINK_RECV"),NULL,10);
+        if (queue_send<0x02000000u || queue_send>0x0203fffcu || (queue_send&3u) ||
+            queue_recv<0x02000000u || queue_recv>0x0203fffcu || (queue_recv&3u) || queue_recv==queue_send)
+            fail("Invalid linked offline transport buffer symbols");
+    }
     const char *cancel_env=reshow_first ? getenv("XGBA_RESHOW_CANCEL_ROUNDS") : NULL;
     const unsigned cancel_rounds=cancel_env?(unsigned)strtoul(cancel_env,NULL,10):0u;
     if (cancel_rounds>3u) fail("Unexpected re-show cancel count");
@@ -467,6 +477,12 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
                     rocket_art_in_oam(core,front0,true) && rocket_art_in_oam(core,weezing,true) &&
                     rocket_art_in_oam(core,rayquaza,true) && rocket_art_in_oam(core,latios,true)) {
                     four_art=true;
+                    if (offline_queues) {
+                        if (core->busRead32(core,double_flags)!=0xdu ||
+                            core->busRead32(core,queue_send) || core->busRead32(core,queue_recv))
+                            fail("Exact offline four-art battle still allocated link queues or changed mode");
+                        queue_witness=true;
+                    }
                     printf("WITNESS_XGBA_SIMULTANEOUS_EXTERNAL_ART fronts=2 backs=2 frame=%u\n",elapsed);
                     fflush(stdout);
                     rhh_overworld_screen(core,directory,"emerald","kim-doubles-four-active-donor-art",enabled);
@@ -619,6 +635,11 @@ static void rocket_imported_battle(struct mCore *core,uint32_t probe,const char 
             : (p_accept_reads>=1u);
         if (player_back && (min_largest<5708u || min_free<8220u || returned_largest<87840u || returned_free<87840u))
             fail("Pinned player-back stress fell below its known contiguous or total native heap baseline");
+        if (offline_queues && (!queue_witness || core->busRead32(core,queue_send) || core->busRead32(core,queue_recv)))
+            fail("The offline fixture did not preserve its omitted queue lifecycle");
+        if (offline_queues)
+            printf("PASS_XGBA_EXACT_OFFLINE_NO_LINK_QUEUES live_flags=d native_active_art=4 send=0 recv=0 minimum_total=%u minimum_largest=%u moonblast_total=%u moonblast_largest=%u\n",
+                min_free,min_largest,p_effect_heap.free,p_effect_heap.largest);
         if (reshow_first && (min_largest<8252u || min_free<8252u || p_effect_heap.largest<9820u || p_effect_heap.free<9820u))
             fail("Opt-in order did not retain the verified ordinary re-show and move headroom");
         if ((player_back && (!four_art || !reserve_art || !returned_lead || !p_effect_frames || !p_effect_heap.count || !p_read_ok)) || !seen0 || !seen1 || !seen_bg || (loaded & ~(p_fault ? 0x400u : 0u))!=(expected_loaded | (player_back ? (p_fault ? 0x300u : 0x700u) : 0u)) || moves!=expected_moves || arena!=7u ||

@@ -216,3 +216,20 @@ real Pokémon-menu cancellations, return to the action cursor with four exact
 active arts, no reserve reads or page leases, and at least 9,820 B contiguous
 after each cancellation. Only this repeated mode receives a larger bounded
 replay allowance; simple and one-short-read clean/fault gates are unchanged.
+
+### Experimental queue omission for exact local Kim fixture only
+
+Optional `--omit-offline-fixture-link-queues` must be supplied to both fixture
+and replay, with `--reshow-scratch-first`. The adapter requires the full pinned
+upstream `battle_util2.c` digest and omits allocations only for the exact Kim
+ordinary trainer double with no wireless or remote players. The optional
+IS_MASTER bit is normalized because the ordinary entry sets it later.
+Every other flags/identity combination retains both original allocations.
+Native acceptance requires non-Link gameplay flags and both transport pointers
+NULL with all four source arts active, plus normal battle and save checks.
+Original controller source gates the direct link transport acknowledgement
+and transfer dispatch on Link; receiver requires actual remote players and
+Link-in-battle, and transport tasks are created only for Link. Recorded,
+partner/multi, Arena and live-link flags are explicitly outside the fixture.
+**No linked multiplayer positive runtime control was run. Do not use this
+test fixture to recommend general non-Link enablement.**

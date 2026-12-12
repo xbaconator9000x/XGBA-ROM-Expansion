@@ -310,7 +310,32 @@ def reshow_scratch_first(text):
         SetBgAttribute"""
     return _one(text,before,after,"Pinned ordinary re-show scratch/window order")
 
-def patch_compound_sources(src,base,double=False,player_back=False,reshow_first=False):
+LINK_BUFFERS_INPUT_SHA256="55047b85c8129a9ff9a2aa7fc6ebce8b2b6fdc72d357f71d709395295915f02f"
+
+def omit_offline_fixture_link_buffers(text):
+    if sha(text.encode("utf-8"))!=LINK_BUFFERS_INPUT_SHA256:
+        raise ValueError("Upstream battle_util2.c differs from the pinned verified input")
+    text=_one(text,'#include "window.h"','#include "window.h"\n#include "battle_setup.h"\n#include "link.h"\n#include "constants/opponents.h"',
+              "Exact fixture-only identity and communication guards")
+    before="""    gLinkBattleSendBuffer = AllocZeroed(BATTLE_BUFFER_LINK_SIZE);
+    gLinkBattleRecvBuffer = AllocZeroed(BATTLE_BUFFER_LINK_SIZE);"""
+    after="""    // Probe only the exact ordinary local Kim double; preserve allocations for every other mode.
+    const u32 testFlags = BATTLE_TYPE_DOUBLE | BATTLE_TYPE_TRAINER;
+    if ((gBattleTypeFlags & ~BATTLE_TYPE_IS_MASTER) == testFlags && TRAINER_BATTLE_PARAM.opponentA == TRAINER_XGBA_KIM
+        && !gReceivedRemoteLinkPlayers && !gWirelessCommType)
+    {
+        gLinkBattleSendBuffer = NULL;
+        gLinkBattleRecvBuffer = NULL;
+    }
+    else
+    {
+        gLinkBattleSendBuffer = AllocZeroed(BATTLE_BUFFER_LINK_SIZE);
+        gLinkBattleRecvBuffer = AllocZeroed(BATTLE_BUFFER_LINK_SIZE);
+    }"""
+    return _one(text,before,after,"Exact local fixture without Link queues")
+
+
+def patch_compound_sources(src,base,double=False,player_back=False,reshow_first=False,offline_queues=False):
     p=src/"src/data.c"
     original=base[p]
     def two_party(text):
@@ -331,6 +356,10 @@ def patch_compound_sources(src,base,double=False,player_back=False,reshow_first=
         if not (double and player_back):
             raise ValueError("Re-show order is opt-in for the pinned player-back doubles fixture")
         base[src/"src/reshow_battle_screen.c"]=reshow_scratch_first
+    if offline_queues:
+        if not (double and player_back and reshow_first):
+            raise ValueError("Offline queue omission requires the verified reordered player-back fixture")
+        base[src/"src/battle_util2.c"]=omit_offline_fixture_link_buffers
 
 
 if __name__=="__main__":
