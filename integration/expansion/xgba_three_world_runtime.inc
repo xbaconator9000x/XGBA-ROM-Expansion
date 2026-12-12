@@ -214,6 +214,24 @@ void XgbaThreeWorldQueueCrossing(struct ScriptContext *ctx)
 }
 #endif
 
+/* Consume the authenticated queue before changing the native destination.
+ * BindDestination still handles direct initialization/Continue, but normal
+ * field warps cannot publish a donor shell after a failed activation. */
+bool8 XgbaThreeWorldPrepareWarp(u8 group,u8 number,u8 sourceGroup,u8 sourceMap,bool8 *sourceReady)
+{
+    const u8 world=sPendingWorld;
+    *sourceReady=TRUE;
+    if (!world || group!=sPendingGroup || number!=sPendingMap)
+        return TRUE;
+    sPendingWorld=0u;
+    const u8 origin=(sWorldGroup==sourceGroup && sWorldMap==sourceMap)?sWorld:0u;
+    if (XgbaThreeWorldActivate(world,group,number))
+        return TRUE;
+    if (origin)
+        *sourceReady=XgbaThreeWorldActivate(origin,sourceGroup,sourceMap);
+    return FALSE;
+}
+
 void XgbaThreeWorldBindDestination(u8 group,u8 number)
 {
     u8 world=sPendingWorld;

@@ -467,6 +467,24 @@ def overworld(original):
       "extern void XgbaThreeWorldObserveParty(void);\n"
       "static void XgbaRocketObserveField(void)\n{\n    XgbaThreeWorldObserveParty();",
       "Record the actual gameplay party across the three worlds")
+    s=_one(s,"void WarpIntoMap(void)\n{\n    ApplyCurrentWarp();",
+        """extern bool8 XgbaThreeWorldPrepareWarp(u8 group,u8 number,u8 sourceGroup,u8 sourceMap,bool8 *sourceReady);
+
+void WarpIntoMap(void)
+{
+    bool8 sourceReady;
+    if (!XgbaThreeWorldPrepareWarp(sWarpDestination.mapGroup,sWarpDestination.mapNum,
+                                  gSaveBlock1Ptr->location.mapGroup,gSaveBlock1Ptr->location.mapNum,&sourceReady))
+    {
+        if (sourceReady)
+            SetWarpDestination(gSaveBlock1Ptr->location.mapGroup,gSaveBlock1Ptr->location.mapNum,
+                               WARP_ID_NONE,gSaveBlock1Ptr->pos.x,gSaveBlock1Ptr->pos.y);
+        else
+            /* Both foreign rooms are unavailable. Use the included stock map;
+             * never publish an external shell as a playable recovery. */
+            SetWarpDestination(MAP_GROUP(MAP_LITTLEROOT_TOWN),MAP_NUM(MAP_LITTLEROOT_TOWN),WARP_ID_NONE,11,8);
+    }
+    ApplyCurrentWarp();""", "Refuse incomplete donor activation before native location commit")
     return s.replace(f"FlagGet({rocket.FLAG})",f"FlagGet({CLAIM_FLAG})")
 
 def campaign_rocket_start(original):

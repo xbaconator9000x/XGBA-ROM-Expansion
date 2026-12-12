@@ -359,6 +359,22 @@ if args.new_donor_check:
              expansion_target='emerald',expansion_overworld=True,expansion_rocket=addresses,
              rocket_flash=save,extra_resource_ids=tuple(x["id"] for x in resources))
  live=launch.launch(rom,manifest,boot,**kwargs)
+ if os.getenv('XGBA_TEST_LOCAL_SHORT_READ'):
+  print(live.stdout); print(live.stderr)
+  if os.getenv('XGBA_TEST_SAVE_REFUSAL'):
+   before=save.read_bytes()[:0x20000]
+   assert before!=b'\xff'*0x20000
+   copy=priv/'runtime-fault-cold-copy.sav'
+   copy.write_bytes(before)
+   cold=launch.launch(rom,manifest,boot,rocket_continue=True,**dict(kwargs,rocket_flash=copy))
+   print(cold.stdout)
+   keep=r"layout=(\d+) visit=(\w+) party=(\w+) reward=(\d+)"
+   assert re.search(r"PASS_XGBA_LOCAL_SHORT_SAVE "+keep,live.stdout).groups()==re.search(r"PASS_XGBA_LOCAL_SHORT_COLD "+keep,cold.stdout).groups()
+   assert copy.read_bytes()[:0x20000]==before
+   print('cold_nor_unchanged= True')
+  else:
+   print('flash_nor_unchanged=',save.read_bytes()[:0x20000]==b'\xff'*0x20000)
+  raise SystemExit(0)
  first=next(l for l in live.stdout.splitlines() if l.startswith("PASS_XGBA_CAMPAIGN_NEW_DONOR_LIVE"))
  print(first,flush=True)
  physical=save.read_bytes()

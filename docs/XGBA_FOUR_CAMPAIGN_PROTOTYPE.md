@@ -534,3 +534,34 @@ still shows one Potion. The other two whole campaign Flash hashes remain
 byte-identical, and previously failed staging is not authoritative.
 This is a distinct early story checkpoint; the Cianwood badge and
 actual native H&S return Fly are not claimed.
+
+## Interrupted local content reads during Fly
+
+Queued local donor activation runs before the destination location is
+committed. If a destination resource can't be loaded, the game reloads
+the origin. If the active external origin also fails to reload, it uses
+the included Littleroot field instead of presenting a partially populated
+foreign map. These checks do not change the separate whole-ROM handoff.
+
+The native short-read witness uses the six-page build and the existing
+private native acceptance command, but set `--new-donor-check monomyth`
+in place of `--new-donor-check all-six`. Pass the same pinned donor inputs;
+use a fresh private output directory for each case. The test-only
+headless host can report a one-byte-short local read on exactly one
+request. No changes to source ROMs, page bytes or production saves are
+needed.
+
+| Environment settings | Native check |
+| --- | --- |
+| `XGBA_TEST_LOCAL_SHORT_READ=1` | Refuse before dispatch, then retry on the same chart. |
+| `XGBA_TEST_LOCAL_SHORT_READ=2` | Refuse at activation, regain the source field, then take the same flight successfully. |
+| `XGBA_TEST_LOCAL_SHORT_READ=2 XGBA_TEST_LOCAL_WITH_GIFT=1 XGBA_TEST_EXTERNAL_SOURCE=single` | Begin with the native Rocket gift, refuse Athanto, restore Burned Tower with identical tileset VRAM and no outstanding leases, then retry. |
+| `XGBA_TEST_LOCAL_SHORT_READ=2 XGBA_TEST_LOCAL_WITH_GIFT=1 XGBA_TEST_EXTERNAL_SOURCE=dual` | Also interrupt external origin recovery; use stock Littleroot and retry. |
+| `XGBA_TEST_LOCAL_SHORT_READ=2 XGBA_TEST_LOCAL_WITH_GIFT=1 XGBA_TEST_SAVE_REFUSAL=1` | Use stock Save after the refusal; fresh Continue retains the exact party, Rocket gift and visit flags, never a false Athanto visit. |
+
+This regression covers reads **during queued activation**, and does not
+claim that every read later in native map loading is transactional.
+Grid transfer and tileset uploads can still request pages after binding;
+test those stages separately. The headless test is opt-in and uses only
+disposable local saves. Keep donor images, assets, extracted pages and
+Flash out of Git.

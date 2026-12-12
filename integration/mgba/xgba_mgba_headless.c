@@ -113,6 +113,12 @@ static int file_lookup(void *context, const char *id,
     return 1;
 }
 
+/* Test harness only: report a normal short read from a local file for a
+ * single request, exercising the existing native integrity path. */
+static unsigned fault_occurrence, fault_seen, fault_consumed;
+static const char *fault_dependency;
+static const char *fault_rollback_dependency;
+static unsigned fault_rollback_consumed;
 static int file_read(void *context, const char *id, uint8_t *dst,
                      size_t cap, size_t *actual)
 {
@@ -142,7 +148,21 @@ static int file_read(void *context, const char *id, uint8_t *dst,
         return 1;
     int bad = fseeko(fp, (off_t)offset, SEEK_SET);
     if (!bad)
-        *actual = fread(dst, 1, (size_t)length, fp);
+        {
+        size_t allowed=(size_t)length;
+        if (fault_dependency && !strcmp(id,fault_dependency) && ++fault_seen==fault_occurrence) {
+            if (allowed>1u) --allowed;
+            fault_consumed=1u;
+            fprintf(stderr,"LOCAL_SHORT_READ id=%s occurrence=%u size=%zu/%llu\n",id,fault_seen,allowed,(unsigned long long)length);
+        }
+        if (fault_consumed && fault_rollback_dependency && !fault_rollback_consumed &&
+            !strcmp(id,fault_rollback_dependency)) {
+            if (allowed>1u) --allowed;
+            fault_rollback_consumed=1u;
+            fprintf(stderr,"LOCAL_ROLLBACK_SHORT_READ id=%s size=%zu/%llu\n",id,allowed,(unsigned long long)length);
+        }
+        *actual = fread(dst, 1, allowed, fp);
+    }
     bad |= ferror(fp);
     if (fclose(fp)) bad = 1;
     if (!bad && *actual == length && extra) ++extra->complete_reads;

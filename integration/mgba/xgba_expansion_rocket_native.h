@@ -890,6 +890,15 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
                 rocket_press(core,1u,90);
             for (unsigned i=0;i<720u && !(RC(ROCKET_FIELD)&0x80000000u);++i)
                 rocket_step(core,0,1);
+            if (getenv("XGBA_TEST_SAVE_REFUSAL")) {
+                if (!RC(ROCKET_CONTINUE_SELECTED) || RC(ROCKET_FIELD_LAYOUT)!=10u || (WC(2)!=2u&&WC(2)!=3u) ||
+                    !(RC(ROCKET_FIELD)&0x80000000u) || device->failed_reads)
+                    fail("Cold Continue published the aborted visit or didn't retain source field");
+                SCREEN("campaign-fault-cold-source");
+                printf("PASS_XGBA_LOCAL_SHORT_COLD layout=%u visit=%x party=%08x reward=%u\n",
+                       RC(ROCKET_FIELD_LAYOUT),WC(2),core->busRead32(core,party_addr),RC(ROCKET_FIELD)&1u);
+                return;
+            }
             if (!RC(ROCKET_CONTINUE_SELECTED)||RC(ROCKET_FIELD_LAYOUT)!=layout||
                 WC(2)!=mask||PC(RHH_LIVE_X)!=x||PC(RHH_LIVE_Y)!=y+2||
                 RC(ROCKET_FIELD)!=0x80000000u||device->failed_reads)
@@ -951,13 +960,118 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
         if (RC(ROCKET_FIELD_LAYOUT)!=10u || WC(2)!=2u || RC(ROCKET_FIELD)!=0x80000000u)
             fail("New campaign native replay must begin with only Hoenn visited");
         const uint32_t oldParty=core->busRead32(core,party_addr);
+        if (getenv("XGBA_TEST_LOCAL_WITH_GIFT")) {
+            rocket_open_fly(core);
+            for (unsigned i=0;i<6u && WC(0)!=0u;++i) rocket_press(core,1u<<9,24);
+            if (WC(0)||WC(4)!=1u) fail("Reward witness could not select real Rocket travel");
+            rocket_press(core,1u,2);
+            for (unsigned i=0;i<1500u && (RC(ROCKET_FIELD_LAYOUT)!=786u || !(RC(ROCKET_FIELD)&0x80000000u));++i)
+                rocket_step(core,0,1);
+            if (RC(ROCKET_FIELD_LAYOUT)!=786u || PC(RHH_LIVE_X)!=14u || PC(RHH_LIVE_Y)!=5u || WC(2)!=3u)
+                fail("Reward witness could not land in authentic Burned Tower");
+            for (unsigned j=0;j<180u && PC(RHH_LIVE_Y)>4u;++j) rocket_step(core,1u<<6,1);
+            rocket_step(core,0,32);
+            for (unsigned j=0;j<28u && !RC(ROCKET_REWARD);++j) rocket_press(core,1u,140);
+            for (unsigned j=0;j<24u && !(RC(ROCKET_FIELD)&0x80000000u);++j) rocket_press(core,1u,145);
+            if (RC(ROCKET_REWARD)!=1u || RC(ROCKET_FIELD)!=0x80010001u) fail("Not a genuinely claimed native gift");
+            SCREEN("campaign-fault-genuine-rocket-gift");
+            if (!getenv("XGBA_TEST_EXTERNAL_SOURCE")) {
+            rocket_open_fly(core);
+            for (unsigned i=0;i<6u && WC(0)!=1u;++i) rocket_press(core,1u<<8,24);
+            if (WC(0)!=1u || WC(4)!=2u) fail("Reward witness could not reselect Hoenn");
+            rocket_press(core,1u,2);
+            for (unsigned i=0;i<1500u && (RC(ROCKET_FIELD_LAYOUT)!=10u || !(RC(ROCKET_FIELD)&0x80000000u));++i)
+                rocket_step(core,0,1);
+            if (RC(ROCKET_FIELD_LAYOUT)!=10u || WC(2)!=3u || RC(ROCKET_FIELD)!=0x80010001u || core->busRead32(core,party_addr)!=oldParty)
+                fail("Genuine Rocket gift did not survive return to the fault origin");
+            }
+        }
+        const char *external_source=getenv("XGBA_TEST_EXTERNAL_SOURCE");
+        const uint32_t source_layout=RC(ROCKET_FIELD_LAYOUT),source_x=PC(RHH_LIVE_X),source_y=PC(RHH_LIVE_Y);
+        uint32_t source_vram=2166136261u;
+        if (external_source) {
+            if (source_layout!=786u || RC(ROCKET_FIELD)!=0x80010001u)
+                fail("External-source test did not begin at the actual Rocket field");
+            for (unsigned i=0;i<32768u;++i) source_vram=(source_vram^core->busRead8(core,0x06000000u+i))*16777619u;
+            SCREEN("campaign-fault-rocket-before");
+        }
+        const uint32_t preTravelVisit=WC(2);
         rocket_record_directory=directory;
         rocket_record_ticks=0;
         rocket_record_limit=4200u;
         rocket_open_fly(core);
         for (unsigned i=0;i<6u && WC(0)!=page;++i) rocket_press(core,1u<<8,24);
-        if (WC(0)!=page||WC(4)!=page+1u||WC(2)!=2u)
+        if (WC(0)!=page||WC(4)!=page+1u||WC(2)!=preTravelVisit)
             fail("L/R did not open the authenticated landing preview or touched visit flags too early");
+        const char *local_fault = getenv("XGBA_TEST_LOCAL_SHORT_READ");
+        if (local_fault) {
+            const uint32_t failed = device->failed_reads;
+            const uint32_t old_dispatch = RC(ROCKET_DISPATCH);
+            const uint32_t old_refusals = WC(3);
+            const uint32_t visit_before = WC(2);
+            fault_occurrence=(unsigned)strtoul(local_fault,NULL,10);
+            fault_dependency="new.monooutside.layers.00";
+            if (external_source && !strcmp(external_source,"dual"))
+                fault_rollback_dependency="tre.burned.layers.00";
+
+            rocket_press(core,1u,3);
+            rocket_step(core,0,1600);
+            SCREEN("campaign-fault-reaction");
+            printf("OBS_XGBA_LOCAL_SHORT_READ occurrence=%u consumed=%u observed_reads=%u failed_reads=%u layout=%u field=%08x visit=%x baseline_visit=%x party=%08x baseline_party=%08x dispatch_delta=%u refusals_delta=%u\n",
+                    fault_occurrence,fault_consumed,fault_seen,device->failed_reads-failed,RC(ROCKET_FIELD_LAYOUT),RC(ROCKET_FIELD),WC(2),visit_before,core->busRead32(core,party_addr),oldParty,RC(ROCKET_DISPATCH)-old_dispatch,WC(3)-old_refusals);
+            const bool double_fault=fault_rollback_dependency!=NULL;
+            const unsigned failure_count=double_fault?2u:1u;
+            const unsigned expected_layout=double_fault?10u:source_layout;
+            if (!fault_consumed || fault_rollback_consumed!=double_fault || device->failed_reads!=failed+failure_count ||
+                RC(ROCKET_FIELD_LAYOUT)!=expected_layout || WC(2)!=visit_before || core->busRead32(core,party_addr)!=oldParty)
+                fail("Short read published a donor map/visit, changed party or did not exercise real provider recovery");
+            if (core->busRead32(core,probe+RHH_PAGE_RESIDENT) || core->busRead32(core,probe+RHH_LEASE_OWNER) ||
+                core->busRead32(core,probe+RHH_GFX_PENDING))
+                fail("Fault left a page or a graphics lease active");
+            if (external_source) {
+                uint32_t dst_vram=2166136261u;
+                for (unsigned i=0;i<32768u;++i) dst_vram=(dst_vram^core->busRead8(core,0x06000000u+i))*16777619u;
+                if (RC(ROCKET_FIELD)!=0x80010001u || PC(RHH_LIVE_X)!=(double_fault?11u:source_x) ||
+                    PC(RHH_LIVE_Y)!=(double_fault?8u:source_y) || (source_vram==dst_vram)==double_fault)
+                    fail("External recovery changed gift, position or source-specific graphics");
+                printf("PASS_XGBA_EXTERNAL_ROLLBACK dual=%u source_tiles=%08x recovered_tiles=%08x coords=%u,%u page_resident=0 lease_owner=0 gfx_pending=0 reward=1\n",
+                       double_fault,source_vram,dst_vram,PC(RHH_LIVE_X),PC(RHH_LIVE_Y));
+            }
+            fault_dependency=NULL;
+            fault_rollback_dependency=NULL;
+            if (fault_occurrence==1u && WC(3)!=old_refusals+1u)
+                fail("Preflight failure did not register its refusal");
+            if (fault_occurrence==1u || getenv("XGBA_TEST_SAVE_REFUSAL")) {
+                if (fault_occurrence==1u && getenv("XGBA_TEST_SAVE_REFUSAL"))
+                    rocket_press(core,1u<<1,120);
+            }
+            if (getenv("XGBA_TEST_SAVE_REFUSAL")) {
+                if (getenv("XGBA_TEST_LOCAL_WITH_GIFT") && RC(ROCKET_FIELD)!=0x80010001u)
+                    fail("Refusal changed the actual Rocket TM or its quest flag");
+                if (!(RC(ROCKET_FIELD)&0x80000000u))
+                    fail("Cannot native Save after refusal; source control did not return");
+                rocket_campaign_save(core,addr,0u,0u);
+                rocket_step(core,0,250);
+                SCREEN("campaign-fault-saved-source");
+                printf("PASS_XGBA_LOCAL_SHORT_SAVE layout=%u visit=%x party=%08x reward=%u\n",RC(ROCKET_FIELD_LAYOUT),WC(2),oldParty,RC(ROCKET_FIELD)&1u);
+            } else {
+                if (fault_occurrence!=1u) {
+                    rocket_open_fly(core);
+                    for (unsigned i=0;i<6u && WC(0)!=page;++i) rocket_press(core,1u<<8,24);
+                }
+                rocket_press(core,1u,3);
+                for (unsigned i=0;i<1600u && (RC(ROCKET_FIELD_LAYOUT)!=layout || !(RC(ROCKET_FIELD)&0x80000000u));++i)
+                    rocket_step(core,0,1);
+                SCREEN("campaign-fault-retry");
+                if (RC(ROCKET_FIELD_LAYOUT)!=layout || WC(2)!=(visit_before|(1u<<bit)) ||
+                    PC(RHH_LIVE_X)!=x || PC(RHH_LIVE_Y)!=y || core->busRead32(core,party_addr)!=oldParty || device->failed_reads!=failed+failure_count)
+                    fail("The same flight did not succeed exactly once once I/O was restored");
+                printf("OBS_XGBA_LOCAL_SHORT_RETRY layout=%u coords=%u,%u visit=%x party=%08x\n",
+                       RC(ROCKET_FIELD_LAYOUT),PC(RHH_LIVE_X),PC(RHH_LIVE_Y),WC(2),core->busRead32(core,party_addr));
+            }
+            rocket_record_directory=NULL;
+            return;
+        }
         SCREEN("campaign-new-donor-fly-preview");
         rocket_press(core,1u,2);
         for (unsigned i=0;i<1500u && (RC(ROCKET_FIELD_LAYOUT)!=layout || !(RC(ROCKET_FIELD)&0x80000000u));++i)
