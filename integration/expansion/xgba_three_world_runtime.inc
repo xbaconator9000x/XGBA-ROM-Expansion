@@ -32,16 +32,25 @@ static EWRAM_DATA u8 sWorldMap=0;
 static EWRAM_DATA u8 sPendingWorld=0;
 static EWRAM_DATA u8 sPendingGroup=0;
 static EWRAM_DATA u8 sPendingMap=0;
-enum { XGBA_LOAD_NONE, XGBA_LOAD_DESTINATION, XGBA_LOAD_SOURCE };
+enum { XGBA_LOAD_NONE, XGBA_LOAD_DESTINATION, XGBA_LOAD_SOURCE, XGBA_LOAD_COLD, XGBA_LOAD_COLD_FALLBACK };
 static EWRAM_DATA struct {
     struct WarpData source;
-    u8 mode, failed, world;
+    u8 mode, failed, world, recoveryReadOnly;
 } sWorldLoad={0};
 
 bool8 XgbaThreeWorldLoadPending(void) { return sWorldLoad.mode!=XGBA_LOAD_NONE; }
+bool8 XgbaThreeWorldColdLoadPending(void) { return sWorldLoad.mode==XGBA_LOAD_COLD; }
+bool8 XgbaThreeWorldColdReadOnly(void) { return sWorldLoad.recoveryReadOnly; }
+bool8 XgbaThreeWorldColdFallbackPending(void) { return sWorldLoad.mode==XGBA_LOAD_COLD_FALLBACK; }
+bool8 XgbaThreeWorldLoadFailed(void) { return sWorldLoad.failed; }
+bool8 XgbaThreeWorldNeedsForeignTiles(void)
+{
+    return XgbaThreeWorldLoadPending() && !XgbaThreeWorldColdFallbackPending();
+}
+
 void XgbaThreeWorldNoteLoadFailure(void)
 {
-    if (XgbaThreeWorldLoadPending())
+    if (XgbaThreeWorldNeedsForeignTiles())
         sWorldLoad.failed=TRUE;
 }
 bool8 XgbaThreeWorldCommitInitialLoad(void)
@@ -278,7 +287,10 @@ bool8 XgbaThreeWorldRecoverInitialLoad(struct WarpData *warp)
         return FALSE;
 
     const bool8 fromDestination=sWorldLoad.mode==XGBA_LOAD_DESTINATION;
-    sWorldLoad.mode=XGBA_LOAD_NONE;
+    const bool8 cold=XgbaThreeWorldColdLoadPending();
+    sWorldLoad.mode=cold?XGBA_LOAD_COLD_FALLBACK:XGBA_LOAD_NONE;
+    if (cold)
+        sWorldLoad.recoveryReadOnly=TRUE;
     sWorldLoad.failed=FALSE;
     sWorld=0;
     if (fromDestination && sWorldLoad.source.mapGroup>=0 && sWorldLoad.source.mapNum>=0

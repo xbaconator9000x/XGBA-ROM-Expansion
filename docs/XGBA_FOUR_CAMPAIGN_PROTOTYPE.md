@@ -603,3 +603,34 @@ the native signed 16-bit source coordinates without the stock
 `SetWarpDestination` helper's 8-bit argument truncation. Negative
 source IDs or unset coordinates use the embedded stock fallback. No
 map buffer or tile banks are duplicated.
+
+### Cold Continue when an imported map is unavailable
+
+A direct, local Continue from a known imported save uses the same
+initial-load transaction, without changing the committed Flash. If its
+first activation, grid read or tile upload fails, the game opens an
+explicit recovery-only Littleroot session, does not award any new visit,
+and explains how to restart from the saved location. Save is omitted
+from the field menu, and the normal save writer rejects requests until
+restart. This protects the authoritative foreign checkpoint; the
+recovery session is not a replacement save.
+
+The private native harness can create a real Chamomile save with the
+earned Rocket TM using `XGBA_TEST_MAKE_REWARD_FLASH=1` and
+`XGBA_TEST_LOCAL_WITH_GIFT=1` with the existing Monomyth run. Run the
+same command with its own fresh output directory and
+`XGBA_TEST_EXISTING_COLD_FLASH` pointing to that saved Flash. Set
+`XGBA_TEST_COLD_LOAD_PHASE` to `normal`, `missing`,
+`new.monooutside.grid.00`, `rhh.p.0318.00`, or `rhh.s.0318.00`.
+For the failure cases set `XGBA_TEST_COLD_RECOVERY_EXPECTED=1`.
+The harness reuses a disposable verified copy, never writes the source
+Flash, and compares its physical NOR bytes after each fresh process.
+It advances the native message and sweeps the Start menu in recovery.
+
+Verified scope: the missing Chamomile resource registrations and each
+actual grid/tileset read in direct local Continue; restored resources
+resume the same saved position, visits, party, and earned gift. This
+does not claim all original cartridge engines, forced native
+Continue-warps, cable-club returns, or arbitrary scripts auto-saving.
+The read-only latch uses the existing transaction's alignment padding;
+the measured six-page build remains at 242,928 bytes EWRAM.

@@ -442,7 +442,7 @@ def field(original,camp,gold,route):
     texture="    if (XgbaExpansionTryTilesetCopy(tileset, numTiles, offset))\n        return;"
     if s.count(texture)!=2:
         raise ValueError("Drift in native tileset copy entrypoints")
-    s=s.replace(texture, texture+"\n    if (XgbaThreeWorldLoadPending())\n    {\n        XgbaThreeWorldNoteLoadFailure();\n        return;\n    }")
+    s=s.replace(texture, texture+"\n    if (XgbaThreeWorldNeedsForeignTiles())\n    {\n        XgbaThreeWorldNoteLoadFailure();\n        return;\n    }")
     return _one(s, "    InitBackupMapLayoutConnections(mapHeader);",
         "    InitBackupMapLayoutConnections(mapHeader);","Existing warped-map connection lifecycle").replace(
         "    InitBackupMapLayoutData(mapLayout->map, mapLayout->width, mapLayout->height);\n    if ((mapHeader->mapLayoutId",
@@ -467,6 +467,7 @@ def imported_initial_load(original, campaigns=False):
 extern void XgbaExpansionGraphicsPoll(void);
 extern bool8 XgbaThreeWorldRecoverInitialLoad(struct WarpData *warp);
 extern bool8 XgbaThreeWorldCommitInitialLoad(void);
+extern bool8 XgbaThreeWorldColdFallbackPending(void);
 
 static bool8 XgbaRollbackBeforeField(u8 *state)
 {
@@ -493,12 +494,125 @@ static bool8 XgbaRollbackBeforeField(u8 *state)
             "Recover native initial load when a real map read failed")
     commit="            XgbaThreeWorldCommitInitialLoad();"
     if campaigns:
-        commit="""            if (XgbaThreeWorldCommitInitialLoad())
-                XgbaCampaignRecordArrival(gSaveBlock1Ptr->location.mapGroup,gSaveBlock1Ptr->location.mapNum);"""
+        commit="""            bool8 preserveVisits=XgbaThreeWorldColdFallbackPending();
+            if (XgbaThreeWorldCommitInitialLoad())
+                XgbaCampaignRecordArrival(preserveVisits?255u:gSaveBlock1Ptr->location.mapGroup,
+                                          preserveVisits?255u:gSaveBlock1Ptr->location.mapNum);"""
     chunk=_one(chunk,"            LoadMapTilesetPalettes(gMapHeader.mapLayout);",
             "            XgbaExpansionGraphicsPoll();\n            LoadMapTilesetPalettes(gMapHeader.mapLayout);\n"+commit,
             "Commit after both tile banks and palette are ready, before any map draw")
     return out[:a]+chunk+out[b:]
+
+
+
+COLD_RECOVERY_SCRIPT = r"""
+
+XgbaColdRecoveryMessage::
+    lockall
+    msgbox XgbaColdRecoveryText, MSGBOX_DEFAULT
+    releaseall
+    end
+
+XgbaColdRecoveryText::
+    .string "The saved map is unavailable.\p"
+    .string "Recovery mode. Saving is off.\p"
+    .string "Restore its content pack, then\n"
+    .string "restart to resume your save.$"
+"""
+
+
+def imported_cold_start_menu(original):
+    anchor="static void BuildNormalStartMenu(void)\n{"
+    out=_one(original,anchor,"extern bool8 XgbaThreeWorldColdReadOnly(void);\n\n"+anchor,
+              "Declare the recovery read-only state in native menu")
+    add="    AddStartMenuAction(MENU_ACTION_SAVE);"
+    if out.count(add)!=2:
+        raise ValueError("Drift in native field Save menu entries")
+    return out.replace(add,"    if (!XgbaThreeWorldColdReadOnly())\n    "+add)
+
+
+def imported_cold_guard_save(original):
+    handle="u8 HandleSavingData(u8 saveType)\n{"
+    attempt="u8 TrySavingData(u8 saveType)\n{"
+    refuse="\n    if (XgbaThreeWorldColdReadOnly())\n        return SAVE_STATUS_ERROR;"
+    out=_one(original,handle,"extern bool8 XgbaThreeWorldColdReadOnly(void);\n\n"+handle+refuse,
+             "Never overwrite native save slots from a recovery field")
+    return _one(out,attempt,attempt+refuse,"Never show ordinary successful save result in read-only recovery")
+
+
+def imported_cold_load(original):
+    anchor="void CB2_ContinueSavedGame(void)\n{"
+    helper="""#include "dma3.h"
+extern void XgbaThreeWorldBeginColdLoad(s8 group,s8 number);
+extern bool8 XgbaThreeWorldColdLoadPending(void);
+extern bool8 XgbaThreeWorldLoadFailed(void);
+extern bool8 XgbaThreeWorldRecoverInitialLoad(struct WarpData *warp);
+extern bool8 XgbaThreeWorldCommitInitialLoad(void);
+extern void XgbaExpansionGraphicsPoll(void);
+extern void XgbaCampaignRecordArrival(u8 group,u8 number);
+
+extern const u8 XgbaColdRecoveryMessage[];
+
+static void XgbaColdRecoveryField(void)
+{
+    FieldCB_FadeTryShowMapPopup();
+    ScriptContext_SetupScript(XgbaColdRecoveryMessage);
+}
+
+static bool8 XgbaRecoverColdContinue(void)
+{
+    if (!XgbaThreeWorldColdLoadPending() || !XgbaThreeWorldRecoverInitialLoad(&sWarpDestination))
+        return FALSE;
+    ClearDma3Requests();
+    XgbaExpansionGraphicsPoll();
+    WarpIntoMap();
+    gFieldCallback=XgbaColdRecoveryField;
+    gFieldCallback2=NULL;
+    SetMainCallback2(CB2_LoadMap);
+    return TRUE;
+}
+
+"""
+    out=_one(original,anchor,helper+anchor,"Cold local Continue transition gate")
+    a=out.index(anchor)
+    b=out.index("static void FieldClearVBlankHBlankCallbacks(void)\n{",a)
+    c=out[a:b]
+    c=_one(c,"    LoadSaveblockMapHeader();","""    LoadSaveblockMapHeader();
+    if (!UseContinueGameWarp())
+        XgbaThreeWorldBeginColdLoad(gSaveBlock1Ptr->location.mapGroup,gSaveBlock1Ptr->location.mapNum);""",
+        "Only direct stock Continue from a known imported saved location")
+    c=_one(c,"    InitMatchCallCounters();","""    InitMatchCallCounters();
+    if (XgbaRecoverColdContinue())
+        return;""","Handle failed map-grid or activation read before field callback")
+    out=out[:a]+c+out[b:]
+    a=out.index("static bool32 ReturnToFieldLocal(u8 *state)\n{")
+    b=out.index("static bool32 ReturnToFieldLink(u8 *state)\n{",a)
+    c=out[a:b]
+    c=_one(c,"        InitViewGraphics();","""        InitViewGraphics();
+        if (XgbaRecoverColdContinue())
+            return FALSE;""","Turn failed cold tileset upload into safe included field reload")
+    c=_one(c,"    case 2:\n        if (RunFieldCallback())","""    case 2:
+        if (XgbaThreeWorldColdLoadPending())
+        {
+            if (FreeTempTileDataBuffersIfPossible())
+                break;
+            XgbaExpansionGraphicsPoll();
+            if (XgbaThreeWorldCommitInitialLoad())
+                XgbaCampaignRecordArrival(255u,255u); /* restore existing flags, do not create a visit */
+        }
+        if (RunFieldCallback())""","Wait for authentic tile uploads before cold Continue reveals control")
+    out=out[:a]+c+out[b:]
+    # A cold texture read can fail before the normal field code runs its
+    # callback. Do not put the incomplete art on the map renderer at all.
+    a=out.index("static void InitMapView(void)\n{")
+    b=out.index("\n}\n",a)+3
+    c=out[a:b]
+    c=_one(c,"    CopyMapTilesetsToVram(gMapHeader.mapLayout);","""    CopyMapTilesetsToVram(gMapHeader.mapLayout);
+    if (XgbaThreeWorldColdLoadPending() && XgbaThreeWorldLoadFailed())
+        return;""","Check actual native tile upload results before DrawWholeMapView")
+    # This earlier function only needs two field-module declarations.
+    c="extern bool8 XgbaThreeWorldColdLoadPending(void);\nextern bool8 XgbaThreeWorldLoadFailed(void);\n"+c
+    return out[:a]+c+out[b:]
 
 
 def overworld(original,campaigns=False):
@@ -666,6 +780,13 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                         prev_actor=base[src/"src/event_object_movement.c"]
                         base[src/"src/event_object_movement.c"]=lambda s:warehouse_fx.actors_patch(prev_actor(s))
                 if imports:
+                    old_cold_overworld=base[src/"src/overworld.c"]
+                    base[src/"src/overworld.c"]=lambda s:imported_cold_load(old_cold_overworld(s))
+                    base[src/"src/start_menu.c"]=lambda s:imported_cold_start_menu(save_ui.observe_native_save(s))
+                    base[src/"src/save.c"]=imported_cold_guard_save
+                    event_path=src/"data/event_scripts.s"
+                    old_cold_scripts=base.get(event_path,lambda s:s)
+                    base[event_path]=lambda s:old_cold_scripts(s)+COLD_RECOVERY_SCRIPT
                     base[src/"src/menu.c"]=lambda s:new_campaign_fx.save_menu(s,campaign_monomyth,campaign_unbound)
                     prev_import=base[RUNTIME_3]
                     base[RUNTIME_3]=lambda s:new_campaign_fx.runtime(prev_import(s),campaign_monomyth,campaign_unbound,bool(warehouse))

@@ -886,10 +886,61 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
                 rocket_press(core,1u<<3,110);
             if (!RC(ROCKET_CONTINUE_MENU) || RC(ROCKET_CONTINUE_SELECTED))
                 fail("Donor Flash did not reach unchanged native Continue");
+            const char *cold_asset=getenv("XGBA_TEST_COLD_LOAD_PHASE");
+            if (cold_asset && strcmp(cold_asset,"missing") && strcmp(cold_asset,"normal")) {
+                fault_dependency=cold_asset;
+                fault_occurrence=!strcmp(cold_asset,"new.monooutside.grid.00")?2u:1u;
+            }
+            rocket_record_directory=cold_asset?directory:NULL;
+            rocket_record_ticks=0;
             for (unsigned i=0;i<5u && !RC(ROCKET_CONTINUE_SELECTED);++i)
                 rocket_press(core,1u,90);
             for (unsigned i=0;i<720u && !(RC(ROCKET_FIELD)&0x80000000u);++i)
                 rocket_step(core,0,1);
+            if (cold_asset) {
+                rocket_step(core,0,90);
+                SCREEN("campaign-cold-asset-reaction");
+                if (getenv("XGBA_TEST_COLD_RECOVERY_EXPECTED")) {
+                    if (RC(ROCKET_FIELD_LAYOUT)!=10u || (RC(ROCKET_FIELD)&0x80000000u) ||
+                        !(RC(ROCKET_FIELD)&1u) || WC(2)!=0x103u || !device->failed_reads)
+                        fail("Cold failure did not display a locked recovery notice preserving the native gift");
+                    SCREEN("campaign-cold-recovery-notice");
+                    unsigned advance=0;
+                    for (;advance<30u && !(RC(ROCKET_FIELD)&0x80000000u);++advance) {
+                        rocket_press(core,1u,50);
+                        if (advance==6u) SCREEN("campaign-cold-recovery-saving-off");
+                        if (advance==12u) SCREEN("campaign-cold-recovery-retry-directions");
+                    }
+                    if (!advance || RC(ROCKET_FIELD)!=0x80010001u || RC(ROCKET_FIELD_LAYOUT)!=10u ||
+                        WC(2)!=0x103u || PC(RHH_LIVE_X)!=11u || PC(RHH_LIVE_Y)!=8u)
+                        fail("Cold failure did not restore a usable stock field with the exact pre-existing visits and gift");
+                    SCREEN("campaign-cold-recovery-field");
+                    rocket_press(core,1u<<3,35);
+                    SCREEN("campaign-cold-recovery-readonly-menu");
+                    for (unsigned i=0;i<10u;++i) {
+                        rocket_press(core,1u<<7,12);
+                        if (RC(ROCKET_SAVE_CURSOR)) fail("Save cursor was reachable during recovery");
+                    }
+                    if (RC(ROCKET_SAVE_CURSOR)||RC(ROCKET_SAVE_CONFIRMS)||RC(ROCKET_SAVE_WRITES))
+                        fail("Save was reachable in the native recovery start menu");
+                    rocket_press(core,1u<<1,75);
+                    if (RC(ROCKET_FIELD)!=0x80010001u || RC(ROCKET_FIELD_LAYOUT)!=10u ||
+                        core->busRead32(core,probe+RHH_LEASE_OWNER) ||
+                        core->busRead32(core,probe+RHH_PAGE_RESIDENT) ||
+                        core->busRead32(core,probe+RHH_GFX_PENDING))
+                        fail("Closing the read-only menu did not return to clean recovery control");
+                    printf("PASS_COLD_RECOVERY_READONLY resource=%s native_notice=1 menu_cursor_sweep=10 saves=0\n",cold_asset);
+                }
+                uint32_t hash=2166136261u;
+                for (unsigned i=0;i<32768u;++i) hash=(hash^core->busRead8(core,0x06000000u+i))*16777619u;
+                printf("OBS_COLD_LOAD resource=%s consumed=%u attempts=%u failures=%u field=%08x layout=%u xy=%u,%u visit=%x party=%08x vram=%08x owner=%u resident=%u dma=%u saves=%u\n",
+                       cold_asset,fault_consumed,fault_seen,device->failed_reads,RC(ROCKET_FIELD),RC(ROCKET_FIELD_LAYOUT),
+                       PC(RHH_LIVE_X),PC(RHH_LIVE_Y),WC(2),core->busRead32(core,party_addr),hash,
+                       core->busRead32(core,probe+RHH_LEASE_OWNER),core->busRead32(core,probe+RHH_PAGE_RESIDENT),
+                       core->busRead32(core,probe+RHH_GFX_PENDING),RC(ROCKET_SAVE_WRITES));
+                rocket_record_directory=NULL;
+                return;
+            }
             if (getenv("XGBA_TEST_SAVE_REFUSAL")) {
                 if (!RC(ROCKET_CONTINUE_SELECTED) || RC(ROCKET_FIELD_LAYOUT)!=10u || (WC(2)!=2u&&WC(2)!=3u) ||
                     !(RC(ROCKET_FIELD)&0x80000000u) || device->failed_reads)
@@ -996,6 +1047,8 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
             SCREEN("campaign-fault-rocket-before");
         }
         const uint32_t preTravelVisit=WC(2);
+        const uint32_t expectedArrivalVisit=preTravelVisit|(1u<<bit);
+        const uint32_t rewardField=getenv("XGBA_TEST_LOCAL_WITH_GIFT")?0x80010001u:0x80000000u;
         rocket_record_directory=directory;
         rocket_record_ticks=0;
         rocket_record_limit=4200u;
@@ -1098,22 +1151,22 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
         rocket_press(core,1u,2);
         for (unsigned i=0;i<1500u && (RC(ROCKET_FIELD_LAYOUT)!=layout || !(RC(ROCKET_FIELD)&0x80000000u));++i)
              rocket_step(core,0,1);
-        if (RC(ROCKET_FIELD_LAYOUT)!=layout||WC(2)!=mask||PC(RHH_LIVE_X)!=x||PC(RHH_LIVE_Y)!=y||
-            RC(ROCKET_FIELD)!=0x80000000u||device->failed_reads)
+        if (RC(ROCKET_FIELD_LAYOUT)!=layout||WC(2)!=expectedArrivalVisit||PC(RHH_LIVE_X)!=x||PC(RHH_LIVE_Y)!=y||
+            RC(ROCKET_FIELD)!=rewardField||device->failed_reads)
             fail("Native Fly did not land at the donor's measured control tile");
         SCREEN("campaign-new-donor-arrival");
         for (unsigned i=0;i<240u && PC(RHH_LIVE_Y)<y+2;++i)
             rocket_step(core,1u<<7,1);
         rocket_step(core,0,36);
         if (RC(ROCKET_FIELD_LAYOUT)!=layout||PC(RHH_LIVE_X)!=x||PC(RHH_LIVE_Y)!=y+2||
-            WC(2)!=mask||core->busRead32(core,party_addr)!=oldParty)
+            WC(2)!=expectedArrivalVisit||core->busRead32(core,party_addr)!=oldParty)
             fail("Donor native walking did not preserve shared state");
         SCREEN("campaign-new-donor-moved");
         rocket_campaign_save(core,addr,0u,0u);
         rocket_step(core,0,215);
         SCREEN("campaign-new-donor-saved");
         rocket_record_directory=NULL;
-        printf("PASS_XGBA_CAMPAIGN_NEW_DONOR_LIVE layout=%u visit=%x party=%08x\n",layout,mask,oldParty);
+        printf("PASS_XGBA_CAMPAIGN_NEW_DONOR_LIVE layout=%u visit=%x party=%08x reward=%u\n",layout,expectedArrivalVisit,oldParty,rewardField&1u);
         return;
     }
     const uint32_t all_towns = 0x1bu; /* Oldale remains unvisited. */

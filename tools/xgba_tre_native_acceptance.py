@@ -353,12 +353,37 @@ if args.campaign_rocket_warehouse:
  print(next(line for line in result.stdout.splitlines() if line.startswith("PASS_XGBA_CAMPAIGN_WAREHOUSE")),flush=True)
  raise SystemExit(0)
 if args.new_donor_check:
- save=priv/'runtime-private.sav'
- save.write_bytes(b'\xff'*0x20000)
+ observe=os.getenv('XGBA_TEST_EXISTING_COLD_FLASH')
+ save=priv/('runtime-cold-observation.sav' if observe else 'runtime-private.sav')
+ if not observe:
+  save.write_bytes(b'\xff'*0x20000)
  kwargs=dict(emulator=emulator,frames=1200,probe_address=probe,expansion_dir=priv,
              expansion_target='emerald',expansion_overworld=True,expansion_rocket=addresses,
              rocket_flash=save,extra_resource_ids=tuple(x["id"] for x in resources))
+ if observe:
+  source=Path(observe).resolve(strict=True)
+  physical=source.read_bytes()
+  if len(physical) not in (0x20000,0x20010):
+   raise ValueError("Cold native witness requires an exact Flash file")
+  flash=physical[:0x20000]
+  if flash==b'\xff'*0x20000 or source==save.resolve():
+   raise ValueError("Use a committed source Flash and a fresh output directory")
+  with save.open('xb') as output:
+   output.write(flash)
+  if os.environ.get('XGBA_TEST_COLD_LOAD_PHASE')=='missing':
+   kwargs['extra_resource_ids']=tuple(k for k in kwargs['extra_resource_ids'] if not
+       (k.startswith('new.monooutside.') or k.startswith('rhh.m.0318.') or k.startswith('rhh.p.0318.') or k.startswith('rhh.s.0318.')))
+  cold=launch.launch(rom,manifest,boot,rocket_continue=True,**kwargs)
+  print(cold.stdout); print(cold.stderr)
+  assert save.read_bytes()[:0x20000]==flash and source.read_bytes()==physical
+  print('SAME_PHYSICAL_FLASH_SHA256',hashlib.sha256(flash).hexdigest(),flush=True)
+  raise SystemExit(0)
  live=launch.launch(rom,manifest,boot,**kwargs)
+ if os.getenv('XGBA_TEST_MAKE_REWARD_FLASH'):
+  print(live.stdout)
+  assert 'PASS_XGBA_CAMPAIGN_NEW_DONOR_LIVE layout=792 visit=103' in live.stdout
+  assert save.read_bytes()[:0x20000]!=b'\xff'*0x20000
+  raise SystemExit(0)
  if os.getenv('XGBA_TEST_LOCAL_SHORT_READ'):
   print(live.stdout); print(live.stderr)
   if os.getenv('XGBA_TEST_SAVE_REFUSAL'):

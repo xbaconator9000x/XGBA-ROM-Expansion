@@ -160,13 +160,24 @@ def runtime(s,monomyth,unbound,warehouse=False):
 }
 
 '''
+    fn += '''void XgbaThreeWorldBeginColdLoad(s8 group,s8 number)
+{
+    if (group>=0 && number>=0 && XgbaNewCampaignSavedRoom(group,number))
+    {
+        sWorldLoad.failed=FALSE;
+        sWorldLoad.mode=XGBA_LOAD_COLD;
+    }
+}
+
+'''
     s=_one(s,at,fn+at,"Resolve only known donor shells during native cold Continue")
     at='    else if (sWorldGroup!=group || sWorldMap!=number)\n        sWorld=0u;'
     s=_one(s,at,'''    else if (sWorldGroup!=group || sWorldMap!=number || !sWorld)
     {
         world=XgbaNewCampaignSavedRoom(group,number);
         sWorld=0u;
-        if (world) XgbaThreeWorldActivate(world,group,number);
+        if (world && !XgbaThreeWorldActivate(world,group,number))
+            XgbaThreeWorldNoteLoadFailure();
     }''',"Re-authenticate the imported area when stock Continue restores its saved layout")
     return s
 
