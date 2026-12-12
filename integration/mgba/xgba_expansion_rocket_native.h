@@ -651,6 +651,24 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
                 RC(ROCKET_CONFIRM)||RC(ROCKET_DISPATCH)||core->busRead32(core,q)!=1u ||
                 core->busRead32(core,q+4u)||device->failed_reads)
             fail("Did not take genuine direct New Game control in the staged Warehouse");
+        const char *actor_addr=getenv("XGBA_NATIVE_CAMPAIGN_WAREHOUSE_ACTORS");
+        unsigned roster=0;
+        if (actor_addr) {
+            const unsigned long ob=strtoul(actor_addr,&end,16);
+            if (end==actor_addr||*end||ob<0x02000000u||ob>0x0203fdc0u||ob&3u)
+                fail("Invalid pinned native object-event witness");
+            unsigned counts[5]={0};
+            for (unsigned i=0;i<16u;++i) {
+                const uint32_t p=(uint32_t)ob+36u*i;
+                if (!(core->busRead8(core,p)&1u)) continue;
+                const unsigned id=core->busRead16(core,p+4u);
+                if (id>=0x0f11u&&id<=0x0f14u) ++counts[id-0x0f10u];
+                if (core->busRead8(core,p+8u)==255u) ++counts[0];
+            }
+            if (counts[0]!=1u||counts[1]!=1u||counts[2]!=11u||counts[3]!=2u||counts[4]!=1u)
+                fail("Warehouse didn't spawn the original viewport recruit roster");
+            roster=15;
+        }
         rocket_record_directory=directory;
         rocket_record_ticks=0;
         rocket_record_limit=1800u;
@@ -668,7 +686,7 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
             fail("Warehouse north dialogue did not restore native field control");
         rocket_step(core,0,35);
         rocket_record_directory=NULL;
-        puts("PASS_XGBA_CAMPAIGN_WAREHOUSE start=2,6 guard=2,5 step_back=2,6 original_dialogue=1");
+        printf("PASS_XGBA_CAMPAIGN_WAREHOUSE start=2,6 guard=2,5 step_back=2,6 original_dialogue=1 visible_roster=%u\n",roster);
         return;
     }
     const char *new_donor=getenv("XGBA_NATIVE_NEW_DONOR");

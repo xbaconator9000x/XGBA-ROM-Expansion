@@ -326,3 +326,22 @@ fresh read. This tests one content slice per campaign, not whole games.
 The two opt-in donor Fly overviews sample integer-size pixel blocks
 rather than using fractional nearest-neighbor scaling. This reduces
 terrain speckling without redrawing or inventing donor landmarks.
+
+### Recruit and player-graphics Warehouse variant
+
+When building the opt-in Warehouse scene, add --warehouse-actors-rom
+with the same private pinned TRE English 3.06 ROM supplied to the
+acceptance runner. The same donor resident in the provider supplies
+an authenticated 5,536-byte object graphics page. The source-only
+extractor validates dimensions, image pointers and exact palette tags.
+
+The fixture spawns the 15 active actors seen at original first control,
+using their source positions, facing and graphics, and uses the
+original Rocket avatar's nine normal frames only inside the Warehouse.
+Genuine mGBA input verifies the roster in the native object-event array,
+then Up, original script dialogue, step-back and field control.
+This is native Emerald execution with donor art and event semantics,
+not a complete donor opening replay or a change of host engine. The
+other nine donor records, crowd scripts and later movements remain
+outside the slice. The alternate build linked at 95.02% EWRAM; it is
+opt-in, not a justification for accumulating more resident object sets.

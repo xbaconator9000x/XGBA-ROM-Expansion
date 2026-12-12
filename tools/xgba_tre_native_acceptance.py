@@ -130,6 +130,8 @@ if args.campaign_rocket_warehouse != bool(ident.get("campaign_rocket_warehouse")
  cli.error("Warehouse stage must match the matching private build")
 if args.campaign_rocket_warehouse:
  os.environ["XGBA_NATIVE_CAMPAIGN_WAREHOUSE"]=next(r.split()[0] for r in symbol.splitlines() if r.endswith(" gXgbaRocketWarehouseWitness"))
+ if ident.get("warehouse_actors"):
+  os.environ["XGBA_NATIVE_CAMPAIGN_WAREHOUSE_ACTORS"]=next(r.split()[0] for r in symbol.splitlines() if r.endswith(" gObjectEvents"))
 if args.campaign_rocket_first != bool(ident.get("campaign_rocket_first")) or args.campaign_wild_catch != bool(ident.get("campaign_wild_catch")):
  cli.error("Rocket-first and wild catch modes must match private native build")
 if args.campaign_wild_catch:
@@ -289,6 +291,15 @@ if args.campaign_rocket_warehouse:
  with TemporaryDirectory(dir=priv) as tmp:
   pack_world(args.campaign_tre_rom.resolve(),args.campaign_hns_decoder.resolve(),Path(tmp),
              priv/'runtime-sidecar.bin',ident['campaign_rocket_warehouse'],resources)
+ if ident.get("warehouse_actors"):
+  from xgba_tre_warehouse_actors import read
+  data,_=read(args.campaign_tre_rom.resolve())
+  with (priv/'runtime-sidecar.bin').open('ab') as sidecar:
+   pos=sidecar.tell()
+   sidecar.write(data)
+  resources.append(dict(id="tre.warehouse.actors.00",offset=pos,length=len(data),
+                        sha256=hashlib.sha256(data).hexdigest()))
+
 if args.new_donor_check:
  from xgba_new_campaign_pages import append
  for k,path in (("monomyth",args.campaign_monomyth_pages),("unbound",args.campaign_unbound_pages)):
