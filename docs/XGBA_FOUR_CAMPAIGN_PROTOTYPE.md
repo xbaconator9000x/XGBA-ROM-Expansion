@@ -61,8 +61,7 @@ native map header table. A direct warp to its stock map ID crashes.
 The fixture instead stages the pinned RHH FireRed Pallet Town 24×20
 outdoor layout's original geometry, layer ordering, 4bpp graphics and
 palette through the authenticated provider. An Emerald-native shell
-supplies a valid header. Pallet connections, doors, starter scripts and
-NPCs are not included. The other donor shells remain bounded too.
+supplies a valid header. Pallet connections, doors, starter scripts and NPCs are not included in this base mode. The other donor shells remain bounded too.
 
 To reproduce, use the pinned RHH checkout and existing private
 Rocket/Goldenrod pages from the three-world test. Add `--campaigns`
@@ -94,6 +93,25 @@ This is native storage evidence, not a claim about general-purpose PC
 migration or a complete shared Pokédex UI. The untested full-PC case
 falls back to Emerald's no-room message without setting the claim
 flag; the free-party-slot branch also needs its own runtime run.
+
+## Verified independent FireRed starter
+
+In builder and runner, add `--campaign-firered-starter` to the full-party
+Hoenn starter fixture. The Pallet shell stages the real RHH FireRed Oak
+overworld sprite and NPC white RGB555 palette alongside the map, reusing
+the existing authenticated foreign-object slot. The native machine
+compares the active object frame and palette to their buffers. This is an
+adapted outdoor welcome and one-choice Squirtle gift, not all of Oak's
+original lab scripts or rival battle.
+
+Oak starts untouched after Hoenn's starter, uses native Yes/No and
+`givemon`, and sets an independently audited FireRed flag only after
+success. The run checks Treecko in the first PC slot and Squirtle in the
+next, both caught bits, and the same six-member party across all four
+campaigns. Cold Continue preserves both starters and Fly can return to
+Pallet. Talking to Oak in that fresh process takes his duplicate refusal
+branch without writing Flash. No FireRed source ROM, tile bank, sprite,
+original script bytecode, or save is published.
 
 ## Remaining native acceptance
 

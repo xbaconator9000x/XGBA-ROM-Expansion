@@ -436,10 +436,11 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
         fail("Invalid campaign witness address");
     const uint32_t w = (uint32_t)parsed;
     const char *starter_arg=getenv("XGBA_NATIVE_CAMPAIGN_STARTER");
+    const bool firered=getenv("XGBA_NATIVE_CAMPAIGN_FIRERED_STARTER")!=NULL;
     uint32_t starter=0;
     if (starter_arg) {
         const unsigned long st=strtoul(starter_arg,&end,16);
-        if (end==starter_arg || *end || st<0x02000000ul || st>0x0203ffecul || (st&3u) || st==w)
+        if (end==starter_arg || *end || st<0x02000000ul || st>0x0203ffdcUL || (st&3u) || st==w)
             fail("Invalid campaign starter witness address");
         starter=(uint32_t)st;
     }
@@ -473,6 +474,31 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
             rocket_step(core,0,540);
             SCREEN("campaign-birch-cold-duplicate");
             puts("PASS_XGBA_CAMPAIGN_STARTER_COLD party_count=6 treecko_pc=1 dex_caught=1 duplicate_refused=1");
+        }
+        if (firered) {
+            if (!starter || SC(5)!=1u || SC(6)!=1u || SC(7)!=1u || SC(8))
+                fail("Fresh Continue did not restore FireRed starter state separately from Hoenn");
+            for (unsigned i=0;i<12u && !(RC(ROCKET_FIELD)&0x80000000u);++i)
+                rocket_press(core,1u,140);
+            rocket_open_fly(core);
+            rocket_press(core,1u<<9,20);
+            rocket_press(core,1u<<9,20);
+            if (WC(0)!=3u || WC(1))
+                fail("Cold native L wrap did not select FireRed");
+            rocket_press(core,1u,2);
+            for (unsigned i=0;i<1500u && (RC(ROCKET_FIELD_LAYOUT)!=788u ||
+                    !(RC(ROCKET_FIELD)&0x80000000u));++i)
+                rocket_step(core,0,1);
+            rocket_step(core,0,75);
+            if (RC(ROCKET_FIELD_LAYOUT)!=788u || WC(2)!=all_towns)
+                fail("Could not return to Pallet in a new emulator process");
+            rocket_press(core,1u<<6,20);
+            rocket_press(core,1u,180);
+            if (SC(8)!=1u || SC(5)!=1u || SC(6)!=1u || SC(7)!=1u || SC(0)!=1u || SC(2)!=1u || SC(3)!=1u)
+                fail("Cold Oak duplicate did not take the native repeat branch or modified shared storage");
+            rocket_step(core,0,540);
+            SCREEN("campaign-oak-cold-duplicate");
+            puts("PASS_XGBA_CAMPAIGN_FIRERED_COLD both_starters_in_pc=1 dex_caught=1 duplicate_refused=1");
         }
         printf("PASS_XGBA_CAMPAIGN_COLD visited=%02x party=%08x reward=1\n",
                WC(2),core->busRead32(core,party_addr));
@@ -560,6 +586,30 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
             RC(ROCKET_FIELD)!=0x80010001u || device->failed_reads)
             fail("Campaign Fly failed its destination layout, state, or sidecar check");
         SCREEN(landings[trip]);
+        if (firered && trip==2u) {
+            if (!starter || SC(0)!=1u || SC(1)!=6u || SC(2)!=1u || SC(3)!=1u || SC(5) || SC(6) || SC(7) || SC(8))
+                fail("FireRed starter state should start untouched while Hoenn is already complete");
+            if (!rocket_sprite_in_oam(core,addr[ROCKET_SPRITE_BUFFER],
+                                      addr[ROCKET_UNFADED_PALETTES],addr[ROCKET_FADED_PALETTES]))
+                fail("Active Oak object did not have its staged frame and RGB555 palette in native video memory");
+            rocket_press(core,1u<<6,20); /* Face Oak in Pallet by physical Up. */
+            rocket_press(core,1u,180);
+            rocket_step(core,0,540);
+            if (SC(5) || SC(6) || SC(7)) fail("Squirtle was granted before confirming Oak's offer");
+            SCREEN("campaign-oak-offer");
+            for (unsigned n=0;n<5u && !SC(5);++n)
+                rocket_press(core,1u,90);
+            if (SC(5)!=1u || SC(1)!=6u || SC(6)!=1u || SC(7)!=1u || SC(8) ||
+                SC(0)!=1u || SC(2)!=1u || SC(3)!=1u)
+                fail("Native Oak acceptance did not box Squirtle independently of Hoenn");
+            rocket_step(core,0,540);
+            SCREEN("campaign-oak-starter-boxed");
+            for (unsigned n=0;n<8u && !(RC(ROCKET_FIELD)&0x80000000u);++n)
+                rocket_press(core,1u,90);
+            if (!(RC(ROCKET_FIELD)&0x80000000u))
+                fail("Oak grant did not release native field controls");
+            puts("PASS_XGBA_CAMPAIGN_FIRERED_NATURAL authentic_obj=1 both_starters_in_pc=1 dex_caught=1");
+        }
         if (starter && trip==0u) {
             rocket_press(core,1u<<7,20); /* Face the actual outdoor Birch object. */
             rocket_press(core,1u,180);   /* Open his native yes/no menu. */
@@ -582,8 +632,10 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     }
     if (starter && (SC(0)!=1u || SC(1)!=6u || SC(2)!=1u || SC(3)!=1u || SC(4)))
         fail("Visiting other campaigns after receiving a starter altered the live PC or Pokédex");
+    if (firered && (SC(5)!=1u || SC(6)!=1u || SC(7)!=1u || SC(8)))
+        fail("Returning to Rocket and Hoenn lost FireRed starter data");
     if (core->busRead32(core,party_addr)!=team)
-        fail("Native four-page circuit changed the lead Pokémon fingerprint");
+        fail("Native four-page circuit changed the party fingerprint");
     if (!write_flash) fail("Campaign acceptance requires native Flash output");
     rocket_press(core,1u<<3,35);
     for (unsigned n=0;n<10u && !RC(ROCKET_SAVE_CURSOR);++n)

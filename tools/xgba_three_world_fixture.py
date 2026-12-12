@@ -105,7 +105,7 @@ def fly(original,camp):
 
 
 @contextmanager
-def pallet_shell(src):
+def pallet_shell(src, firered_starter):
     # Emerald's native header table excludes REGION_KANTO. Use an
     # Emerald-compatible shell and stage the real Pallet layout externally.
     groups,layouts,events=(src/p for p in ("data/maps/map_groups.json",
@@ -124,6 +124,11 @@ def pallet_shell(src):
     route=json.loads((src/"data/maps/PalletTown_Frlg/map.json").read_text())
     route.update(id="MAP_XGBA_PALLET",name=name,layout="LAYOUT_XGBA_PALLET",
         region="REGION_HOENN",connections=None,warp_events=[],coord_events=[],bg_events=[],object_events=[])
+    if firered_starter:
+        route["object_events"].append(dict(graphics_id="OBJ_EVENT_GFX_ROCKET_M",
+            x=11,y=12,elevation=3,movement_type="MOVEMENT_TYPE_FACE_DOWN",
+            movement_range_x=0,movement_range_y=0,trainer_type="TRAINER_TYPE_NONE",
+            trainer_sight_or_berry_tree_id="0",script="XgbaCampaignOak",flag="0"))
     created=[]
     try:
         for d in (src/"data/layouts"/name,src/"data/maps"/name):
@@ -131,7 +136,8 @@ def pallet_shell(src):
             created.append(d)
         (created[0]/"map.bin").write_bytes(struct.pack("<H",0x3401)*(24*20))
         (created[1]/"map.json").write_text(json.dumps(route,indent=2)+"\n")
-        (created[1]/"scripts.inc").write_text(f"{name}_MapScripts::\n    .byte 0\n")
+        scripts=f"{name}_MapScripts::\n    .byte 0\n"
+        (created[1]/"scripts.inc").write_text(scripts+(campaign_oak_script() if firered_starter else ""))
         events.write_bytes(raw_e+f'\n\t.include "data/maps/{name}/scripts.inc"\n'.encode())
         groups.write_text(json.dumps(g,indent=2)+"\n")
         layouts.write_text(json.dumps(l,indent=2)+"\n")
@@ -146,10 +152,67 @@ def pallet_shell(src):
             d.rmdir()
 
 
-def campaign_runtime(src):
+def campaign_oak_script():
+    return r"""
+
+XgbaCampaignOak::
+    lock
+    faceplayer
+    goto_if_set FLAG_UNUSED_0x277, XgbaCampaignOakAlready
+    msgbox XgbaCampaignOakPrompt, MSGBOX_YESNO
+    goto_if_eq VAR_RESULT, NO, XgbaCampaignOakLeave
+    givemon SPECIES_SQUIRTLE, 5
+    goto_if_eq VAR_RESULT, MON_GIVEN_TO_PC, XgbaCampaignOakPc
+    goto_if_eq VAR_RESULT, MON_GIVEN_TO_PARTY, XgbaCampaignOakParty
+    goto Common_EventScript_NoMoreRoomForPokemon
+
+XgbaCampaignOakPc::
+    setflag FLAG_UNUSED_0x277
+    msgbox XgbaCampaignOakBoxed, MSGBOX_DEFAULT
+    release
+    end
+
+XgbaCampaignOakParty::
+    setflag FLAG_UNUSED_0x277
+    msgbox XgbaCampaignOakJoined, MSGBOX_DEFAULT
+    release
+    end
+
+XgbaCampaignOakAlready::
+    callnative XgbaCampaignObserveOakDuplicate
+    msgbox XgbaCampaignOakRepeat, MSGBOX_DEFAULT
+    release
+    end
+
+XgbaCampaignOakLeave::
+    release
+    end
+
+XgbaCampaignOakPrompt::
+    .string "OAK: Welcome to KANTO!\nWould you like SQUIRTLE?$"
+XgbaCampaignOakBoxed::
+    .string "SQUIRTLE was sent to your PC.\nYour party is unchanged.$"
+XgbaCampaignOakJoined::
+    .string "SQUIRTLE joined your party!$"
+XgbaCampaignOakRepeat::
+    .string "OAK: SQUIRTLE will have\nplenty to see on your journey.$"
+"""
+
+
+def campaign_runtime(src, firered_starter):
     line='    {"hns.goldenrod.grid.00","hns.goldenrod.border.00","hns.goldenrod.layers.00","hns.goldenrod.palette.00",\n     "hns.goldenrod.primary.00","hns.goldenrod.secondary.00",2668u,512u},'
     row='    {"fr.pallet.grid.00","fr.pallet.border.00","fr.pallet.layers.00","fr.pallet.palette.00",\n     "fr.pallet.primary.00","fr.pallet.secondary.00",480u,512u},'
-    return _one(src,line,line+"\n"+row,"Pallet protected sidecar descriptor")
+    result=_one(src,line,line+"\n"+row,"Pallet protected sidecar descriptor")
+    if not firered_starter:
+        return result
+    activate='    sWorldGroup=group;\n    sWorldMap=number;'
+    result=_one(result,activate,
+        '    if (world==3u && !TreRead("fr.pallet.oak.00",gObjectEventPic_RocketM,2336u))\n'
+        '        return FALSE;\n'+activate,"Load Oak in the reused external object slot")
+    return _one(result,'    if (!XgbaThreeWorldRoomResources(world,TRUE) ||',
+        '    if ((world==3u && !TreRead("fr.pallet.oak.00",NULL,2336u)) ||\n'
+        '        !XgbaThreeWorldRoomResources(world,TRUE) ||',
+        "Refuse before travel without Oak's authenticated sprite")
 
 
 
@@ -238,8 +301,9 @@ XgbaCampaignBirchRepeat::
 """
 
 
-def campaign_starter_overworld(original):
+def campaign_starter_overworld(original, firered_starter):
     result=_one(original,"static void XgbaRocketObserveField(void)\n{",
+        ("#define XGBA_CAMPAIGN_FIRERED_STARTER\n" if firered_starter else "")+
         f'#include "{STARTER_INC.as_posix()}"\n\n'
         "static void XgbaRocketObserveField(void)\n{\n    XgbaCampaignObserveStarter();",
         "Read live native PC and Pokédex on field frames")
@@ -251,9 +315,9 @@ def campaign_starter_overworld(original):
 """+anchor,"Arrival test brings six existing Pokémon")
 
 
-def audit_campaign_flags(src, starter):
+def audit_campaign_flags(src, starter, firered_starter):
     flags=src/"include/constants/flags.h"
-    for i in range(0x271,0x277 if starter else 0x276):
+    for i in range(0x271,0x278 if firered_starter else 0x277 if starter else 0x276):
         name=f"FLAG_UNUSED_0x{i:X}"
         if not any(line.split()[:3]==["#define",name,f"0x{i:X}"] and "Unused Flag" in line
                    for line in flags.read_text().splitlines()):
@@ -308,14 +372,14 @@ def overworld(original):
       "Record the actual gameplay party across the three worlds")
     return s.replace(f"FlagGet({rocket.FLAG})",f"FlagGet({CLAIM_FLAG})")
 
-def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False, campaign_starter=False):
+def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False, campaign_starter=False, campaign_firered_starter=False):
     if campaigns:
         if sajadi or route35 or bryan or kim or mixed:
             raise ValueError("Campaigns is an independent bounded fixture, not the mixed-battle build")
-        audit_campaign_flags(src, campaign_starter)
+        audit_campaign_flags(src, campaign_starter, campaign_firered_starter)
     with patched_source(src,"emerald",overworld_play=True,fly_ui_witness=True), tre_config():
         with rocket.overlay(src,"emerald") as camp, goldenrod_shell(src,camp) as (gold,number), (
-                pallet_shell(src) if campaigns else nullcontext(None)) as pallet, (
+                pallet_shell(src,campaign_firered_starter) if campaigns else nullcontext(None)) as pallet, (
                 route35_fx.shells(src,camp,route35,bryan,kim,mixed)) as route:
             base={
                 src/"data/maps"/camp.name/"scripts.inc":lambda s:s.replace(
@@ -374,14 +438,14 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                 base[src/"src/region_map.c"]=lambda s:campaign_fly(fly(s,camp))
                 base[src/"src/fieldmap.c"]=lambda s:campaign_field(field(s,camp,gold,{**route,"pallet":pallet}))
                 prev=base[RUNTIME_3]
-                base[RUNTIME_3]=lambda s:campaign_runtime(prev(s))
+                base[RUNTIME_3]=lambda s:campaign_runtime(prev(s),campaign_firered_starter)
                 if campaign_starter:
                     base[src/"data/maps/LittlerootTown/map.json"]=campaign_birch_object
                     base[src/"data/maps/LittlerootTown/scripts.inc"]=campaign_birch_script
-                    base[src/"src/overworld.c"]=lambda s:campaign_starter_overworld(overworld(s))
+                    base[src/"src/overworld.c"]=lambda s:campaign_starter_overworld(overworld(s),campaign_firered_starter)
             with replace_text(base):
                 subprocess.run(["make","emerald","-j5"],cwd=src,check=True)
-            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0],**({"campaign_starter":True} if campaign_starter else {})} if campaigns else {}))
+            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0],**({"campaign_starter":True} if campaign_starter else {}),**({"campaign_firered_starter":True} if campaign_firered_starter else {})} if campaigns else {}))
 
 
 if __name__=="__main__":
@@ -395,7 +459,10 @@ if __name__=="__main__":
     ap.add_argument("--mixed",action="store_true")
     ap.add_argument("--campaigns",action="store_true")
     ap.add_argument("--campaign-starter",action="store_true")
+    ap.add_argument("--campaign-firered-starter",action="store_true")
     args=ap.parse_args()
+    if args.campaign_firered_starter and not args.campaign_starter:
+        ap.error("--campaign-firered-starter requires --campaign-starter")
     if args.campaign_starter and not args.campaigns:
         ap.error("--campaign-starter requires --campaigns")
     if args.bryan and not (args.route35 and args.sajadi):
@@ -404,4 +471,4 @@ if __name__=="__main__":
         ap.error("--kim requires --bryan to test same-map trainers")
     if args.mixed and not args.kim:
         ap.error("--mixed expects the Kim route fixture")
-    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns,args.campaign_starter),indent=2)+"\n")
+    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns,args.campaign_starter,args.campaign_firered_starter),indent=2)+"\n")

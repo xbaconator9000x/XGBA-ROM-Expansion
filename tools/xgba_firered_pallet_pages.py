@@ -11,14 +11,39 @@ PREFIX = "fr.pallet"
 BANKS = ("data/tilesets/primary/general_frlg", "data/tilesets/secondary/pallet_town_frlg")
 
 
-def _palette(source, bank, index):
-    rows = safe_source_path(source, f"{bank}/palettes/{index:02}.pal").read_text().splitlines()
+def _read_palette(path):
+    rows = path.read_text().splitlines()
     if rows[:3] != ["JASC-PAL", "0100", "16"] or len(rows) != 19:
         raise ValueError("Unexpected Pallet palette")
     rgb = [tuple(map(int, s.split())) for s in rows[3:]]
     if any(len(c) != 3 or any(not 0 <= n <= 255 for n in c) for c in rgb):
         raise ValueError("Invalid Pallet RGB555 conversion input")
     return struct.pack("<16H", *(r//8 | (g//8)<<5 | (b//8)<<10 for r,g,b in rgb))
+
+
+def _palette(source, bank, index):
+    return _read_palette(safe_source_path(source, f"{bank}/palettes/{index:02}.pal"))
+
+
+def oak_resource(source):
+    from PIL import Image
+    image_path = safe_source_path(source,"graphics/object_events/pics/people/prof_oak.png")
+    palette = _read_palette(safe_source_path(source,"graphics/object_events/palettes/npc_white.pal"))
+    tiles = bytearray()
+    with Image.open(image_path) as image:
+        if image.mode!="P" or image.size!=(144,32):
+            raise ValueError("Pinned Oak sprite sheet format drift")
+        pixels=image.load()
+        for frame in range(9):
+            for ty in range(0,32,8):
+                for tx in range(frame*16,frame*16+16,8):
+                    for y in range(8):
+                        for x in range(0,8,2):
+                            lo,hi=pixels[tx+x,ty+y],pixels[tx+x+1,ty+y]
+                            if lo>15 or hi>15:
+                                raise ValueError("Oak palette index exceeds 4bpp")
+                            tiles.append(lo | (hi<<4))
+    return bytes(tiles)+palette
 
 
 def build_pages(source: Path):
@@ -70,8 +95,10 @@ def build_pages(source: Path):
     }
 
 
-def append_pages(source, sidecar, layout, resources):
+def append_pages(source, sidecar, layout, resources, *, oak=False):
     pages = build_pages(source)
+    if oak:
+        pages["oak"] = oak_resource(source)
     for role, data in pages.items():
         with sidecar.open("ab") as stream:
             offset = stream.tell()

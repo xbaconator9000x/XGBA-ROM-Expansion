@@ -28,7 +28,10 @@ cli.add_argument("--mixed-party-fault",choices=("missing","corrupt"))
 cli.add_argument("--mixed-stress-laps",type=int,choices=range(1,17),default=1,metavar="1..16")
 cli.add_argument("--campaigns",action="store_true",help="Native hinged Fly menu / campaign state acceptance")
 cli.add_argument("--campaign-starter",action="store_true",help="Native Birch full-party/PC starter branch")
+cli.add_argument("--campaign-firered-starter",action="store_true",help="Independent Oak gift in the four-campaign starter fixture")
 args=cli.parse_args()
+if args.campaign_firered_starter and not args.campaign_starter:
+ cli.error("--campaign-firered-starter requires --campaign-starter")
 if args.campaign_starter and not args.campaigns:
  cli.error("--campaign-starter requires --campaigns")
 if args.blackout_cycles>1 and args.signoff!="loss":
@@ -57,8 +60,13 @@ import xgba_expansion_native_acceptance as a, xgba_resource_sidecar as s, xgba_m
 rom=priv/('three-world-private.gba' if three else 'ported-private.gba')
 os.environ.pop("XGBA_NATIVE_CAMPAIGN_WITNESS", None)
 os.environ.pop("XGBA_NATIVE_CAMPAIGN_STARTER", None)
+os.environ.pop("XGBA_NATIVE_CAMPAIGN_FIRERED_STARTER", None)
 ident=json.loads((priv/'emerald-identity.json').read_text())
 symbol=subprocess.check_output(['arm-none-eabi-nm','-g',rom.with_suffix('.elf')],text=True)
+if args.campaign_firered_starter != bool(ident.get("campaign_firered_starter")):
+ cli.error("FireRed starter acceptance must match the private native build")
+if args.campaign_firered_starter:
+ os.environ["XGBA_NATIVE_CAMPAIGN_FIRERED_STARTER"]="1"
 if args.campaign_starter != bool(ident.get("campaign_starter")):
  cli.error("Acceptance starter mode must match the private native build")
 if args.campaign_starter:
@@ -193,7 +201,7 @@ for trainer,prefix in ((args.sajadi,"tre.burned.sajadi."),(args.bryan,"hns.route
   resources.append(dict(id=row['id'],offset=offset,length=len(data),sha256=row['sha256']))
 if args.campaigns:
  from xgba_firered_pallet_pages import append_pages
- append_pages(args.upstream.resolve(),priv/'runtime-sidecar.bin',ident['pallet_layout'],resources)
+ append_pages(args.upstream.resolve(),priv/'runtime-sidecar.bin',ident['pallet_layout'],resources,oak=args.campaign_firered_starter)
 boot='expansion.emerald.bridge'
 manifest=priv/'runtime-sidecar.json'
 manifest.write_text(json.dumps(dict(format=s.FORMAT,version=s.VERSION,source_identity=dict(id='rhh-emerald-burned-tower',sha256=hashlib.sha256(rom.read_bytes()).hexdigest()),data_file='runtime-sidecar.bin',resources=[dict(id=boot,offset=a.RESOURCE_OFFSET,length=a.RESOURCE_SIZE,sha256=hashlib.sha256(a.PAGE_PAYLOAD).hexdigest())]+resources)))
@@ -222,6 +230,11 @@ try:
     starter_line=next((line for line in r.stdout.splitlines() if line.startswith(starter_key)),None)
     if not starter_line: raise AssertionError(f"Missing native starter witness: {stage}")
     print(starter_line,flush=True)
+   if args.campaign_firered_starter and stage in ("positive","cold"):
+    oak_key={"positive":"PASS_XGBA_CAMPAIGN_FIRERED_NATURAL","cold":"PASS_XGBA_CAMPAIGN_FIRERED_COLD"}[stage]
+    oak_line=next((line for line in r.stdout.splitlines() if line.startswith(oak_key)),None)
+    if not oak_line: raise AssertionError(f"Missing native Oak starter witness: {stage}")
+    print(oak_line,flush=True)
    if stage=="positive":
     party_saved=re.search(r"party=([0-9a-f]{8})",line)[1]
    if stage=="cold":
