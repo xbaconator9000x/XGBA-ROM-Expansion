@@ -481,3 +481,36 @@ Rocket's other three Items entries remained visible in both cases;
 the original full ROMs and Rocket checkpoint were byte-identical.
 This tests coordinator process death, not kernel/power loss or network
 filesystems. The published source contains no checkpoint or capture.
+
+## Three complete cartridge engines via native Fly (outbound lane)
+
+xgba_whole_native_three.py adds the full original pinned Heart & Soul
+2.0.6 cartridge as a third authoritative Flash image. It requires the
+private genuine empty Medicine save in outdoor New Bark (20,12,
+00:00), authenticated ROM-native section table and checksums, and no
+newer partially valid save. The native Potion ID is 28 and New Bark's
+tested slot is in Medicine at sector 1 +0xE28 (quantity key sector 0
++0xAC). It is not the Emerald Items offset. The only accepted delta is
+the checked entry and its section checksum. That checkpoint was
+prepared through original gameplay, walking outdoors, tossing the PC
+Potion and saving through the native menu.
+
+One input-driven itinerary: Emerald takes and saves an actual Potion
+in Littleroot and selects the full Rocket Fly page. The controller
+cold-continues the exact original complete TRE in native Saffron and
+performs its original Save. The compatible version-2 companion then
+opens that same Flash; Crobat's normal Fly menu exposes an explicit
+text-only H&S Johto destination on L, while R still reaches Emerald
+Home. Stock Kanto destinations remain unchanged. Native A on H&S
+generates a versioned request only for that authenticated mounted
+target. With Emerald mounted but not H&S, the new destination refuses
+without a request or a Flash write. The hop cold-continues a complete
+unmodified H&S core twice; original Medicine shows Potion x1.
+
+Each commit atomically refers to all three full Flash images (including
+the byte-identical inactive campaign), with exactly one tracked
+Potion. Initial ownership is Emerald, then Rocket, then H&S. No
+H&S-to-Emerald reverse Fly, party migration, general inventory sync,
+new Lua/host selector, or GBA-native cartridge swap is claimed. The
+host-mediated emulator core cuts are visible boundaries in the
+replay. No donor ROM, save or captured art is included in the draft.

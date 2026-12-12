@@ -1,4 +1,4 @@
-"""Input-driven proof in the complete pinned original Rocket ROM (private outputs only)."""
+"""Input-driven proofs in exact whole campaign ROMs; captures remain private."""
 from pathlib import Path
 import ctypes as C
 import sys
@@ -9,9 +9,13 @@ from xgba_whole_rocket_transfer import TRE_SHA,SAFFRON,digest,flash_bytes,sectio
 
 core_path,rom_path,save_path,out=(Path(t) for t in sys.argv[1:5])
 mode=sys.argv[5]
-expected = sys.argv[6] if mode in ("return","refuse","emerald-cold") else TRE_SHA
-if mode not in ("save","cold","return","refuse","emerald-cold") or digest(rom_path.read_bytes())!=expected:
-    raise SystemExit("Expected exact complete TRE target")
+if mode=="hns-cold":
+    from xgba_whole_hns_profile import HNS_SHA,hns_slot
+    slot=hns_slot(rom_path,flash_bytes(save_path))
+    if (slot.group,slot.map,slot.potion_qty)!=(0,0,1): raise ValueError("No credited H&S New Bark Medicine")
+expected = sys.argv[6] if mode in ("return","refuse","johto","nojohto","emerald-cold") else (HNS_SHA if mode=="hns-cold" else TRE_SHA)
+if mode not in ("save","cold","return","refuse","johto","nojohto","emerald-cold","hns-cold") or digest(rom_path.read_bytes())!=expected:
+    raise SystemExit("Expected the exact cartridge build for this input-driven proof")
 U,V,S=C.c_uint,C.c_void_p,C.c_size_t
 gba=C.CDLL(str(core_path.resolve()))
 fmt=0
@@ -60,7 +64,7 @@ def image(path):
     Image.fromarray(rgb.astype('uint8')).save(path)
 
 def drive(actions, trace=None):
-    ids=dict(start=3,a=8,b=0,down=5,l=10,right=7)
+    ids=dict(start=3,a=8,b=0,down=5,l=10,r=11,right=7)
     index=0
     if trace:trace.mkdir()
     for name,frames in actions:
@@ -91,12 +95,23 @@ def main():
         if not g or n!=len(saved):raise ValueError("Target native Flash size mismatch")
         C.memmove(g,saved,n)
         drive([("idle",1000)])
+        if mode=="hns-cold":
+            drive([("start",1),("idle",80),("a",1),("idle",140),
+                   ("a",1),("idle",160),("a",1),("idle",170)],out/"hns-native-continue-lcd")
+            image(out/"hns-native-new-bark.png")
+            drive([("start",1),("idle",60),("a",1),("idle",145),
+                   ("right",1),("idle",100)],out/"hns-native-medicine-lcd")
+            image(out/"hns-native-medicine.png")
+            if C.string_at(g,n)!=saved:
+                raise ValueError("Cold H&S changed physical Flash")
+            print("PASS_XGBA_ORIGINAL_HNS_MEDICINE cold_continue=1 saved_quantity=1 flash_unchanged=1")
+            return
         if mode=="emerald-cold": drive([("start",2),("idle",120)])
         drive([("start",2),("idle",85),("a",2),("idle",500 if mode=="emerald-cold" else 145)],out/(mode+"-native-continue-lcd"))
         if mode=="emerald-cold":
             drive([("a",2),("idle",260)],out/"emerald-cold-confirm-lcd")
         image(out/(mode+"-native-warehouse.png"))
-        if mode in ("return","refuse"):
+        if mode in ("return","refuse","johto","nojohto"):
             addr=0x60fc0
             gba.retro_serialize_size.restype=S
             gba.retro_serialize.argtypes=(V,S)
@@ -110,8 +125,9 @@ def main():
                 return state
             state=snapshot()
             assert struct.unpack_from("<4I",state,addr)==(0,0,0,0)
-            if mode=="return":
-                struct.pack_into("<I",state,addr,0x58475231)
+            if mode in ("return","johto","nojohto"):
+                struct.pack_into("<I",state,addr,0x58475232 if mode in ("johto","nojohto") else 0x58475231)
+                struct.pack_into("<I",state,addr+40,2 if mode=="nojohto" else 6)
                 assert gba.retro_unserialize(state,len(state))
             drive([("start",2),("idle",50),("a",2),("idle",120),
                    ("a",2),("idle",40),("down",2),("idle",20),("a",2),("idle",160)],
@@ -120,14 +136,16 @@ def main():
             drive([("l",2),("idle",60),("a",2),("idle",60)],out/(mode+"-native-page-lcd"))
             image(out/(mode+"-native-emerald.png"))
             record=struct.unpack_from("<4I",snapshot(),addr)
-            assert record==((0x58475231,0x58524731,1,1) if mode=="return" else (0,0,0,1)),record
+            states={"return":(0x58475231,0x58524731,1,1),"refuse":(0,0,0,1),
+                    "johto":(0x58475232,0x58524732,2,2),"nojohto":(0x58475232,0,0,2)}
+            assert record==states[mode],record
             if mode=="refuse":
                 drive([("b",2),("idle",60)],out/"refuse-native-restore-lcd")
                 image(out/"refuse-native-stock-restored.png")
                 assert struct.unpack_from("<4I",snapshot(),addr)==(0,0,0,0)
             if C.string_at(g,n)!=saved:
                 raise ValueError("Fly request changed the Rocket Flash before commit")
-            print(f"PASS_XGBA_NATIVE_ROCKET_FLY mode={mode} request={int(mode=='return')} flash_unchanged=1")
+            print(f"PASS_XGBA_NATIVE_ROCKET_FLY mode={mode} request={int(mode in ('return','johto'))} flash_unchanged=1")
             return
         bag = [("start",2),("idle",55)]
         if mode=="emerald-cold" or saved[section(saved,True)[0]+4:section(saved,True)[0]+6]==SAFFRON:
