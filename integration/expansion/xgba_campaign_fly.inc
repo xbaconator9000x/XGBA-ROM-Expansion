@@ -11,7 +11,31 @@ struct XgbaCampaignTown
 static const u8 sXgbaCampaignNames[][24] = {
     _("Team Rocket · Johto"), _("Emerald · Hoenn"), _("Heart & Soul · Johto"), _("FireRed · Kanto"),
 };
-static const u8 sXgbaCampaignMapControls[] = _("L/R: Switch map");
+/* Native keypad glyphs, the same graphics used by the PokéNav help bar.
+ * BG0 tiles 0x140..0x147 are beyond the stock Fly text and frame tiles. */
+static const struct WindowTemplate sXgbaCampaignShoulderWindows[] = {
+    {.bg = 0, .tilemapLeft = 1,  .tilemapTop = 1, .width = 2, .height = 2, .paletteNum = 15, .baseBlock = 0x140},
+    {.bg = 0, .tilemapLeft = 27, .tilemapTop = 1, .width = 2, .height = 2, .paletteNum = 15, .baseBlock = 0x144},
+};
+static const u8 sXgbaCampaignKeypadTiles[] = INCGFX_U8("graphics/fonts/keypad_icons.png", ".4bpp");
+
+static void XgbaCampaignDrawShoulderIcons(void)
+{
+    for (u8 i = 0; i < ARRAY_COUNT(sXgbaCampaignShoulderWindows); ++i)
+    {
+        u32 window = AddWindow(&sXgbaCampaignShoulderWindows[i]);
+        if (window == WINDOW_NONE)
+            continue;
+        FillWindowPixelBuffer(window, PIXEL_FILL(0));
+        /* Read L/R from the same full stock atlas, not a narrowed glyph pointer. */
+        BlitBitmapRectToWindow(window, sXgbaCampaignKeypadTiles, 16 + 16 * i, 0,
+                               128, 32, 0, 2, 16, 12);
+        PutWindowTilemap(window);
+        CopyWindowToVram(window, COPYWIN_GFX);
+    }
+    /* The stock Fly screen frees all windows on exit. */
+    ScheduleBgCopyTilemapToVram(0);
+}
 #else
 static const u8 sXgbaCampaignNames[][19] = {
     _("Rocket Edition"), _("Hoenn"), _("Heart and Soul"), _("FireRed Kanto"),
@@ -65,6 +89,7 @@ static void XgbaCampaignBegin(void)
                 sXgbaCampaignPage = page;
     sXgbaCampaignTown = 0;
 #ifdef XGBA_CAMPAIGN_MAP_ART
+    XgbaCampaignDrawShoulderIcons();
     sXgbaCampaignPicking = TRUE;
     sXgbaCampaignArtPending = TRUE;
     HideBg(2);
@@ -83,8 +108,6 @@ static void XgbaCampaignDrawPage(void)
 #ifdef XGBA_CAMPAIGN_MAP_ART
     AddTextPrinterParameterized(WIN_FLY_TO_WHERE, FONT_SMALL,
                                 sXgbaCampaignNames[sXgbaCampaignPage], 0, 1, 0, NULL);
-    AddTextPrinterParameterized(WIN_FLY_TO_WHERE, FONT_SMALL_NARROW,
-                                sXgbaCampaignMapControls, 0, 11, 0, NULL);
 #else
     AddTextPrinterParameterized(WIN_FLY_TO_WHERE, FONT_NORMAL,
                                 sXgbaCampaignNames[sXgbaCampaignPage], 0, 1, 0, NULL);
