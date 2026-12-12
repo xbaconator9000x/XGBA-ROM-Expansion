@@ -435,6 +435,15 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
         || parsed > 0x0203fff0ul || (parsed & 3u))
         fail("Invalid campaign witness address");
     const uint32_t w = (uint32_t)parsed;
+    const char *starter_arg=getenv("XGBA_NATIVE_CAMPAIGN_STARTER");
+    uint32_t starter=0;
+    if (starter_arg) {
+        const unsigned long st=strtoul(starter_arg,&end,16);
+        if (end==starter_arg || *end || st<0x02000000ul || st>0x0203ffecul || (st&3u) || st==w)
+            fail("Invalid campaign starter witness address");
+        starter=(uint32_t)st;
+    }
+    #define SC(n) core->busRead32(core,starter+4u*(n))
     #define WC(n) core->busRead32(core,w+4u*(n))
     #define RC(n) core->busRead32(core,addr[(n)])
     #define PC(n) core->busRead32(core,probe+(n))
@@ -454,6 +463,17 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
             RC(ROCKET_FIELD_LAYOUT)!=10u || !RC(ROCKET_CONTINUE_SELECTED) || device->failed_reads)
             fail("Native Continue did not restore all visit bits and Rocket reward");
         SCREEN("campaign-cold-continue");
+        if (starter) {
+            if (SC(0)!=1u || SC(1)!=6u || SC(2)!=1u || SC(3)!=1u || SC(4))
+                fail("Fresh Continue failed the Hoenn starter, PC, Pokédex, or original party checks");
+            rocket_press(core,1u<<7,20);
+            rocket_press(core,1u,180);
+            if (SC(4)!=1u || SC(0)!=1u || SC(1)!=6u || SC(2)!=1u || SC(3)!=1u)
+                fail("Cold duplicate Birch visit changed starter state or did not take the repeat branch");
+            rocket_step(core,0,540);
+            SCREEN("campaign-birch-cold-duplicate");
+            puts("PASS_XGBA_CAMPAIGN_STARTER_COLD party_count=6 treecko_pc=1 dex_caught=1 duplicate_refused=1");
+        }
         printf("PASS_XGBA_CAMPAIGN_COLD visited=%02x party=%08x reward=1\n",
                WC(2),core->busRead32(core,party_addr));
         return;
@@ -462,6 +482,8 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     const uint32_t team = core->busRead32(core,party_addr);
     if (!team || WC(2)!=2u || PC(RHH_LIVE_LAYOUT)!=10u)
         fail("Campaign fixture should start at Littleroot with exactly its initial visit");
+    if (starter && (SC(0) || SC(1)!=6u || SC(2) || SC(3) || SC(4)))
+        fail("Starting Hoenn event must be untouched with exactly six travelling Pokémon");
     rocket_open_fly(core);
     rocket_press(core,1u<<9,20); /* native L: Hoenn -> Rocket */
     if (WC(0)!=0u || WC(1)!=0u)
@@ -538,7 +560,28 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
             RC(ROCKET_FIELD)!=0x80010001u || device->failed_reads)
             fail("Campaign Fly failed its destination layout, state, or sidecar check");
         SCREEN(landings[trip]);
+        if (starter && trip==0u) {
+            rocket_press(core,1u<<7,20); /* Face the actual outdoor Birch object. */
+            rocket_press(core,1u,180);   /* Open his native yes/no menu. */
+            if (SC(0) || SC(2) || SC(3))
+                fail("Treecko was given before confirming Birch's starter prompt");
+            rocket_step(core,0,540);
+            SCREEN("campaign-birch-offer");
+            for (unsigned n=0;n<5u && !SC(0);++n)
+                rocket_press(core,1u,90);
+            if (SC(0)!=1u || SC(1)!=6u || SC(2)!=1u || SC(3)!=1u || SC(4))
+                fail("Native Birch acceptance did not box Treecko and register it without replacing the party");
+            rocket_step(core,0,540);
+            SCREEN("campaign-birch-starter-boxed");
+            for (unsigned n=0;n<8u && !(RC(ROCKET_FIELD)&0x80000000u);++n)
+                rocket_press(core,1u,90);
+            if (!(RC(ROCKET_FIELD)&0x80000000u))
+                fail("Birch starter dialogue did not release overworld controls");
+            puts("PASS_XGBA_CAMPAIGN_STARTER_NATURAL party_count=6 treecko_pc=1 dex_caught=1");
+        }
     }
+    if (starter && (SC(0)!=1u || SC(1)!=6u || SC(2)!=1u || SC(3)!=1u || SC(4)))
+        fail("Visiting other campaigns after receiving a starter altered the live PC or Pokédex");
     if (core->busRead32(core,party_addr)!=team)
         fail("Native four-page circuit changed the lead Pokémon fingerprint");
     if (!write_flash) fail("Campaign acceptance requires native Flash output");
@@ -555,6 +598,7 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     SCREEN("campaign-native-saved");
     printf("PASS_XGBA_CAMPAIGN_ROUNDTRIP visited=%02x party=%08x flights=6 reward=1 unvisited_refused=1\n",
            WC(2),core->busRead32(core,party_addr));
+    #undef SC
     #undef SCREEN
     #undef PC
     #undef RC

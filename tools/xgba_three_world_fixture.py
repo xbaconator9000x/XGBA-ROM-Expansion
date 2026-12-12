@@ -18,6 +18,7 @@ from xgba_tre_emerald_fixture import (tre_config, replace_text, patch_field_data
                                      patch_menu, CLAIM_FLAG, RUNTIME)
 
 CAMPAIGN_INC=Path(__file__).resolve().parents[1]/"integration/expansion/xgba_campaign_fly.inc"
+STARTER_INC=CAMPAIGN_INC.with_name("xgba_campaign_starter.inc")
 RUNTIME_3=RUNTIME.with_name("xgba_three_world_runtime.inc")
 GOLD_NAME="XgbaGoldenrod"
 GOLD_MAP="MAP_XGBA_GOLDENROD"
@@ -180,9 +181,79 @@ def campaign_field(original):
                 "Mark campaign towns on actual map initialization")
 
 
-def audit_campaign_flags(src):
+def campaign_birch_object(original):
+    rows=json.loads(original)
+    targets=[o for o in rows["object_events"] if o.get("local_id")=="LOCALID_LITTLEROOT_BIRCH"]
+    if len(targets)!=1 or targets[0]["graphics_id"]!="OBJ_EVENT_GFX_PROF_BIRCH":
+        raise ValueError("Pinned Littleroot Birch object drift")
+    targets[0].update(x=10,y=5,movement_type="MOVEMENT_TYPE_FACE_UP",
+        movement_range_x=0,movement_range_y=0,script="XgbaCampaignBirch",flag="0")
+    return json.dumps(rows,indent=2)+"\n"
+
+
+def campaign_birch_script(original):
+    return original+r"""
+
+XgbaCampaignBirch::
+    lock
+    faceplayer
+    goto_if_set FLAG_UNUSED_0x276, XgbaCampaignBirchAlready
+    msgbox XgbaCampaignBirchPrompt, MSGBOX_YESNO
+    goto_if_eq VAR_RESULT, NO, XgbaCampaignBirchLeave
+    givemon SPECIES_TREECKO, 5
+    goto_if_eq VAR_RESULT, MON_GIVEN_TO_PC, XgbaCampaignBirchPc
+    goto_if_eq VAR_RESULT, MON_GIVEN_TO_PARTY, XgbaCampaignBirchParty
+    goto Common_EventScript_NoMoreRoomForPokemon
+
+XgbaCampaignBirchPc::
+    setflag FLAG_UNUSED_0x276
+    msgbox XgbaCampaignBirchBoxed, MSGBOX_DEFAULT
+    release
+    end
+
+XgbaCampaignBirchParty::
+    setflag FLAG_UNUSED_0x276
+    msgbox XgbaCampaignBirchJoined, MSGBOX_DEFAULT
+    release
+    end
+
+XgbaCampaignBirchAlready::
+    callnative XgbaCampaignObserveStarterDuplicate
+    msgbox XgbaCampaignBirchRepeat, MSGBOX_DEFAULT
+    release
+    end
+
+XgbaCampaignBirchLeave::
+    release
+    end
+
+XgbaCampaignBirchPrompt::
+    .string "BIRCH: Your journey in HOENN\nstarts here. Take TREECKO?$"
+XgbaCampaignBirchBoxed::
+    .string "TREECKO was sent to your PC.\nYour party is unchanged.$"
+XgbaCampaignBirchJoined::
+    .string "TREECKO joined your party!$"
+XgbaCampaignBirchRepeat::
+    .string "BIRCH: Look after TREECKO\nwherever your journey takes you.$"
+"""
+
+
+def campaign_starter_overworld(original):
+    result=_one(original,"static void XgbaRocketObserveField(void)\n{",
+        f'#include "{STARTER_INC.as_posix()}"\n\n'
+        "static void XgbaRocketObserveField(void)\n{\n    XgbaCampaignObserveStarter();",
+        "Read live native PC and Pokédex on field frames")
+    anchor="    WarpIntoMap();\n    XgbaExpansionLiveStage(4u);"
+    return _one(result,anchor,"""    /* Acceptance setup only: bring a full travelling party.
+     * The Hoenn starter is never seeded; the player must claim it. */
+    for (u8 i=0;i<5u;++i)
+        ScriptGiveMon(SPECIES_POOCHYENA,5,ITEM_NONE);
+"""+anchor,"Arrival test brings six existing Pokémon")
+
+
+def audit_campaign_flags(src, starter):
     flags=src/"include/constants/flags.h"
-    for i in range(0x271,0x276):
+    for i in range(0x271,0x277 if starter else 0x276):
         name=f"FLAG_UNUSED_0x{i:X}"
         if not any(line.split()[:3]==["#define",name,f"0x{i:X}"] and "Unused Flag" in line
                    for line in flags.read_text().splitlines()):
@@ -237,11 +308,11 @@ def overworld(original):
       "Record the actual gameplay party across the three worlds")
     return s.replace(f"FlagGet({rocket.FLAG})",f"FlagGet({CLAIM_FLAG})")
 
-def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False):
+def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False, campaign_starter=False):
     if campaigns:
         if sajadi or route35 or bryan or kim or mixed:
             raise ValueError("Campaigns is an independent bounded fixture, not the mixed-battle build")
-        audit_campaign_flags(src)
+        audit_campaign_flags(src, campaign_starter)
     with patched_source(src,"emerald",overworld_play=True,fly_ui_witness=True), tre_config():
         with rocket.overlay(src,"emerald") as camp, goldenrod_shell(src,camp) as (gold,number), (
                 pallet_shell(src) if campaigns else nullcontext(None)) as pallet, (
@@ -304,9 +375,13 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                 base[src/"src/fieldmap.c"]=lambda s:campaign_field(field(s,camp,gold,{**route,"pallet":pallet}))
                 prev=base[RUNTIME_3]
                 base[RUNTIME_3]=lambda s:campaign_runtime(prev(s))
+                if campaign_starter:
+                    base[src/"data/maps/LittlerootTown/map.json"]=campaign_birch_object
+                    base[src/"data/maps/LittlerootTown/scripts.inc"]=campaign_birch_script
+                    base[src/"src/overworld.c"]=lambda s:campaign_starter_overworld(overworld(s))
             with replace_text(base):
                 subprocess.run(["make","emerald","-j5"],cwd=src,check=True)
-            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0]} if campaigns else {}))
+            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0],**({"campaign_starter":True} if campaign_starter else {})} if campaigns else {}))
 
 
 if __name__=="__main__":
@@ -319,11 +394,14 @@ if __name__=="__main__":
     ap.add_argument("--kim",action="store_true")
     ap.add_argument("--mixed",action="store_true")
     ap.add_argument("--campaigns",action="store_true")
+    ap.add_argument("--campaign-starter",action="store_true")
     args=ap.parse_args()
+    if args.campaign_starter and not args.campaigns:
+        ap.error("--campaign-starter requires --campaigns")
     if args.bryan and not (args.route35 and args.sajadi):
         ap.error("--bryan uses the same trainer table as Sajadi and requires Route 35")
     if args.kim and not args.bryan:
         ap.error("--kim requires --bryan to test same-map trainers")
     if args.mixed and not args.kim:
         ap.error("--mixed expects the Kim route fixture")
-    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns),indent=2)+"\n")
+    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns,args.campaign_starter),indent=2)+"\n")

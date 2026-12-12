@@ -27,7 +27,10 @@ cli.add_argument("--keep-flash",type=Path,help="Copy verified Flash to this priv
 cli.add_argument("--mixed-party-fault",choices=("missing","corrupt"))
 cli.add_argument("--mixed-stress-laps",type=int,choices=range(1,17),default=1,metavar="1..16")
 cli.add_argument("--campaigns",action="store_true",help="Native hinged Fly menu / campaign state acceptance")
+cli.add_argument("--campaign-starter",action="store_true",help="Native Birch full-party/PC starter branch")
 args=cli.parse_args()
+if args.campaign_starter and not args.campaigns:
+ cli.error("--campaign-starter requires --campaigns")
 if args.blackout_cycles>1 and args.signoff!="loss":
  cli.error("--blackout-cycles requires --signoff loss")
 os.environ["XGBA_NATIVE_BLACKOUTS"]=str(args.blackout_cycles)
@@ -53,8 +56,13 @@ priv=args.private_input.resolve()
 import xgba_expansion_native_acceptance as a, xgba_resource_sidecar as s, xgba_mgba_run as launch
 rom=priv/('three-world-private.gba' if three else 'ported-private.gba')
 os.environ.pop("XGBA_NATIVE_CAMPAIGN_WITNESS", None)
+os.environ.pop("XGBA_NATIVE_CAMPAIGN_STARTER", None)
 ident=json.loads((priv/'emerald-identity.json').read_text())
 symbol=subprocess.check_output(['arm-none-eabi-nm','-g',rom.with_suffix('.elf')],text=True)
+if args.campaign_starter != bool(ident.get("campaign_starter")):
+ cli.error("Acceptance starter mode must match the private native build")
+if args.campaign_starter:
+ os.environ["XGBA_NATIVE_CAMPAIGN_STARTER"]=next(r.split()[0] for r in symbol.splitlines() if r.endswith(" gXgbaCampaignStarterWitness"))
 if args.campaigns != bool(ident.get("campaigns")) or (args.campaigns and (not three or args.sajadi)):
  cli.error("Campaigns requires the bounded native fixture with Rocket and Goldenrod sidecars, without trainers")
 if args.campaigns:
@@ -209,6 +217,11 @@ try:
    line=next((line for line in r.stdout.splitlines() if line.startswith(key)),None)
    if not line: raise AssertionError(f"Missing campaign witness: {stage}")
    print(line,flush=True)
+   if args.campaign_starter and stage in ("positive","cold"):
+    starter_key={"positive":"PASS_XGBA_CAMPAIGN_STARTER_NATURAL","cold":"PASS_XGBA_CAMPAIGN_STARTER_COLD"}[stage]
+    starter_line=next((line for line in r.stdout.splitlines() if line.startswith(starter_key)),None)
+    if not starter_line: raise AssertionError(f"Missing native starter witness: {stage}")
+    print(starter_line,flush=True)
    if stage=="positive":
     party_saved=re.search(r"party=([0-9a-f]{8})",line)[1]
    if stage=="cold":

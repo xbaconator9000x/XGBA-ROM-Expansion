@@ -73,6 +73,28 @@ revision with the generated private ROM/ELF and native save. The
 acceptance runner emits the three `PASS_XGBA_CAMPAIGN_*` lines and
 actual LCD screenshots for claimed reward, travel and cold reload.
 
+## Verified full-party Hoenn starter
+
+The optional `--campaign-starter` (alongside `--campaigns` on builder and
+runner) puts the existing outdoor Birch object near the Littleroot
+landing. This is an adapted one-choice introduction, not the Route 101
+rescue. The player uses the native A button and the Yes option, then the
+stock `givemon` command grants Treecko and updates the Pokédex. Its own
+Hoenn-specific flag is set only in the accepted party or PC branch.
+
+The private run seeded six travelling Pokémon before any campaign
+interaction and confirmed the starter event and PC slot were untouched.
+Upon arriving from Rocket, the native Yes input sent Treecko to Box 1
+without replacing any party member. The six-record fingerprint
+`ad0483de`, the Treecko species read back from the first PC slot, its
+caught Pokédex flag, the four visit flags, and Rocket's gift survived
+the remaining flights and cold Continue. A cold in-game revisit to
+Birch took his duplicate-refusal branch without changing the party.
+This is native storage evidence, not a claim about general-purpose PC
+migration or a complete shared Pokédex UI. The untested full-PC case
+falls back to Emerald's no-room message without setting the claim
+flag; the free-party-slot branch also needs its own runtime run.
+
 ## Remaining native acceptance
 
 1. Add geographically correct campaign page backgrounds and start

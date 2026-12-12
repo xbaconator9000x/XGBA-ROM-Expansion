@@ -1,0 +1,19 @@
+/* One adapted Hoenn starter event; stock party, PC, and Pokédex. */
+#include "pokemon_storage_system.h"
+#include "pokedex.h"
+
+EWRAM_DATA volatile u32 gXgbaCampaignStarterWitness[5] = {0};
+
+void XgbaCampaignObserveStarterDuplicate(struct ScriptContext *ctx)
+{
+    (void)ctx;
+    ++gXgbaCampaignStarterWitness[4];
+}
+
+static void XgbaCampaignObserveStarter(void)
+{
+    gXgbaCampaignStarterWitness[0] = FlagGet(FLAG_UNUSED_0x276);
+    gXgbaCampaignStarterWitness[1] = gPartiesCount[B_TRAINER_PLAYER];
+    gXgbaCampaignStarterWitness[2] = GetBoxMonDataAt(0, 0, MON_DATA_SPECIES) == SPECIES_TREECKO;
+    gXgbaCampaignStarterWitness[3] = GetSetPokedexFlag(SpeciesToNationalPokedexNum(SPECIES_TREECKO), FLAG_GET_CAUGHT);
+}
