@@ -514,3 +514,23 @@ H&S-to-Emerald reverse Fly, party migration, general inventory sync,
 new Lua/host selector, or GBA-native cartridge swap is claimed. The
 host-mediated emulator core cuts are visible boundaries in the
 replay. No donor ROM, save or captured art is included in the draft.
+
+### Native H&S starter progression refresh
+
+From the linked New Bark arrival, the native H&S worker’s hns-story-play
+mode cold-continues the exact original game and drives the original Elm
+research conversation, Cyndaquil choice and in-game Save entirely with
+physical gameplay inputs. It loads no savestate and patches no flags.
+The independently authenticated H&S embedded save layout declares flag
+base +0x198C and party-count +0x238. Exact original starter acquisition
+changes flag 0x0890 from clear to set and party size 0→1; the genuine
+native Flash generation advances once and keeps Potion ×1.
+
+xgba_whole_hns_story_refresh.py accepts that native Lab save only from
+an authoritative onward H&S receipt, verifies the new story bit, party
+count, map and generation, then independently cold-continues it before
+publishing. The verified original Party shows Cyndaquil Lv5 and Medicine
+still shows one Potion. The other two whole campaign Flash hashes remain
+byte-identical, and previously failed staging is not authoritative.
+This is a distinct early story checkpoint; the Cianwood badge and
+actual native H&S return Fly are not claimed.

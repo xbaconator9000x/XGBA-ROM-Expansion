@@ -55,7 +55,7 @@ class Ledger:
     def publish(self, prior, stage, expected_owner, saves, proof):
         if set(saves)!=set(GAMES) or self.owner(saves)!=expected_owner:
             raise ValueError("Incomplete or incoherent three-campaign generation")
-        if {"initial":"emerald","forward":"rocket","onward":"hns"}.get(stage)!=expected_owner:
+        if {"initial":"emerald","forward":"rocket","onward":"hns","hns-story":"hns"}.get(stage)!=expected_owner:
             raise ValueError("Route stage and owner cannot be reordered")
         hashes={g:digest(saves[g]) for g in GAMES}
         tag=digest(json.dumps([prior,stage,hashes],sort_keys=True).encode())[:32]
@@ -66,12 +66,17 @@ class Ledger:
                 raise ValueError("Three-campaign base generation changed")
             if prior:
                 before,previous=self._read(prior)
-                expected_previous_game={"forward":"emerald","onward":"rocket"}[stage]
+                expected_previous_game={"forward":"emerald","onward":"rocket","hns-story":"hns"}[stage]
                 if previous["owner"]!=expected_previous_game:
                     raise ValueError("Wrong previous owner")
-                untouched=next(g for g in GAMES if g not in (expected_previous_game,expected_owner))
-                if saves[untouched]!=before[untouched]:
-                    raise ValueError("Inactive original campaign Flash changed")
+                for game in GAMES:
+                    if game not in (expected_previous_game,expected_owner) and saves[game]!=before[game]:
+                        raise ValueError("Inactive original campaign Flash changed")
+            # Keep abandoned attempts for diagnosis but don't let an earlier
+            # failed native validation prevent another identical attempt.
+            if directory.exists():
+                tag=digest(tag.encode()+os.urandom(16))[:32]
+                directory=self.root/tag
             directory.mkdir(exist_ok=False)
             for game in GAMES:
                 durable_write(directory/(game+".private.sav"),saves[game])

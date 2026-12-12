@@ -9,12 +9,15 @@ from xgba_whole_rocket_transfer import TRE_SHA,SAFFRON,digest,flash_bytes,sectio
 
 core_path,rom_path,save_path,out=(Path(t) for t in sys.argv[1:5])
 mode=sys.argv[5]
-if mode=="hns-cold":
-    from xgba_whole_hns_profile import HNS_SHA,hns_slot
+if mode in ("hns-cold","hns-story-cold","hns-story-play"):
+    from xgba_whole_hns_profile import HNS_SHA,hns_slot,starter_witness
     slot=hns_slot(rom_path,flash_bytes(save_path))
-    if (slot.group,slot.map,slot.potion_qty)!=(0,0,1): raise ValueError("No credited H&S New Bark Medicine")
-expected = sys.argv[6] if mode in ("return","refuse","johto","nojohto","emerald-cold") else (HNS_SHA if mode=="hns-cold" else TRE_SHA)
-if mode not in ("save","cold","return","refuse","johto","nojohto","emerald-cold","hns-cold") or digest(rom_path.read_bytes())!=expected:
+    if (slot.group,slot.map,slot.potion_qty)!=((1,0,1) if mode=="hns-story-cold" else (0,0,1)):
+        raise ValueError("Expected credited Potion at exact H&S scenario")
+    if mode=="hns-story-cold" and starter_witness(rom_path,flash_bytes(save_path))[:2]!=(1,True):
+        raise ValueError("Expected native newly acquired starter")
+expected = sys.argv[6] if mode in ("return","refuse","johto","nojohto","emerald-cold") else (HNS_SHA if mode in ("hns-cold","hns-story-cold","hns-story-play") else TRE_SHA)
+if mode not in ("save","cold","return","refuse","johto","nojohto","emerald-cold","hns-cold","hns-story-cold","hns-story-play") or digest(rom_path.read_bytes())!=expected:
     raise SystemExit("Expected the exact cartridge build for this input-driven proof")
 U,V,S=C.c_uint,C.c_void_p,C.c_size_t
 gba=C.CDLL(str(core_path.resolve()))
@@ -64,7 +67,7 @@ def image(path):
     Image.fromarray(rgb.astype('uint8')).save(path)
 
 def drive(actions, trace=None):
-    ids=dict(start=3,a=8,b=0,down=5,l=10,r=11,right=7)
+    ids=dict(start=3,a=8,b=0,up=4,down=5,left=6,l=10,r=11,right=7)
     index=0
     if trace:trace.mkdir()
     for name,frames in actions:
@@ -95,16 +98,46 @@ def main():
         if not g or n!=len(saved):raise ValueError("Target native Flash size mismatch")
         C.memmove(g,saved,n)
         drive([("idle",1000)])
-        if mode=="hns-cold":
+        if mode in ("hns-cold","hns-story-cold","hns-story-play"):
             drive([("start",1),("idle",80),("a",1),("idle",140),
                    ("a",1),("idle",160),("a",1),("idle",170)],out/"hns-native-continue-lcd")
             image(out/"hns-native-new-bark.png")
-            drive([("start",1),("idle",60),("a",1),("idle",145),
-                   ("right",1),("idle",100)],out/"hns-native-medicine-lcd")
+            if mode=="hns-story-play":
+                # Fresh Flash only; no savestate injection or story flag writes.
+                def ops(text):
+                    return [(key,int(n)) for key,n in (pair.split("=") for pair in text.split())]
+                def say(n):return [("a",1),("idle",24)]*n
+                steps=ops("left=160 idle=10 up=48 idle=96 idle=180 up=80 idle=181")
+                steps+=say(32)+ops("idle=161")+say(45)+ops("idle=161")+say(15)
+                steps+=ops("idle=100 right=48 idle=16 up=1 idle=20 a=1 idle=131 "
+                           "a=1 idle=40 right=48 idle=16 up=1 idle=20 a=1 idle=221 "
+                           "down=16 idle=12 right=32 idle=14 up=1 idle=20 a=1 idle=221 "
+                           "a=1 idle=240 a=1 idle=301 b=1 idle=120 left=48 idle=16 up=1 idle=20 a=1 idle=140")
+                steps+=say(14)+ops("idle=130 start=1 idle=161 down=1 idle=16 down=1 idle=16 "
+                                   "down=1 idle=16 down=1 idle=16 a=1 idle=180 a=1 idle=190 a=1 idle=350 a=1 idle=420")
+                drive(steps,out/"hns-original-elm-lcd")
+                progressed=C.string_at(g,n)
+                party,flag,after=starter_witness(rom_path,progressed)
+                if (party,flag,after.group,after.map,after.potion_qty,after.generation)!=(1,True,1,0,1,slot.generation+1):
+                    raise ValueError("Native Elm event or native save did not advance")
+                (out/"hns-original-elm-resaved.private.sav").write_bytes(progressed)
+                image(out/"hns-original-elm-resaved.png")
+                print("PASS_XGBA_ORIGINAL_HNS_STORY_PLAY native_inputs_only=1 starter_flag=0x0890 potion=1")
+                return
+            menu=[("start",1),("idle",60)]
+            if mode=="hns-story-cold":menu += [("down",1),("idle",60)]
+            drive(menu+[("a",1),("idle",145),("right",1),("idle",100)],out/"hns-native-medicine-lcd")
             image(out/"hns-native-medicine.png")
             if C.string_at(g,n)!=saved:
-                raise ValueError("Cold H&S changed physical Flash")
-            print("PASS_XGBA_ORIGINAL_HNS_MEDICINE cold_continue=1 saved_quantity=1 flash_unchanged=1")
+                changed=[i for i,(x,y) in enumerate(zip(saved,C.string_at(g,n))) if x!=y]
+                raise ValueError(f"Cold H&S changed physical Flash at {changed[:16]} ({len(changed)} bytes)")
+            if mode=="hns-story-cold":
+                drive([("b",1),("idle",145),("b",1),("idle",55),("start",1),("idle",60),
+                       ("up",1),("idle",40),("a",1),("idle",140)],out/"hns-native-party-lcd")
+                image(out/"hns-native-party.png")
+                print("PASS_XGBA_ORIGINAL_HNS_STORY starter_flag=0x0890 potion=1 flash_unchanged=1")
+            else:
+                print("PASS_XGBA_ORIGINAL_HNS_MEDICINE cold_continue=1 saved_quantity=1 flash_unchanged=1")
             return
         if mode=="emerald-cold": drive([("start",2),("idle",120)])
         drive([("start",2),("idle",85),("a",2),("idle",500 if mode=="emerald-cold" else 145)],out/(mode+"-native-continue-lcd"))

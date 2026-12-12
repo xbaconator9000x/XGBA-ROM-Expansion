@@ -28,6 +28,12 @@ class NativeThreeReceiptTest(unittest.TestCase):
             after=dict(valid_rocket,rocket=flash(0),hns=flash(1))
             final=l.publish(next_token,"onward","hns",after,lambda _:None)
             self.assertEqual(l.current()[:2],(final,after))
+            progressed=dict(after,hns=flash(1)[:-1]+b"\x01")
+            for game in ("emerald","rocket"):
+                with self.assertRaisesRegex(ValueError,"Inactive original"):
+                    l.publish(final,"hns-story","hns",dict(progressed,**{game:flash(0)[:-1]+b"\x01"}),lambda _:None)
+            refreshed=l.publish(final,"hns-story","hns",progressed,lambda _:None)
+            self.assertEqual(l.current()[:2],(refreshed,progressed))
 
     def test_native_failure_keeps_previous_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:

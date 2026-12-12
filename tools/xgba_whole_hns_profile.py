@@ -77,3 +77,22 @@ def hns_potion(rom,raw,qty):
     assert (final.x,final.y,final.group,final.map,final.generation)==(slot.x,slot.y,slot.group,slot.map,slot.generation)
     assert {i-at for i,(a,b) in enumerate(zip(raw,result)) if a!=b}<=set(range(MEDICINE,MEDICINE+4))|{0xff6,0xff7}
     return bytes(result)
+
+def starter_witness(rom, raw):
+    """Read the original 2.0.6 cartridge's persisted first-party unlock."""
+    active=hns_slot(rom,raw)
+    image=Path(rom).read_bytes()
+    flags=U32(image,0x150)
+    count_off=U32(image,0x190)
+    if (flags,count_off)!=(0x198c,0x238):raise ValueError("Wrong H&S embedded save offsets")
+    sections={}
+    for at in range(0,0x1c000,0x1000):
+        ident,crc,sig,ctr=s.unpack_from("<HHII",raw,at+0xff4)
+        if sig==SIG and ctr==active.generation and ident<14 and checksum(raw[at:at+EXPECTED_TABLE[ident][1]])==crc:
+            if ident in sections: raise ValueError("Ambiguous active H&S section")
+            sections[ident]=at
+    if len(sections)!=14:raise ValueError("Missing active H&S section")
+    if sections[1]!=active.start:raise ValueError("Unexpected active H&S default layout")
+    flag_no=0x0890
+    rel=flags+flag_no//8-EXPECTED_TABLE[2][0]
+    return raw[active.start+count_off],bool(raw[sections[2]+rel]&(1<<(flag_no%8))),active
