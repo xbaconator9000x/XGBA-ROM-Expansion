@@ -683,10 +683,33 @@ def patched_fly_ui_witness(original: str) -> str:
                 "native Fly warp dispatch")
 
 
+def patched_native_warp_grid(script: str) -> str:
+    helper = (ROOT / "integration/expansion/xgba_native_warp_grid_guard.inc").read_text(encoding="utf-8")
+    script = _one(script, '#include "global.h"', '#include "global.h"\n#include "constants/script_commands.h"', "native warp opcode enum")
+    anchor = "bool8 ScrCmd_warp(struct ScriptContext *ctx)"
+    head, found, body = script.partition(anchor)
+    if not found:
+        raise ExpansionDrift("pinned native scripted warp missing")
+    before_effect = "    Script_RequestEffects(SCREFF_V1 | SCREFF_SAVE | SCREFF_HARDWARE);"
+    before, found, after = body.partition(before_effect)
+    if not found or "SetWarpDestination" in before or "u16 y = VarGet(ScriptReadHalfword(ctx));" not in before:
+        raise ExpansionDrift("pinned scripted warp argument order drifted")
+    guarded = """    if (!XgbaNativeWarpGridFits(Overworld_GetMapHeaderByGroupAndId(mapGroup, mapNum)->mapLayout))
+    {
+        /* Refused warp will not complete the stock immediate waitstate. */
+        if (*ctx->scriptPtr == SCR_OP_WAITSTATE)
+            ++ctx->scriptPtr;
+        return FALSE;
+    }
+
+"""
+    return head + helper + "\n" + anchor + before + guarded + before_effect + after
+
+
 @contextmanager
 def patched_source(source: Path, target: str, *, map_smoke: bool = False,
                    overworld_play: bool = False, trainer_battle: bool = False,
-                   flash_probe: bool = False, fly_ui_witness: bool = False):
+                   flash_probe: bool = False, fly_ui_witness: bool = False, warp_grid_guard: bool = False):
     """Apply only during build; reliably restore upstream source afterwards."""
     if map_smoke and overworld_play:
         raise ExpansionDrift("native map smoke and playable overworld are mutually exclusive")
@@ -731,7 +754,12 @@ def patched_source(source: Path, target: str, *, map_smoke: bool = False,
         raise ExpansionDrift("Fly UI witness requires pinned src/region_map.c")
     fly_before = region_map_path.read_text(encoding="utf-8") if fly_ui_witness else None
     fly_after = patched_fly_ui_witness(fly_before) if fly_before is not None else None
+    script_path = source / "src/scrcmd.c"
+    script_before = script_path.read_text(encoding="utf-8") if warp_grid_guard else None
+    script_after = patched_native_warp_grid(script_before) if script_before is not None else None
     try:
+        if script_after is not None:
+            script_path.write_text(script_after, encoding="utf-8")
         if fly_after is not None:
             region_map_path.write_text(fly_after, encoding="utf-8")
         path.write_text(after, encoding="utf-8")
@@ -743,6 +771,8 @@ def patched_source(source: Path, target: str, *, map_smoke: bool = False,
             overworld_path.write_text(overworld_after, encoding="utf-8")
         yield report
     finally:
+        if script_before is not None:
+            script_path.write_text(script_before, encoding="utf-8")
         if fly_before is not None:
             region_map_path.write_text(fly_before, encoding="utf-8")
         path.write_text(before, encoding="utf-8")
@@ -782,11 +812,15 @@ def main() -> int:
                    help="record real Fly menu confirmation and warp dispatch (requires a native overworld fixture)")
     p.add_argument("--rocket-fixture", action="store_true",
                    help="build the opt-in authored Rocket Camp source overlay")
+    p.add_argument("--native-warp-grid-guard", action="store_true",
+                   help="opt-in early padded grid check for pinned Emerald scripted warp")
     p.add_argument("--build", action="store_true",
                    help="build the temporary patched upstream source")
     p.add_argument("--require-tag", default=None,
                    help="fail closed unless HEAD carries this exact tag")
     args = p.parse_args()
+    if args.native_warp_grid_guard and (not args.build or args.target != "emerald"):
+        p.error("--native-warp-grid-guard requires --build and pinned Emerald target")
     if args.flash_probe and not args.trainer_battle:
         p.error("--flash-probe requires --trainer-battle")
     if args.fly_ui_witness and not (args.trainer_battle or args.overworld_play):
@@ -809,11 +843,13 @@ def main() -> int:
     report["trainer_battle_requested"] = bool(args.trainer_battle)
     report["flash_probe_requested"] = bool(args.flash_probe)
     report["fly_ui_witness_requested"] = bool(args.fly_ui_witness)
+    report["native_warp_grid_guard_requested"] = bool(args.native_warp_grid_guard)
     if args.build:
         with patched_source(source, args.target, map_smoke=args.map_smoke,
                             overworld_play=args.overworld_play,
                             trainer_battle=args.trainer_battle, flash_probe=args.flash_probe,
-                            fly_ui_witness=args.fly_ui_witness):
+                            fly_ui_witness=args.fly_ui_witness,
+                            warp_grid_guard=args.native_warp_grid_guard):
             if args.rocket_fixture:
                 from xgba_expansion_rocket_fixture import (fix_fly_icon_lifetime, fly_prerequisites,
                                                                fly_routes, load_rocket_external_palette, object_reload_observers, overlay,

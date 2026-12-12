@@ -16,6 +16,9 @@ from pathlib import Path
 WINDOW = 32 * 1024 * 1024
 START = WINDOW + 8192
 PAGE = 16384
+NATIVE_BACKUP_GRID_CELLS = 0x2800
+NATIVE_GRID_PAD_WIDTH = 15
+NATIVE_GRID_PAD_HEIGHT = 14
 LAYOUT_VERSION = {"emerald": "emerald", "firered": "frlg", "leafgreen": "frlg"}
 ROOT_TAG_SHA = "79dd436920845ebc145577649de624f65298c209"
 
@@ -45,8 +48,12 @@ def source_layout(source: Path, target: str, name: str):
     if row["layout_version"] != LAYOUT_VERSION[target]:
         raise SourceAssetError(f"layout {name} does not belong to {target}")
     width, height = row["width"], row["height"]
-    if not isinstance(width, int) or not isinstance(height, int) or not (0 < width <= 10240 and 0 < height <= 10240):
+    if type(width) is not int or type(height) is not int or width <= 0 or height <= 0:
         raise SourceAssetError("invalid original map dimensions")
+    required = (width + NATIVE_GRID_PAD_WIDTH) * (height + NATIVE_GRID_PAD_HEIGHT)
+    if required > NATIVE_BACKUP_GRID_CELLS:
+        raise SourceAssetError(f"native padded map requires {required} cells; maximum "
+                               f"is {NATIVE_BACKUP_GRID_CELLS}; split the route or room")
     raw = safe_source_path(source, row["blockdata_filepath"]).read_bytes()
     if len(raw) != width * height * 2:
         raise SourceAssetError("source map dimensions differ from original map.bin")

@@ -391,6 +391,7 @@ static void run_r10_real_firered_live_swap(struct mCore *core, uint32_t probe,
 #include "xgba_expansion_native.h"
 #include "xgba_expansion_overworld_native.h"
 #include "xgba_expansion_rocket_native.h"
+#include "xgba_native_capacity.h"
 #include "xgba_r17_emerald_map.h"
 #include "xgba_r18_emerald_flash.h"
 #include "xgba_r19_connected_maps.h"
@@ -859,6 +860,10 @@ int main(int argc, char **argv)
         if (!mCoreLoadSaveFile(core,rocket_flash,false))
             fail("Rocket native proof could not attach its Flash file");
     }
+    const char *capacity_flash_path=getenv("XGBA_NATIVE_CAPACITY_FLASH");
+    if (capacity_flash_path && (!expansion_dir || !enabled ||
+        !getenv("XGBA_NATIVE_CAPACITY") || !mCoreLoadSaveFile(core,capacity_flash_path,false)))
+        fail("Capacity bounded proof needs an exclusive native Flash file");
     core->reset(core);
     struct GBA *gba = (struct GBA *)core->board;
     if (!gba) fail("mGBA GBA board inaccessible");
@@ -934,6 +939,8 @@ int main(int argc, char **argv)
     } else if (r24_dir) {
         xgba_r24_boundary_run(core,r24_firered?0u:(uint32_t)probe,(uint32_t)r24_probe,
                               r24_dir,&device,&resource,enabled);
+    } else if(expansion_dir && getenv("XGBA_NATIVE_CAPACITY")) {
+        capacity_live(core,(uint32_t)probe,expansion_dir,&device,&resource,getenv("XGBA_NATIVE_CAPACITY"),enabled);
     } else if (expansion_dir) {
         if (expansion_flash_phase)
             xgba_expansion_native_flash(core,(uint32_t)probe,(uint32_t)expansion_flash_probe,

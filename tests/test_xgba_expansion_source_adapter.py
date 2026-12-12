@@ -684,7 +684,11 @@ int main(void) {
         self.assertIn("if (copied != total || partialSecondary)", bridge)
         self.assertIn("XgbaExpansionPageAcquire(id, n) != n", bridge)
         self.assertIn("copied += resident;", bridge)
-        self.assertIn("header[0] != 0x10u", bridge)
+        # Decoder correctness for exact legacy/FastSmol sizes is tested
+        # by the functional capacity-size cases. Require this call site to
+        # use that checked result rather than the full nominal bank size.
+        self.assertIn("XgbaExpansionSecondarySize(tileset->tiles, total)", bridge)
+        self.assertIn("GetDecompressedDataSize(header)", bridge)
         self.assertIn("LoadBgTiles(2, staging, total, offset)", bridge)
         self.assertIn("IsDma3ManagerBusyWithBgCopy()", bridge)
         self.assertNotIn("REG_DISPCNT = originalDisplay", bridge.split("static bool8 XgbaExpansionTryTilesetCopy")[1].split("Explicit test-only")[0])

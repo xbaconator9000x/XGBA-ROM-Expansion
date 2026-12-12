@@ -7,6 +7,7 @@
  * Every external 16KiB page is acquired, synchronously copied and released.
  */
 #include "XGBA_EXPANSION_MAP_API_PLACEHOLDER"
+#include "decompress.h"
 
 #define XGBA_FIELD_CHUNK 16384u
 #define XGBA_FIELD_ID_SIZE 40u
@@ -281,6 +282,20 @@ void XgbaExpansionGraphicsPoll(void)
     }
 }
 
+/* Native source-owned header only: preserve legacy LZ77 while accepting
+ * the pinned RHH 1.17.2 FastSmol image modes. Never accept container,
+ * tilemap, zero, misaligned or over-bank decompressed data. */
+static u32 XgbaExpansionSecondarySize(const u32 *header, u32 maximum)
+{
+    u8 type = ((const u8 *)header)[0];
+    u8 mode = type & 0x0Fu;
+    u32 size;
+    if (type != 0x10u && (mode < BASE_ONLY || mode > ENCODE_BOTH_DELTA_SYMS))
+        return 0u;
+    size = GetDecompressedDataSize(header);
+    return size && size <= maximum && !(size & 31u) ? size : 0u;
+}
+
 static bool8 XgbaExpansionTryTilesetCopy(const struct Tileset *tileset,
                                          u16 numTiles, u16 offset)
 {
@@ -305,9 +320,8 @@ static bool8 XgbaExpansionTryTilesetCopy(const struct Tileset *tileset,
      * decompressed byte count; MMIO requires an exact request length. */
     if (tileset == sXgbaMapLayout->secondaryTileset && tileset->isCompressed)
     {
-        const u8 *header = (const u8 *)tileset->tiles;
-        u32 size = (u32)header[1] | ((u32)header[2] << 8) | ((u32)header[3] << 16);
-        if (header[0] != 0x10u || !size || size > total || (size & 31u))
+        u32 size = XgbaExpansionSecondarySize(tileset->tiles, total);
+        if (!size)
             return FALSE;
         total = size;
     }
