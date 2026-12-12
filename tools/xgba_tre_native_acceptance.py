@@ -35,7 +35,11 @@ cli.add_argument("--campaign-hns-rom",type=Path)
 cli.add_argument("--campaign-hns-decoder",type=Path)
 cli.add_argument("--campaign-map-art",action="store_true",help="Use source-specific rendered campaign maps in the Fly picker")
 cli.add_argument("--campaign-rocket-first",action="store_true")
+cli.add_argument("--campaign-wild-catch",action="store_true")
 args=cli.parse_args()
+if args.campaign_wild_catch and not args.campaign_rocket_first:
+ cli.error("--campaign-wild-catch needs Rocket-first")
+os.environ.pop("XGBA_NATIVE_CAMPAIGN_WILD_CATCH",None)
 if args.campaign_rocket_first and (not args.campaign_map_art or args.campaign_power_cut is not None):
  cli.error("--campaign-rocket-first requires map-art and is separate from Flash power cut")
 os.environ.pop("XGBA_NATIVE_CAMPAIGN_ROCKET_FIRST",None)
@@ -93,6 +97,17 @@ if args.campaign_firered_starter != bool(ident.get("campaign_firered_starter")):
  cli.error("FireRed starter acceptance must match the private native build")
 if args.campaign_firered_starter:
  os.environ["XGBA_NATIVE_CAMPAIGN_FIRERED_STARTER"]="1"
+if args.campaign_rocket_first != bool(ident.get("campaign_rocket_first")) or args.campaign_wild_catch != bool(ident.get("campaign_wild_catch")):
+ cli.error("Rocket-first and wild catch modes must match private native build")
+if args.campaign_wild_catch:
+ os.environ["XGBA_NATIVE_CAMPAIGN_WILD_CATCH"]=next(r.split()[0] for r in symbol.splitlines() if r.endswith(" gXgbaCampaignWildWitness"))
+ detailed_symbols=subprocess.check_output(["arm-none-eabi-nm",str(rom.with_suffix(".elf"))],text=True).splitlines()
+ player_choose=int(next(row.split()[0] for row in detailed_symbols if row.endswith(" PlayerHandleChooseAction")),16)
+ ordered=[int(row.split()[0],16) for row in detailed_symbols if row.endswith(" HandleInputChooseAction")]
+ handler,= [value for value in ordered if 0<value-player_choose<0x200]
+ callbacks=next(row.split()[0] for row in detailed_symbols if row.endswith(" gBattlerControllerFuncs"))
+ os.environ["XGBA_NATIVE_CAMPAIGN_WILD_ACTION"]=f"{callbacks},{handler|1:08x}"
+
 if args.campaign_starter != bool(ident.get("campaign_starter")):
  cli.error("Acceptance starter mode must match the private native build")
 if args.campaign_starter:
@@ -307,6 +322,13 @@ try:
     elm_line=next((line for line in r.stdout.splitlines() if line.startswith(elm_key)),None)
     if not elm_line: raise AssertionError(f"Missing native Elm starter witness: {stage}")
     print(elm_line,flush=True)
+   if args.campaign_wild_catch and stage in ("positive","cold"):
+    key="PASS_XGBA_CAMPAIGN_WILD" if stage=="positive" else "PASS_XGBA_CAMPAIGN_WILD_COLD"
+    wild_line=next(line for line in r.stdout.splitlines() if line.startswith(key+" "))
+    specimen=re.search(r"species=(\d+) pid=([0-9a-f]{8})",wild_line).groups()
+    if stage=="positive": wild_saved=specimen
+    elif specimen!=wild_saved: raise AssertionError("Cold Continue changed the exact wild specimen")
+    print(wild_line,flush=True)
    if args.campaign_rocket_first and stage=="positive":
     print(next(line for line in r.stdout.splitlines() if line.startswith("PASS_XGBA_CAMPAIGN_ROCKET_FIRST")),flush=True)
    if stage=="positive":

@@ -26,8 +26,20 @@ void XgbaCampaignObserveElmDuplicate(struct ScriptContext *ctx)
 }
 #endif
 
+#ifdef XGBA_CAMPAIGN_WILD_CATCH
+extern volatile u32 gXgbaCampaignWildWitness[8];
+#endif
+
 static void XgbaCampaignObserveStarter(void)
 {
+#ifdef XGBA_CAMPAIGN_WILD_CATCH
+    u16 caught=GetBoxMonDataAt(0, 3, MON_DATA_SPECIES);
+    gXgbaCampaignWildWitness[3]=caught;
+    gXgbaCampaignWildWitness[4]=GetBoxMonDataAt(0, 3, MON_DATA_PERSONALITY);
+    gXgbaCampaignWildWitness[5]=caught ? GetSetPokedexFlag(SpeciesToNationalPokedexNum(caught), FLAG_GET_CAUGHT) : 0u;
+    gXgbaCampaignWildWitness[6]=CountTotalItemQuantityInBag(ITEM_MASTER_BALL);
+    gXgbaCampaignWildWitness[7]=gSaveBlock1Ptr->location.mapNum | ((u32)gSaveBlock1Ptr->location.mapGroup<<8);
+#endif
     gXgbaCampaignStarterWitness[0] = FlagGet(FLAG_UNUSED_0x276);
     gXgbaCampaignStarterWitness[1] = gPartiesCount[B_TRAINER_PLAYER];
     gXgbaCampaignStarterWitness[2] = GetBoxMonDataAt(0, 0, MON_DATA_SPECIES) == SPECIES_TREECKO;

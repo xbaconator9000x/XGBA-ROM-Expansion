@@ -479,6 +479,121 @@ static void rocket_campaign_save(struct mCore *core,const uint32_t *addr,unsigne
     #undef WRITE
 }
 
+static void rocket_campaign_wild_capture(struct mCore *core,const char *directory,
+    uint32_t wc,uint32_t state,const uint32_t *addr,uint32_t probe,uint32_t party_addr)
+{
+    #define WILD(n) core->busRead32(core,wc+4u*(n))
+    #define FIELD(n) core->busRead32(core,addr[(n)])
+    #define POS(n) core->busRead32(core,probe+(n))
+    #define WSCREEN(n) rhh_overworld_screen(core,directory,"emerald",n,true)
+    if (WILD(0)||WILD(3)||WILD(5)||WILD(6)!=1u || FIELD(ROCKET_FIELD)!=0x80010001u)
+        fail("Catch setup must retain the native Rocket TM, with only the acceptance ball");
+    fprintf(stderr,"Wild before walk x=%u y=%u layout=%u\n",POS(RHH_LIVE_X),POS(RHH_LIVE_Y),FIELD(ROCKET_FIELD_LAYOUT));
+    for (unsigned i=0;i<80u && POS(RHH_LIVE_X)<11u;++i)
+        rocket_step(core,1u<<4,1); /* use east half of the path, around the twin */
+    rocket_step(core,0,16);
+    for (unsigned i=0;i<400u && !WILD(0) && (FIELD(ROCKET_FIELD_LAYOUT)!=17u || POS(RHH_LIVE_Y)>16u);++i)
+        rocket_step(core,1u<<6,1);
+    if (FIELD(ROCKET_FIELD_LAYOUT)!=17u) {
+        fprintf(stderr,"Wild after walk x=%u y=%u layout=%u field=%x\n",POS(RHH_LIVE_X),POS(RHH_LIVE_Y),FIELD(ROCKET_FIELD_LAYOUT),FIELD(ROCKET_FIELD));
+        WSCREEN("campaign-wild-walk-blocked");
+        fail("Native walk did not cross from Littleroot onto Route 101");
+    }
+    for (unsigned i=0;i<30u && !WILD(0);++i)
+        for (unsigned j=0;j<100u && !WILD(0);++j)
+            rocket_step(core,1u<<((i&1u)?4u:5u),1);
+    if (WILD(0)!=1u || !WILD(1) || WILD(3))
+        fail("No naturally generated Route 101 wild battle from walking in grass");
+    rocket_step(core,0,540);
+    WSCREEN("campaign-real-wild-encounter");
+    unsigned controller=0, choose=0;
+    const char *action=getenv("XGBA_NATIVE_CAMPAIGN_WILD_ACTION");
+    if (!action || sscanf(action,"%x,%x",&controller,&choose)!=2 ||
+        controller<0x03000000u || controller>0x03007ffcu ||
+        choose<0x08000001u || choose>0x09ffffffu || !(choose&1u))
+        fail("Missing safe ELF witnesses for the native action menu");
+    bool choosing=false;
+    for (unsigned i=0;i<12u && !choosing;++i) {
+        for (unsigned n=0;n<4u;++n)
+            choosing|=core->busRead32(core,controller+4u*n)==choose;
+        if (!choosing) rocket_press(core,1u,100);
+    }
+    if (!choosing) {
+        WSCREEN("campaign-real-wild-action-blocked");
+        fail("Wild battle did not reach its native action menu");
+    }
+    rocket_press(core,1u<<4,20); /* Fight -> Bag */
+    rocket_press(core,1u,100);
+    WSCREEN("campaign-real-wild-initial-bag");
+    rocket_press(core,1u<<4,80); /* Items -> Poké Balls */
+    WSCREEN("campaign-real-wild-ball-pocket");
+    rocket_press(core,1u,100);
+    rocket_press(core,1u,220);
+    WSCREEN("campaign-real-wild-ball-result");
+    for (unsigned i=0;i<22u && (!WILD(3)||!(FIELD(ROCKET_FIELD)&0x80000000u));++i)
+        rocket_press(core,1u<<1,95); /* advance result; decline the nickname */
+    if (!WILD(3) && !(FIELD(ROCKET_FIELD)&0x80000000u)) {
+        /* RHH expanded saves optionally ask whether to replace one of
+         * six existing party members. Explicitly pick No and keep the PC path. */
+        WSCREEN("campaign-real-wild-keep-party");
+        rocket_press(core,1u<<7,18);
+        rocket_press(core,1u,150);
+        /* If the stock chooser opened before menu debounce, Cancel
+         * takes the same no-replacement branch. Never select a slot. */
+        for (unsigned i=0;i<5u && !WILD(3);++i)
+            rocket_press(core,1u<<1,120);
+        WSCREEN("campaign-real-wild-box-result");
+        for (unsigned i=0;i<12u && (!WILD(3)||!(FIELD(ROCKET_FIELD)&0x80000000u));++i)
+            rocket_press(core,1u,90);
+    }
+    if (WILD(3)!=WILD(1)||WILD(4)!=WILD(2)||!WILD(5)||WILD(6) ||
+        FIELD(ROCKET_FIELD)!=0x80010001u) {
+        fprintf(stderr,"Wild finish enemy=%u/%08x boxed=%u/%08x caught=%u ball=%u field=%08x\n",
+                WILD(1),WILD(2),WILD(3),WILD(4),WILD(5),WILD(6),FIELD(ROCKET_FIELD));
+        WSCREEN("campaign-real-wild-capture-blocked");
+        fail("Native Ball did not box the exact encountered Pokémon with caught bit intact");
+    }
+    WSCREEN("campaign-real-wild-field-after-catch");
+    const uint32_t party_after=core->busRead32(core,party_addr);
+    /* Return on foot through the same native map connection, then Fly
+     * out of its local route context to prove campaign persistence. */
+    for (unsigned i=0;i<250u && POS(RHH_LIVE_X)<11u;++i)
+        rocket_step(core,1u<<4,1);
+    for (unsigned i=0;i<250u && FIELD(ROCKET_FIELD_LAYOUT)!=10u;++i)
+        rocket_step(core,1u<<7,1);
+    rocket_step(core,0,75);
+    if (FIELD(ROCKET_FIELD_LAYOUT)!=10u || FIELD(ROCKET_FIELD)!=0x80010001u)
+        fail("Did not return on foot from Route 101 with the Rocket TM");
+    rocket_open_fly(core);
+    rocket_press(core,1u<<9,20);
+    if (core->busRead32(core,state)!=0u)
+        fail("Wild catch carry check did not page to Rocket");
+    rocket_press(core,1u,2);
+    for (unsigned i=0;i<1500u && (FIELD(ROCKET_FIELD_LAYOUT)!=786u || !(FIELD(ROCKET_FIELD)&0x80000000u));++i)
+        rocket_step(core,0,1);
+    if (FIELD(ROCKET_FIELD_LAYOUT)!=786u || FIELD(ROCKET_FIELD)!=0x80010001u ||
+        WILD(3)!=WILD(1)||WILD(4)!=WILD(2)||!WILD(5)||WILD(6))
+        fail("Rocket Fly landing lost the native caught Pokémon or carried item");
+    WSCREEN("campaign-real-wild-rocket-carry");
+    rocket_open_fly(core);
+    rocket_press(core,1u<<8,20);
+    if (core->busRead32(core,state)!=1u)
+        fail("Wild catch carry check did not page back to Hoenn");
+    rocket_press(core,1u,2);
+    for (unsigned i=0;i<1500u && (FIELD(ROCKET_FIELD_LAYOUT)!=10u || !(FIELD(ROCKET_FIELD)&0x80000000u));++i)
+        rocket_step(core,0,1);
+    if (FIELD(ROCKET_FIELD_LAYOUT)!=10u || FIELD(ROCKET_FIELD)!=0x80010001u ||
+        WILD(3)!=WILD(1)||WILD(4)!=WILD(2)||!WILD(5)||WILD(6))
+        fail("Second Hoenn Fly landing lost the native caught Pokémon or carried item");
+    if (!party_after || party_after!=core->busRead32(core,party_addr))
+        fail("Fly changed the travelling party after the wild battle");
+    printf("PASS_XGBA_CAMPAIGN_WILD species=%u pid=%08x dex_caught=1 rocket_tm=1\n",WILD(3),WILD(4));
+    #undef WILD
+    #undef FIELD
+    #undef POS
+    #undef WSCREEN
+}
+
 static void rocket_campaign_fly(struct mCore *core, const char *directory, bool enabled,
     bool cold, bool write_flash, uint32_t probe, const uint32_t *addr,
     uint32_t party_addr, const struct XgbaGbaDevice *device, const char *witness)
@@ -493,6 +608,14 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     const bool firered=getenv("XGBA_NATIVE_CAMPAIGN_FIRERED_STARTER")!=NULL;
     const bool johto=getenv("XGBA_NATIVE_CAMPAIGN_JOHTO_STARTER")!=NULL;
     const bool map_art=getenv("XGBA_NATIVE_CAMPAIGN_MAP_ART")!=NULL;
+    const char *wild_arg=getenv("XGBA_NATIVE_CAMPAIGN_WILD_CATCH");
+    uint32_t wild=0;
+    if (wild_arg) {
+        const unsigned long wa=strtoul(wild_arg,&end,16);
+        if (end==wild_arg||*end||wa<0x02000000u||wa>0x0203ffe0u||(wa&3u))
+            fail("Invalid wild capture witness address");
+        wild=(uint32_t)wa;
+    }
     uint32_t starter=0;
     if (starter_arg) {
         const unsigned long st=strtoul(starter_arg,&end,16);
@@ -549,6 +672,13 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
             RC(ROCKET_FIELD_LAYOUT)!=10u || !RC(ROCKET_CONTINUE_SELECTED) || device->failed_reads)
             fail("Native Continue did not restore all visit bits and Rocket reward");
         SCREEN("campaign-cold-continue");
+        if (wild) {
+            const uint32_t species=core->busRead32(core,wild+12u);
+            const uint32_t pid=core->busRead32(core,wild+16u);
+            if (!species || !core->busRead32(core,wild+20u) || core->busRead32(core,wild+24u))
+                fail("Fresh Continue lost the boxed wild capture or its caught data");
+            printf("PASS_XGBA_CAMPAIGN_WILD_COLD species=%u pid=%08x dex_caught=1 rocket_tm=1\n",species,pid);
+        }
         if (starter) {
             if (SC(0)!=1u || SC(1)!=6u || SC(2)!=1u || SC(3)!=1u || SC(4))
                 fail("Fresh Continue failed the Hoenn starter, PC, Pokédex, or original party checks");
@@ -789,6 +919,11 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
         fail("Returning to Rocket and Hoenn lost FireRed starter data");
     if (core->busRead32(core,party_addr)!=team)
         fail("Native four-page circuit changed the party fingerprint");
+    if (wild) {
+        rocket_campaign_wild_capture(core,directory,wild,w,addr,probe,party_addr);
+        if (SC(1)!=6u || WC(2)!=all_towns)
+            fail("Wild capture route modified the carried party or visit data");
+    }
     if (!write_flash) fail("Campaign acceptance requires native Flash output");
     unsigned cut_threshold=flash_cut?(unsigned)strtoul(flash_cut,NULL,10):0u;
     if (flash_cut && !cut_threshold) cut_threshold=UINT32_MAX;
@@ -796,7 +931,7 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
     SCREEN("campaign-native-saved");
     if (map_art) puts("PASS_XGBA_CAMPAIGN_MAP_ART native_art_pages=4 source_johto=1 rocket_chrome=1");
     printf("PASS_XGBA_CAMPAIGN_ROUNDTRIP visited=%02x party=%08x flights=%u reward=1 unvisited_refused=1\n",
-           WC(2),core->busRead32(core,party_addr),direct?5u:6u);
+           WC(2),core->busRead32(core,party_addr),(direct?5u:6u)+(wild?2u:0u));
     #undef SC
     #undef SCREEN
     #undef PC

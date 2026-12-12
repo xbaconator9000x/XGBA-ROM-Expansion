@@ -199,6 +199,26 @@ without touching the travelling party, and cold Continue restored
 the complete route. Without the provider, the test falls back to
 Littleroot rather than entering an unauthenticated map.
 
+## Verified native Hoenn wild capture and cross-campaign carry
+
+Add `--campaign-wild-catch` to both Rocket-first commands. After
+the three starter proofs, walk from Littleroot into stock Route 101
+and step through tall grass until the native encounter routine
+pulls a wild Pokémon. Use the native Battle Bag to throw a single
+acceptance-only Master Ball and decline replacing a party member.
+No wild Pokémon is scripted or granted, and no encounter rate is
+changed.
+
+Native mGBA observed Route 101's enemy species and personality match
+the deposited Pokémon exactly in PC Box 1 slot 4. Its caught bit was
+set. Real Fly transitions to the Rocket map and back retained it and
+the actual Will-O-Wisp TM from the Rocket gift. The six-member party
+was unchanged by travel after legitimate battle experience. A fresh
+stock Continue restored the same exact specimen and TM, without
+rewriting Flash. All prior three starter, visit, regional artwork and
+provider-off checks still passed. This is a bounded single-capture
+test, not the entire Hoenn campaign.
+
 ## Remaining native acceptance
 
 1. Replace the bounded Rocket-first landing with an authentic Rocket

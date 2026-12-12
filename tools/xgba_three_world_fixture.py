@@ -458,7 +458,35 @@ def campaign_rocket_start(original):
 
 
 
-def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False, campaign_starter=False, campaign_firered_starter=False, campaign_johto_starter=False, campaign_map_art=False, campaign_rocket_first=False):
+def campaign_wild_battle(original):
+    anchor="void BattleSetup_StartWildBattle(void)\n{"
+    return _one(original,anchor,"""EWRAM_DATA volatile u32 gXgbaCampaignWildWitness[8] = {0};
+"""+anchor+"""
+    if (gSaveBlock1Ptr->location.mapGroup == MAP_GROUP(MAP_ROUTE101)
+        && gSaveBlock1Ptr->location.mapNum == MAP_NUM(MAP_ROUTE101))
+    {
+        ++gXgbaCampaignWildWitness[0];
+        gXgbaCampaignWildWitness[1] = GetMonData(&gEnemyParty[0], MON_DATA_SPECIES);
+        gXgbaCampaignWildWitness[2] = GetMonData(&gEnemyParty[0], MON_DATA_PERSONALITY);
+    }
+""","Observe normal Route 101 grass encounter without altering it")
+
+
+def campaign_catch_overworld(original):
+    original=_one(original,f'#include "{STARTER_INC.as_posix()}"',
+        f'#define XGBA_CAMPAIGN_WILD_CATCH\n#include "{STARTER_INC.as_posix()}"',
+        "Observe the caught Pokémon in the actual PC storage")
+    anchor="    WarpIntoMap();\n    XgbaExpansionLiveStage(4u);"
+    return _one(original,anchor,"""    /* Acceptance-only deterministic ball; the encounter and catch
+     * still use the native grass RNG, player Bag and Ball scripts. */
+    AddBagItem(ITEM_MASTER_BALL, 1);
+    FlagSet(FLAG_HIDE_ROUTE_101_BIRCH_ZIGZAGOON_BATTLE);
+    FlagSet(FLAG_HIDE_ROUTE_101_ZIGZAGOON);
+"""+anchor,"Provide native ball for the opt-in capture harness")
+
+
+
+def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False, campaigns=False, campaign_starter=False, campaign_firered_starter=False, campaign_johto_starter=False, campaign_map_art=False, campaign_rocket_first=False, campaign_wild_catch=False):
     if campaigns:
         if sajadi or route35 or bryan or kim or mixed:
             raise ValueError("Campaigns is an independent bounded fixture, not the mixed-battle build")
@@ -533,9 +561,13 @@ def build(src, sajadi=False, route35=False, bryan=False, kim=False, mixed=False,
                 if campaign_rocket_first:
                     start=base[src/"src/overworld.c"]
                     base[src/"src/overworld.c"]=lambda s:campaign_rocket_start(start(s))
+                if campaign_wild_catch:
+                    start_catch=base[src/"src/overworld.c"]
+                    base[src/"src/overworld.c"]=lambda s:campaign_catch_overworld(start_catch(s))
+                    base[src/"src/battle_setup.c"]=campaign_wild_battle
             with replace_text(base):
                 subprocess.run(["make","emerald","-j5"],cwd=src,check=True)
-            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0],**({"campaign_starter":True} if campaign_starter else {}),**({"campaign_firered_starter":True} if campaign_firered_starter else {}),**({"campaign_johto_starter":True,"new_bark_layout":new_bark[0]} if campaign_johto_starter else {}),**({"campaign_map_art":True} if campaign_map_art else {}),**({"campaign_rocket_first":True} if campaign_rocket_first else {})} if campaigns else {}))
+            return dict(rocket_layout=camp.layout_id,rocket_map=camp.map_number,goldenrod_layout=gold,goldenrod_map=number,sajadi=sajadi,route35=route,bryan=bryan,kim=kim,mixed=mixed,**({"campaigns":True,"pallet_layout":pallet[0],**({"campaign_starter":True} if campaign_starter else {}),**({"campaign_firered_starter":True} if campaign_firered_starter else {}),**({"campaign_johto_starter":True,"new_bark_layout":new_bark[0]} if campaign_johto_starter else {}),**({"campaign_map_art":True} if campaign_map_art else {}),**({"campaign_rocket_first":True} if campaign_rocket_first else {}),**({"campaign_wild_catch":True} if campaign_wild_catch else {})} if campaigns else {}))
 
 
 if __name__=="__main__":
@@ -553,7 +585,10 @@ if __name__=="__main__":
     ap.add_argument("--campaign-johto-starter",action="store_true")
     ap.add_argument("--campaign-map-art",action="store_true")
     ap.add_argument("--campaign-rocket-first",action="store_true")
+    ap.add_argument("--campaign-wild-catch",action="store_true")
     args=ap.parse_args()
+    if args.campaign_wild_catch and not args.campaign_rocket_first:
+        ap.error("--campaign-wild-catch requires --campaign-rocket-first")
     if args.campaign_rocket_first and not args.campaign_map_art:
         ap.error("--campaign-rocket-first requires --campaign-map-art")
     if args.campaign_map_art and not args.campaign_johto_starter:
@@ -570,4 +605,4 @@ if __name__=="__main__":
         ap.error("--kim requires --bryan to test same-map trainers")
     if args.mixed and not args.kim:
         ap.error("--mixed expects the Kim route fixture")
-    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns,args.campaign_starter,args.campaign_firered_starter,args.campaign_johto_starter,args.campaign_map_art,args.campaign_rocket_first),indent=2)+"\n")
+    args.private_identity.write_text(json.dumps(build(args.source.resolve(),args.sajadi,args.route35,args.bryan,args.kim,args.mixed,args.campaigns,args.campaign_starter,args.campaign_firered_starter,args.campaign_johto_starter,args.campaign_map_art,args.campaign_rocket_first,args.campaign_wild_catch),indent=2)+"\n")
