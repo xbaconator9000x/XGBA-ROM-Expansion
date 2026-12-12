@@ -306,3 +306,23 @@ at (2,4). The native XGBA TEST RETURN confirmation explicitly offers
 to go to Littleroot Town. This sign is not the donor door, does not
 touch Unbound progression, and is absent in default builds. Native Fly
 remains unavailable inside Shadow Base.
+
+### All six Fly pages in one native save
+
+Run the existing private acceptance harness with --new-donor-check
+all-six, both authenticated donor page folders, and the full map-art
+fixture. The real input route is Hoenn (Littleroot) → Team Rocket
+(Burned Tower, original exorcist's Will-O-Wisp TM reward) → Heart & Soul
+(New Bark) → FireRed (Pallet) → Monomyth (Chamomile) → Unbound (Shadow
+Base). It then chooses the labelled test return to native Hoenn.
+
+At each landing, the harness asserts the correct source map/coordinates,
+an unchanged full party, the exact visit subset, authenticated rendering,
+and the Rocket TM/claim after it is earned. Saving at Littleroot and
+fresh Continue preserve the exact six-campaign mask 0x31b, unchanged
+party hash, TM and claim; physical Flash is byte-identical through the
+fresh read. This tests one content slice per campaign, not whole games.
+
+The two opt-in donor Fly overviews sample integer-size pixel blocks
+rather than using fractional nearest-neighbor scaling. This reduces
+terrain speckling without redrawing or inventing donor landmarks.

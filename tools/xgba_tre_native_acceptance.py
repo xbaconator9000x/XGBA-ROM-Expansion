@@ -40,7 +40,7 @@ cli.add_argument("--campaign-rocket-warehouse",action="store_true")
 cli.add_argument("--campaign-tre-rom",type=Path)
 cli.add_argument("--campaign-monomyth-pages",type=Path)
 cli.add_argument("--campaign-unbound-pages",type=Path)
-cli.add_argument("--new-donor-check",choices=("monomyth","unbound"))
+cli.add_argument("--new-donor-check",choices=("monomyth","unbound","all-six"))
 args=cli.parse_args()
 if bool(args.new_donor_check) != bool(args.campaign_monomyth_pages or args.campaign_unbound_pages):
  cli.error("An explicit donor replay must match private new campaign pages")
@@ -114,11 +114,18 @@ if args.new_donor_check:
  labels=ident.get("new_campaign_layouts",{})
  if bool(args.campaign_monomyth_pages) != ("monooutside" in labels) or bool(args.campaign_unbound_pages) != ("shadowbase" in labels):
   cli.error("Private donor pages must match dedicated native build")
- m=args.new_donor_check=="monomyth"
- chosen="monooutside" if m else "shadowbase"
- if chosen not in labels: cli.error("Missing exact requested donor landing")
- page=4 if m or not args.campaign_monomyth_pages else 5
- os.environ["XGBA_NATIVE_NEW_DONOR"]=",".join(map(str,(page,labels[chosen][0],40 if m else 1,22 if m else 2,8 if m else 9)))
+ if args.new_donor_check=="all-six":
+  if not args.campaign_map_art or not {"monooutside","shadowbase"} <= labels.keys():
+   cli.error("The six-page stress test needs map art and both authenticated donor landings")
+  if (labels["monooutside"][0],labels["shadowbase"][0]) != (792,793):
+   cli.error("Unexpected native donor layout IDs for the six-page path")
+  os.environ["XGBA_NATIVE_NEW_DONOR"]="all-six"
+ else:
+  m=args.new_donor_check=="monomyth"
+  chosen="monooutside" if m else "shadowbase"
+  if chosen not in labels: cli.error("Missing exact requested donor landing")
+  page=4 if m or not args.campaign_monomyth_pages else 5
+  os.environ["XGBA_NATIVE_NEW_DONOR"]=",".join(map(str,(page,labels[chosen][0],40 if m else 1,22 if m else 2,8 if m else 9)))
 if args.campaign_rocket_warehouse != bool(ident.get("campaign_rocket_warehouse")):
  cli.error("Warehouse stage must match the matching private build")
 if args.campaign_rocket_warehouse:

@@ -41,12 +41,18 @@ def room_image(pages, width, height):
 
 def preview_pages(pages,width,height):
     room=room_image(pages,width,height)
-    # Fit in a 19×13 tile area, inside the stock frame and away from L/R.
-    new_w,new_h=room.size
-    scale=min(1,152/new_w,104/new_h)
-    new_w,new_h=int(new_w*scale),int(new_h*scale)
+    # Whole-tile art dominates a tiny overview; nearest fractional sampling
+    # aliases leaves/brick texture into checker noise. Average exact power-of-two
+    # pixel blocks, with a small balanced border crop only when necessary.
+    w,h=room.size
+    factors=(1,2,4,8,16,32)
+    factor=next(k for k in factors if min(w,152*k)*10>=w*9 and min(h,104*k)*10>=h*9)
+    new_w,new_h=min(w//factor,152),min(h//factor,104)
+    crop_w,crop_h=new_w*factor,new_h*factor
+    x,y=((w-crop_w)//(2*factor))*factor,((h-crop_h)//(2*factor))*factor
+    surface=room.crop((x,y,x+crop_w,y+crop_h))
     picture=Image.new("RGB",(152,104),BACKGROUND)
-    picture.paste(room.resize((new_w,new_h),Image.Resampling.NEAREST),
+    picture.paste(surface.resize((new_w,new_h),Image.Resampling.BOX),
                   ((152-new_w)//2,(104-new_h)//2))
     img=picture.quantize(colors=48,method=Image.Quantize.MEDIANCUT,dither=Image.Dither.NONE)
     palette=img.getpalette()

@@ -672,6 +672,101 @@ static void rocket_campaign_fly(struct mCore *core, const char *directory, bool 
         return;
     }
     const char *new_donor=getenv("XGBA_NATIVE_NEW_DONOR");
+    if (new_donor && !strcmp(new_donor,"all-six")) {
+        const unsigned mask=0x31bu; /* Independent first arrivals; no Oldale. */
+        if (!enabled || !write_flash || !map_art || !starter || !firered || !johto || rocket_first)
+            fail("Six-page native replay requires all gated maps and the clean Hoenn start");
+        if (cold) {
+            rocket_step(core,0,300);
+            for (unsigned i=0;i<8u && !RC(ROCKET_CONTINUE_MENU);++i)
+                rocket_press(core,1u<<3,110);
+            if (!RC(ROCKET_CONTINUE_MENU) || RC(ROCKET_CONTINUE_SELECTED))
+                fail("Six-page Flash did not present the native Continue choice");
+            SCREEN("campaign-six-continue-choice");
+            for (unsigned i=0;i<5u && !RC(ROCKET_CONTINUE_SELECTED);++i)
+                rocket_press(core,1u,90);
+            for (unsigned i=0;i<720u && !(RC(ROCKET_FIELD)&0x80000000u);++i)
+                rocket_step(core,0,1);
+            if (!RC(ROCKET_CONTINUE_SELECTED)||RC(ROCKET_FIELD_LAYOUT)!=10u||WC(2)!=mask||
+                RC(ROCKET_FIELD)!=0x80010001u||device->failed_reads||SC(1)!=6u)
+                fail("Six-page Continue lost visits, Rocket gift, full party or field control");
+            SCREEN("campaign-six-cold-control");
+            printf("PASS_XGBA_CAMPAIGN_NEW_DONOR_COLD six_pages=1 visit=%x party=%08x reward=1\n",
+                   mask,core->busRead32(core,party_addr));
+            return;
+        }
+        rocket_step(core,0,95);
+        const uint32_t team=core->busRead32(core,party_addr);
+        if (RC(ROCKET_FIELD_LAYOUT)!=10u||WC(2)!=2u||SC(1)!=6u||!team)
+            fail("Six-page run did not start with only Hoenn visited and a full native party");
+        SCREEN("campaign-six-hoenn-start");
+        rocket_record_directory=directory;
+        rocket_record_ticks=0;
+        rocket_record_limit=8000u;
+        const unsigned page[]={0,2,3,4,5}, layout[]={786,789,788,792,793};
+        const unsigned visit[]={3,11,27,283,795};
+        const unsigned tx[]={14,10,11,40,1}, ty[]={5,11,13,22,2};
+        const char *menu[]={"campaign-six-rocket-menu","campaign-six-johto-menu","campaign-six-kanto-menu",
+                            "campaign-six-monomyth-menu","campaign-six-unbound-menu"};
+        const char *arrival[]={"campaign-six-rocket","campaign-six-johto","campaign-six-kanto",
+                               "campaign-six-monomyth","campaign-six-unbound"};
+        for (unsigned i=0;i<5u;++i) {
+            const uint32_t ready=RC(ROCKET_READY);
+            rocket_open_fly(core);
+            if (RC(ROCKET_READY)<=ready)
+                fail("Native six-page run could not reopen Fly after landing");
+            for (unsigned j=0;j<6u && WC(0)!=page[i];++j)
+                rocket_press(core,1u<<(i?8:9),24);
+            if (WC(0)!=page[i] || WC(1) || WC(4)!=page[i]+1u || WC(2)!=(i?visit[i-1]:2u))
+                fail("Native six-page selector resolved the wrong art, destination slot or visit mask");
+            SCREEN(menu[i]);
+            rocket_press(core,1u,2);
+            for (unsigned j=0;j<1500u && (RC(ROCKET_FIELD_LAYOUT)!=layout[i]||
+                   !(RC(ROCKET_FIELD)&0x80000000u));++j)
+                rocket_step(core,0,1);
+            if (RC(ROCKET_FIELD_LAYOUT)!=layout[i]||WC(2)!=visit[i]||
+                PC(RHH_LIVE_X)!=tx[i]||PC(RHH_LIVE_Y)!=ty[i]||
+                core->busRead32(core,party_addr)!=team||SC(1)!=6u||
+                RC(ROCKET_FIELD)!=(i?0x80010001u:0x80000000u)||device->failed_reads)
+                fail("Six-page route lost the destination, shared data or exact visit subset");
+            rocket_step(core,0,45);
+            SCREEN(arrival[i]);
+            if (i==0u) {
+                for (unsigned j=0;j<180u && PC(RHH_LIVE_Y)>4u;++j)
+                    rocket_step(core,1u<<6,1);
+                rocket_step(core,0,32);
+                if (PC(RHH_LIVE_X)!=14u||PC(RHH_LIVE_Y)!=4u)
+                    fail("Could not physically walk to the Rocket exorcist");
+                for (unsigned j=0;j<28u && !RC(ROCKET_REWARD);++j)
+                    rocket_press(core,1u,140);
+                for (unsigned j=0;j<24u && !(RC(ROCKET_FIELD)&0x80000000u);++j)
+                    rocket_press(core,1u,145);
+                if (RC(ROCKET_REWARD)!=1u||RC(ROCKET_FIELD)!=0x80010001u)
+                    fail("Six-page route did not claim the true Rocket TM reward");
+                SCREEN("campaign-six-rocket-gift");
+            }
+        }
+        for (unsigned j=0;j<240u && PC(RHH_LIVE_Y)<4u;++j) rocket_step(core,1u<<7,1);
+        rocket_step(core,0,36);
+        if (PC(RHH_LIVE_X)!=1u||PC(RHH_LIVE_Y)!=4u) fail("Could not walk to the labelled test sign");
+        rocket_press(core,1u<<4,18);
+        rocket_press(core,1u,450);
+        SCREEN("campaign-six-return-prompt");
+        rocket_press(core,1u,2);
+        for (unsigned j=0;j<1500u && (RC(ROCKET_FIELD_LAYOUT)!=10u||!(RC(ROCKET_FIELD)&0x80000000u));++j)
+            rocket_step(core,0,1);
+        if (RC(ROCKET_FIELD_LAYOUT)!=10u||WC(2)!=mask||device->failed_reads||
+            RC(ROCKET_FIELD)!=0x80010001u||core->busRead32(core,party_addr)!=team||SC(1)!=6u)
+            fail("The six-page return to Hoenn did not preserve party, TM and independent visit bits");
+        SCREEN("campaign-six-returned");
+        rocket_campaign_save(core,addr,0u,0u);
+        rocket_step(core,0,215);
+        SCREEN("campaign-six-saved");
+        rocket_record_directory=NULL;
+        printf("PASS_XGBA_CAMPAIGN_NEW_DONOR_LIVE six_pages=1 visit=%x party=%08x reward=1 lcd_samples=%u\n",
+               mask,team,(rocket_record_ticks+4u)/5u);
+        return;
+    }
     if (new_donor) {
         unsigned page=0,layout=0,x=0,y=0,bit=0;
         if (sscanf(new_donor,"%u,%u,%u,%u,%u",&page,&layout,&x,&y,&bit)!=5
