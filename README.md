@@ -61,13 +61,15 @@ The project has progressed beyond storage-format tests. Several stages have been
 
 The original three-game inventory currently contains **2,856 populated maps, 17,089 NPC/object placements, 7,146 warps, 2,340 coordinate events and 4,697 background interactions**. Those counts describe source records collected and preserved, not content that has all been made playable.
 
+Full three-ROM gameplay acceptance is not yet demonstrated.
+
 ### Selected evidence
 
 - [R6: original FireRed external graphics and OBJ VRAM verification](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/actions/runs/42940797581).
 - [R40: original Emerald interpreter and Flash cold-restart test](docs/R40_REAL_EMERALD_EXTERNAL_EVENT_FLASH.md).
 - [R42: authored external events running through actual Emerald gameplay systems](docs/R42_NATIVE_TWO_SOURCE_IN_GAME_MECHANICS.md).
 - [R45: private original assets from three games rendered in a native mGBA map viewer](docs/R45_ACTUAL_THREE_ORIGINAL_ROM_NATIVE_MAP_EXECUTION.md). This was **not** a three-game overworld.
-- [R51–R62: current original-Emerald multi-world integration and original Rocket resources](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/pull/123) (draft; full gameplay acceptance pending).
+- [R51–R62: earlier original-Emerald multi-world integration and original Rocket resources](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/pull/123) (historical draft).
 
 The more detailed development record is retained in the [historical README archive](docs/archive/README_PRE_REWRITE_2026-11-14.md), with individual engineering reports under [docs](docs/).
 
@@ -120,7 +122,7 @@ XGBA is **experimental**, not a released universal ROM expansion patcher.
 - Full original Team Rocket Edition / Heart & Soul script execution, shared progression and an uninterrupted three-world journey **remain unproven**.
 - Private source-ROM processing is used to check original game assets and resource identity. **This public repository does not distribute commercial ROMs or extracted copyrighted graphics and scripts.**
 
-For technical details, start with the [integration architecture](docs/xgba-integration-architecture.md), the [three-ROM acceptance criteria](docs/R47_COMPLETE_THREE_GAME_CONTENT_ACCEPTANCE.md) and the [current development PR](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/pull/123). See [GitHub Actions](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/actions) for reproducible public tests; private original-ROM validations are identified separately.
+For technical details, start with the [integration architecture](docs/xgba-integration-architecture.md), the [three-ROM acceptance criteria](docs/R47_COMPLETE_THREE_GAME_CONTENT_ACCEPTANCE.md) and the [current integration draft PR #126](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/pull/126). See [GitHub Actions](https://github.com/xbaconator9000x/XGBA-ROM-Expansion/actions) for reproducible public tests; private original-ROM validations are identified separately.
 
 For a source-safe example on the current integration branch:
 
