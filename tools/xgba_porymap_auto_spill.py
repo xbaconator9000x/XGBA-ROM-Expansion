@@ -286,6 +286,23 @@ def build_lock(root, *, kind="source"):
             raise ValueError(message) from exc
         yield
 
+def build_bundle(source, output, *, jobs=4, cold_recovery=False, cedar_native_guide=False):
+    """Build a saved project without modifying its authoring tree."""
+    root=source.resolve()
+    out=output.resolve()
+    need(not out.exists() and not out.is_relative_to(root),"choose a fresh output outside the source project")
+    with build_lock(root), creator_snapshot(root) as (snapshot, check_current):
+        grids=discover(snapshot, cedar_native_guide=cedar_native_guide)
+        # A real native measuring link with 4-byte source stubs for every candidate.
+        # This probe is never booted or published. Full grids remain in authoring files.
+        fixed=compile_cart(snapshot,grids,grids,jobs,cold_recovery)
+        resident,spill,predicted=decide(grids,fixed)
+        final=compile_cart(snapshot,grids,spill,jobs,cold_recovery)
+        need(abs(final-predicted)<=32 and final<=WINDOW,"ROM link differed materially from the fixed-footprint spill plan")
+        check_current()
+        return emit(snapshot,out,fixed,resident,spill,final,predicted)
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--source",type=Path,required=True,help="saved Porymap-format authoring Git project")
@@ -295,19 +312,10 @@ def main():
     p.add_argument("--cedar-native-guide",action="store_true",
                    help="allow the verified Cedar guide shape; keep its map events and scripts resident")
     a=p.parse_args()
-    root=a.source.resolve()
-    out=a.output.resolve()
-    need(not out.exists() and not out.is_relative_to(root),"choose a fresh output outside the source project")
-    with build_lock(root), creator_snapshot(root) as (snapshot, check_current):
-        grids=discover(snapshot, cedar_native_guide=a.cedar_native_guide)
-        # A real native measuring link with 4-byte source stubs for every candidate.
-        # This probe is never booted or published. Full grids remain in authoring files.
-        fixed=compile_cart(snapshot,grids,grids,a.jobs,a.cold_recovery)
-        resident,spill,predicted=decide(grids,fixed)
-        final=compile_cart(snapshot,grids,spill,a.jobs,a.cold_recovery)
-        need(abs(final-predicted)<=32 and final<=WINDOW,"ROM link differed materially from the fixed-footprint spill plan")
-        check_current()
-        print(json.dumps(emit(snapshot,out,fixed,resident,spill,final,predicted),indent=2))
+    stats=build_bundle(a.source,a.output,jobs=a.jobs,cold_recovery=a.cold_recovery,
+                       cedar_native_guide=a.cedar_native_guide)
+    print(json.dumps(stats,indent=2))
+
 
 if __name__=="__main__":
     main()
