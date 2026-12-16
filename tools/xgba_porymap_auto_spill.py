@@ -1,0 +1,321 @@
+"""Measured-capacity automatically spilled Porymap grid proof, pinned Emerald."""
+from __future__ import annotations
+import argparse
+from collections import defaultdict
+from contextlib import contextmanager, ExitStack
+from dataclasses import dataclass
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+
+from xgba_expansion_map_pages import PAGE, ROOT_TAG_SHA, WINDOW, safe_source_path
+from xgba_expansion_source_adapter import _one, patched_source
+from xgba_porymap_creator import changed_paths, read, read_plan, need, sha
+from xgba_porymap_snapshot import creator_snapshot
+
+ROM_START=0x08000000
+STUB=b"\0\0\0\0"
+
+
+@dataclass(frozen=True)
+class Grid:
+    index: int
+    map_id: str|None
+    path: str
+    width: int
+    height: int
+    payload: bytes
+
+    @property
+    def cost(self):
+        # The pinned assembler aligns each layout struct immediately after .incbin.
+        return (len(self.payload)+3)//4*4-len(STUB)
+
+
+def discover(project, *, cedar_native_guide=False):
+    head=subprocess.check_output(["git","-C",str(project),"rev-parse","HEAD"],text=True).strip()
+    need(head==ROOT_TAG_SHA,"unverified Porymap project commit")
+    old=json.loads(subprocess.check_output(["git","-C",str(project),"show","HEAD:data/layouts/layouts.json"]))["layouts"]
+    selected=read(project,"data/layouts/layouts.json")["layouts"]
+    need(len(selected)>len(old) and len(selected)<65536,"expected append-only authored layouts")
+    need([x["id"] for x in old]==[x["id"] for x in selected[:len(old)]],"existing layout IDs were renumbered")
+    need(len({x["id"] for x in selected})==len(selected),"duplicate layout ID")
+    groups=read(project,"data/maps/map_groups.json")
+    base_groups=json.loads(subprocess.check_output(["git","-C",str(project),"show","HEAD:data/maps/map_groups.json"]))
+    order=base_groups["group_order"]
+    need(groups["group_order"][:len(order)]==order,"existing map groups were renumbered")
+    for key in order:
+        entries=base_groups[key]
+        need(groups[key][:len(entries)]==entries,"existing map IDs were renumbered: "+key)
+    bindings=defaultdict(list)
+    for g,key in enumerate(groups["group_order"]):
+        for n,name in enumerate(groups[key]):
+            record=read(project,f"data/maps/{name}/map.json")
+            bindings[record["layout"]].append((g,n,record))
+    grids=[]
+    paths=[item["blockdata_filepath"] for item in selected]
+    for i,row in enumerate(selected[len(old):],len(old)+1):
+        width,height=row["width"],row["height"]
+        path=row["blockdata_filepath"]
+        if (row["layout_version"]!="emerald" or type(width) is not int or type(height) is not int
+            or width<=0 or height<=0 or (width+15)*(height+14)>10240 or width*height*2>PAGE
+            or paths.count(path)!=1):
+            continue
+        records=bindings.get(row["id"],[])
+        if len(records)>1:
+            continue
+        map_id=None
+        if records:
+            g,n,record=records[0]
+            if record.get("map_type")!="MAP_TYPE_INDOOR":
+                continue
+            try:
+                read_plan(project,record["id"],i,(g,n), quest=(
+                    cedar_native_guide and record["id"] == "MAP_XGBA_CEDAR_ROOM"))
+            except ValueError:
+                continue
+            map_id=record["id"]
+        payload=safe_source_path(project,path).read_bytes()
+        need(len(payload)==width*height*2,"authored grid dimensions mismatch: "+path)
+        need(len(payload)>len(STUB) and any(payload),"empty or sub-stub authored grid: "+path)
+        grids.append(Grid(i,map_id,path,width,height,payload))
+    need(bool(grids),"no eligible appended Emerald grids")
+    return sorted(grids,key=lambda x:(-x.cost,x.index))
+
+
+def decide(grids, fixed):
+    need(0<fixed<=WINDOW,"nonspillable ROM payload alone exceeds 32 MiB")
+    used=fixed
+    resident=[]
+    spill=[]
+    for entry in grids:
+        if spill or used+entry.cost>WINDOW:
+            spill.append(entry)
+        else:
+            resident.append(entry)
+            used+=entry.cost
+    return resident,spill,used
+
+
+def linked_payload(elf):
+    raw=elf.read_bytes()
+    need(raw[:6]==b"\x7fELF\x01\x01","expected little-endian ELF32")
+    off,=struct.unpack_from("<I",raw,28)
+    size,count=struct.unpack_from("<HH",raw,42)
+    need(size>=32 and off+size*count<=len(raw),"invalid ELF program table")
+    lmas=[]
+    for i in range(count):
+        typ,pos,vaddr,lma,filesz,_=struct.unpack_from("<6I",raw,off+i*size)
+        if typ==1 and filesz and ROM_START<=lma<ROM_START+2*WINDOW:
+            need(pos+filesz<=len(raw),"invalid ROM load segment")
+            lmas.append(lma+filesz-ROM_START)
+    need(bool(lmas),"ELF has no cartridge loads")
+    return max(lmas)
+
+
+def native_changes(field,avatar,ids,links):
+    old_copy="    InitBackupMapLayoutData(mapLayout->map, mapLayout->width, mapLayout->height);"
+    old_fallback="    InitBackupMapLayoutData(layout->map, layout->width, layout->height);"
+    need(field.count(old_copy)==1 and field.count(old_fallback)==1,"pinned XGBA copy checkpoints drifted")
+    field=field.replace(old_copy,"    if (!XgbaAutoIsSpill(mapLayout))\n    "+old_copy)
+    field=field.replace(old_fallback,"    if (!XgbaAutoIsSpill(layout))\n    "+old_fallback)
+    # Fixed-size table allows the measuring link and real link to share ROM overhead.
+    declaration="static bool8 XgbaAutoIsSpill(const struct MapLayout *layout);\n"
+    field=_one(field,"static bool8 XgbaExpansionTryMapCopy(const struct MapLayout *layout)",declaration+
+               "static bool8 XgbaExpansionTryMapCopy(const struct MapLayout *layout)","auto spill prototype")
+    field=_one(field,'#include "global.h"','#include "global.h"\n#include "constants/maps.h"',"auto spill region constants")
+    body=r"""
+static const u16 sXgbaAutoSpillIds[] = { @IDS@ };
+static const u16 sXgbaAutoIngressKeys[] = { @LINKS@ };
+bool8 XgbaAutoNeedsIngressProbe(u8 group, u8 number)
+{
+    u32 i;
+    u16 key = (group << 8) | number;
+    for (i = 0; i < ARRAY_COUNT(sXgbaAutoIngressKeys); ++i)
+        if (sXgbaAutoIngressKeys[i] != 0xFFFFu && sXgbaAutoIngressKeys[i] == key)
+            return TRUE;
+    return FALSE;
+}
+static bool8 XgbaAutoIsSpill(const struct MapLayout *layout)
+{
+    u32 i;
+    for (i = 0; i < ARRAY_COUNT(sXgbaAutoSpillIds); ++i)
+        if (sXgbaAutoSpillIds[i] && GetMapLayout(sXgbaAutoSpillIds[i]) == layout)
+            return TRUE;
+    return FALSE;
+}
+bool8 XgbaAutoGridAvailable(const struct MapHeader *header)
+{
+    char base[20], page[XGBA_FIELD_ID_SIZE];
+    u32 length, received;
+    const struct MapLayout *layout;
+    if (!header || !(layout = header->mapLayout))
+        return FALSE;
+    if (!XgbaAutoIsSpill(layout))
+        return TRUE;
+    if (!header->mapLayoutId || GetMapLayout(header->mapLayoutId) != layout
+        || layout->width <= 0 || layout->height <= 0
+        || (u32)layout->width > (XGBA_FIELD_CHUNK / 2u) / (u32)layout->height)
+        return FALSE;
+    length = (u32)layout->width * (u32)layout->height * 2u;
+    XgbaExpansionMakeLayoutId(base, 'm', header->mapLayoutId);
+    if (!XgbaExpansionChunkId(page, base, 0u))
+        return FALSE;
+    received = XgbaExpansionPageAcquire(page, length);
+    XgbaExpansionPageRelease();
+    return received == length;
+}
+
+""".replace("@IDS@",",".join(map(str,ids))).replace("@LINKS@",",".join(links))
+    field=_one(field,"static inline u16 GetBorderBlockAt(int x, int y)",body+
+               "static inline u16 GetBorderBlockAt(int x, int y)","auto spill preflight")
+    sig="static s8 GetWarpEventAtPosition(struct MapHeader *, u16, u16, u8);"
+    avatar=_one(avatar,sig,"extern bool8 XgbaAutoGridAvailable(const struct MapHeader *);\n"
+                 "extern bool8 XgbaAutoNeedsIngressProbe(u8 group, u8 number);\n"+sig,
+                "auto spill ingress prototype")
+    orig="            if (warpEvent->elevation == elevation || warpEvent->elevation == ELEVATION_TRANSITION)\n                return i;"
+    avatar=_one(avatar,orig,"""            if (warpEvent->elevation == elevation || warpEvent->elevation == ELEVATION_TRANSITION)
+            {
+                if (XgbaAutoNeedsIngressProbe(warpEvent->mapGroup, warpEvent->mapNum)
+                 && !XgbaAutoGridAvailable(Overworld_GetMapHeaderByGroupAndId(warpEvent->mapGroup, warpEvent->mapNum)))
+                    return WARP_ID_NONE;
+                return i;
+            }""","automatic spill ingress")
+    return field,avatar
+
+
+@contextmanager
+def stage_build(project,grids,spill,cold_recovery=False):
+    spill_ids={e.index for e in spill}
+    paths=[project/"src"/n for n in ("fieldmap.c","field_control_avatar.c")]
+    initial=[p.read_text() for p in paths]
+    links=[f"((MAP_GROUP({x.map_id})<<8)|MAP_NUM({x.map_id}))" if x.index in spill_ids else "0xFFFFu"
+            for x in grids if x.map_id] or ["0xFFFFu"]
+    generated=native_changes(*initial,[x.index if x.index in spill_ids else 0 for x in grids],links)
+    if cold_recovery:
+        from xgba_porymap_cold_recovery import patch_cold_continue
+        paths.append(project/"src"/"overworld.c")
+        initial.append(paths[-1].read_text())
+        field, overworld=patch_cold_continue(generated[0],initial[-1])
+        generated=(field,generated[1],overworld)
+    try:
+        for p,s in zip(paths,generated):
+            p.write_text(s)
+        for grid in spill:
+            p=project/grid.path
+            need(p.read_bytes()==grid.payload,"source grid changed during build")
+            p.write_bytes(STUB)
+        yield
+    finally:
+        for p,s in zip(paths,initial):
+            p.write_text(s)
+        for grid in spill:
+            (project/grid.path).write_bytes(grid.payload)
+
+
+def compile_cart(project,grids,spill,jobs,cold_recovery=False):
+    with patched_source(project,"emerald"),stage_build(project,grids,spill,cold_recovery):
+        subprocess.run(["make","emerald",f"-j{jobs}"],cwd=project,check=True)
+    return linked_payload(project/"pokeemerald.elf")
+
+
+def emit(project,output,fixed,resident,spill,final,predicted):
+    # The output lock is independent of the project lock: two projects can
+    # target the same destination. Stage on the destination filesystem.
+    output=output.resolve()
+    with build_lock(output, kind="output"):
+        need(not output.exists(),"choose a fresh output directory")
+        output.parent.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".xgba-publish-",dir=output.parent) as tmp:
+            staged=Path(tmp)/"bundle"
+            stats=_emit_bundle(project,staged,fixed,resident,spill,final,predicted)
+            need(not output.exists(),"output appeared during publication")
+            staged.rename(output)
+            return stats
+
+
+def _emit_bundle(project,output,fixed,resident,spill,final,predicted):
+    output.mkdir()
+    rom=(project/"pokeemerald.gba").read_bytes()
+    need(0<final<=len(rom)<=WINDOW,"invalid linked ROM size")
+    (output/"creator.gba").write_bytes(rom)
+    entries=[]
+    with (output/"creator-grid.bin").open("xb") as f:
+        for grid in spill:
+            need(grid.payload not in rom,"a spilled cartridge payload still exists in the ROM")
+            at=f.tell()
+            f.write(grid.payload)
+            entries.append(dict(id=f"rhh.m.{grid.index:04x}.00",offset=at,logical_offset=WINDOW+at,
+                                length=len(grid.payload),sha256=sha(grid.payload),map_id=grid.map_id))
+    metadata=dict(format="xgba-resource-manifest",version=1,
+                  source_identity=dict(id="rhh-emerald-expansion-1.17.2",sha256=sha(rom)),
+                  data_file="creator-grid.bin",resources=entries)
+    (output/"creator-grid.json").write_text(json.dumps(metadata,indent=2)+"\n")
+    stats=dict(window_bytes=WINDOW,measured_fixed_linked_bytes=fixed,
+               measured_post_spill_bytes=final,estimated_post_spill_bytes=predicted,
+               would_be_linked_bytes_without_any_spill=fixed+sum(x.cost for x in resident+spill),
+               retained_grid_count=len(resident),spilled_grid_count=len(spill),
+               sidecar_physical_bytes=(output/"creator-grid.bin").stat().st_size,
+               spilled_linked_rooms=[r for r in entries if r["map_id"]])
+    (output/"overflow-proof.json").write_text(json.dumps(stats,indent=2)+"\n")
+    return stats
+
+
+
+@contextmanager
+def build_lock(root, *, kind="source"):
+    """Keep cooperating invocations from racing a source or destination."""
+    lock_root = Path(tempfile.gettempdir()) / f"xgba-build-locks-{os.getuid()}"
+    lock_root.mkdir(mode=0o700, exist_ok=True)
+    need(lock_root.stat().st_uid == os.getuid() and not lock_root.is_symlink(),
+         "invalid creator build lock directory")
+    key = sha(os.fsencode(root.resolve()))
+    path = lock_root / (key if kind == "source" else "output-" + key)
+    with path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            message = ("this output is already being published; retry after it finishes"
+                       if kind == "output" else "this source project is already building; retry after it finishes")
+            raise ValueError(message) from exc
+        yield
+
+def build_bundle(source, output, *, jobs=4, cold_recovery=False, cedar_native_guide=False):
+    """Build a saved project without modifying its authoring tree."""
+    root=source.resolve()
+    out=output.resolve()
+    need(not out.exists() and not out.is_relative_to(root),"choose a fresh output outside the source project")
+    with build_lock(root), creator_snapshot(root) as (snapshot, check_current):
+        grids=discover(snapshot, cedar_native_guide=cedar_native_guide)
+        # A real native measuring link with 4-byte source stubs for every candidate.
+        # This probe is never booted or published. Full grids remain in authoring files.
+        fixed=compile_cart(snapshot,grids,grids,jobs,cold_recovery)
+        resident,spill,predicted=decide(grids,fixed)
+        final=compile_cart(snapshot,grids,spill,jobs,cold_recovery)
+        need(abs(final-predicted)<=32 and final<=WINDOW,"ROM link differed materially from the fixed-footprint spill plan")
+        check_current()
+        return emit(snapshot,out,fixed,resident,spill,final,predicted)
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--source",type=Path,required=True,help="saved Porymap-format authoring Git project")
+    p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--jobs",type=int,default=4)
+    p.add_argument("--cold-recovery",action="store_true")
+    p.add_argument("--cedar-native-guide",action="store_true",
+                   help="allow the verified Cedar guide shape; keep its map events and scripts resident")
+    a=p.parse_args()
+    stats=build_bundle(a.source,a.output,jobs=a.jobs,cold_recovery=a.cold_recovery,
+                       cedar_native_guide=a.cedar_native_guide)
+    print(json.dumps(stats,indent=2))
+
+
+if __name__=="__main__":
+    main()

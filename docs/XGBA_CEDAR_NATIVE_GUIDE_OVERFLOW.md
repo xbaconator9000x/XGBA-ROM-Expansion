@@ -1,0 +1,110 @@
+# Creator demo checkpoint: resident Cedar guide, external layout
+This preview supports the pinned Emerald Cedar Room fixture, not arbitrary Porymap projects. It combines the authored room with the automatic grid overflow builder and uses the existing guide validator (one static non-trainer with an ordinary native interaction script and an empty map-entry table). The script must be self-contained native game code; the prior external-gift-data glue is not added by this builder. Moving the guide in the saved Porymap project does not affect that split. The capacity measurement and spill planner externalise the block grid only. Native assembly retains the authored object metadata and script. Return/inbound warps must be explicit and reciprocal. Shared events/scripts, dynamic returns, seamless connections, coordinate/background events and active map-entry scripts are not supported.
+
+Host regression verifies opt-in scope, grid-only stubbing, preserved authoring files, and refusal of unsupported transitions. Existing pack ABI and automatic spill order are unchanged. The prior native replay proof and remaining limits are below.
+
+## Build the supplied editable fixture
+
+This preview targets Linux with Python 3.10+, Git, make and the pinned
+Emerald ARM toolchain and build dependencies (including libpng development
+headers). The [Porymap 6.3.1 release](https://github.com/huderlem/porymap/releases/tag/6.3.1)
+does not ship a Linux binary. Follow the upstream
+[Linux build or package instructions](https://github.com/huderlem/porymap/blob/139eda9/INSTALL.md)
+and verify the installed editor is stock version 6.3.1. From your XGBA
+checkout, create the editable fixture once:
+
+```sh
+git clone https://github.com/rh-hideout/pokeemerald-expansion.git ../cedar-project
+git -C ../cedar-project checkout --detach 79dd436920845ebc145577649de624f65298c209
+python3 tools/xgba_porymap_overflow_fixture.py ../cedar-project --native-guide
+```
+
+Open `../cedar-project` in Porymap. Edit Cedar Room and save your changes.
+From the same XGBA checkout, build:
+
+```sh
+python3 tools/xgba_creator.py build ../cedar-project ../cedar-build
+```
+
+Choose a new bundle folder for each successful build. The command enables safe
+Continue recovery and automatically places eligible grids in the sidecar;
+you don't select rooms to spill or edit the ROM. Keep `creator.gba`,
+`creator-grid.bin` and `creator-grid.json` together. This creates the preview
+bundle, not an emulator installation. The pinned headless replay procedure is
+below; running the bundle in stock mGBA is not supported.
+
+Porymap 6.3.1 [script actions](https://github.com/huderlem/porymap/blob/139eda9/docsrc/manual/scripting-capabilities.rst#L1915)
+run JavaScript callbacks inside the editor. The
+[exposed utility API](https://github.com/huderlem/porymap/blob/139eda9/include/scriptutility.h#L26)
+doesn't provide a builder process launcher. This workflow uses unmodified
+Porymap rather than requiring a fork or repurposing the external editor.
+
+Move the guide to another open elevation-3 tile and edit a shelf to distinguish
+the saved layout. The script gives one Nest Ball, sets the demo flag only if the
+bag accepts the item, and does not grant a duplicate. The demo reserves
+`FLAG_UNUSED_0x91F` from the pinned base; choose a dedicated unused flag if
+porting to a different game. Save your edits before building and choose a new output directory outside the
+project. The builder copies saved files to a separate temporary Git checkout;
+it never writes measuring stubs or patches into the editor project. It carries
+tracked source and new non-ignored files under data, graphics and sound, not
+ignored build products. If saved inputs change during the build, no bundle is
+published. Killing the build can leave its temporary checkout but not altered
+authoring files. Concurrent builders for the same source are refused.
+
+## Combined native replay (development only)
+
+On the pinned Emerald base, the generated fixture with the resident guide
+linked at **33,554,172 bytes** (260 bytes spare). The same measuring plan
+estimated 33,962,712 bytes all-resident. It spilled 30 grids; Cedar's 338 bytes
+were read from pack offset 408,320 / logical address 33,962,752 and checked
+against the live native map buffer.
+
+With ordinary mGBA key input, the guide awarded one Nest Ball. After native
+Save and a separate process selecting Continue, the same room loaded and the
+guide refused a duplicate. The completed Flash generation contained one more
+Nest Ball and the now-set quest flag. Missing and corrupted packs both routed
+to the safe Littleroot warning and left the complete Flash image unchanged.
+
+The default four-file bundle cannot run this replay by itself. The temporary
+build checkout is removed after publication, so a developer must separately
+retain the linker map from the matching build before it is cleaned up.
+
+The source-only replay tools are in `evidence/cedar-creator-native/`. Apply
+its witness patch only to a disposable replay checkout before building the
+pinned mGBA harness. Pass the resulting binary as `--emulator` to `replay.py`,
+with the auto-spill output as `--bundle` and the Emerald linker map as
+`--linker-map`. Running with `save.keys` from a known compatible Littleroot
+test save at (10,4) into `guide-save` yields a private replay save. Run
+`continue.keys` from that save in three new capture directories named
+`cold-valid`, `cold-missing`, and `cold-corrupt`. For the last two, override
+`--data-file` with a nonexistent path and a copy with a byte flipped within
+Cedar's manifest-defined range, respectively; keep the manifest untouched.
+Run `assert_replays.py` with the parent of those capture directories and the
+original test save. Replay captures contain saves and stay local.
+
+The `6b94c75` builder also passed a New Game replay from blank Flash, with
+ordinary controls through the intro, the Cedar gift and native Save. The
+saved Flash had exactly one Nest Ball and the claim flag set. Three new
+emulator processes confirmed the normal Continue, missing pack and corrupted
+pack outcomes above. The source-only command below reproduces that run;
+it creates blank Flash locally and takes no seed save. The one-command
+creator wrapper was host-tested separately. No fresh stock Porymap GUI edit
+was tested in either replay.
+
+```sh
+python evidence/cedar-creator-native/replay-new-game.py \
+  --bundle BUILT_BUNDLE --linker-map MATCHING_LINKER_MAP \
+  --emulator PATCHED_MGBA --capture NEW_PRIVATE_DIRECTORY
+```
+
+The included key sequence has 34,106 frames. Its western approach to the lab
+avoids the wandering NPC that can block the eastern walk.
+
+
+A completed bundle appears at the requested path only after every file is
+written and checked. An ordinary validation or I/O failure cleans temporary
+files and leaves the requested path free for retry. A killed process may leave
+a hidden staging directory, not a published bundle. Use a private output
+parent on a local filesystem; do not create or modify that destination from
+another tool during publication. Concurrent XGBA publishers running as the same
+user are refused, including builds from different projects.

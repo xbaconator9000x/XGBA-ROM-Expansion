@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Build the XGBA Emerald creator preview from your saved Porymap project."""
+
+import argparse
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+
+def preflight(project, bundle):
+    if sys.platform != "linux":
+        raise ValueError("this creator preview is supported on Linux only")
+    if not all((project / path).is_file() for path in
+               ("Makefile", "data/layouts/layouts.json", "data/maps/map_groups.json")):
+        raise ValueError("open and save your project in Porymap, then pass its Emerald project folder")
+    if bundle.exists() or bundle.is_relative_to(project):
+        raise ValueError("choose a new bundle folder outside your project")
+    missing = [name for name in ("git", "make") if not shutil.which(name)]
+    if missing:
+        raise ValueError("install these tools and try again: " + ", ".join(missing))
+
+
+def build(project, bundle):
+    from xgba_porymap_auto_spill import build_bundle
+    return build_bundle(project, bundle, cold_recovery=True, cedar_native_guide=True)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    build_cmd = commands.add_parser("build", help="build a saved Porymap project")
+    build_cmd.add_argument("project", type=Path, help="folder opened in Porymap")
+    build_cmd.add_argument("bundle", type=Path, help="new output folder outside the project")
+    args = parser.parse_args(argv)
+    try:
+        project, bundle = args.project.resolve(), args.bundle.resolve()
+        preflight(project, bundle)
+        print("Building saved Porymap files. XGBA will choose which grids to spill.", file=sys.stderr, flush=True)
+        stats = build(project, bundle)
+    except subprocess.CalledProcessError as exc:
+        cmd = Path(exc.cmd[0]).name if isinstance(exc.cmd, (tuple, list)) else "subprocess"
+        if cmd == "git":
+            detail = "Use the supported Emerald Git checkout, not a source archive. See the creator guide."
+        else:
+            detail = "Check the build output above and the pinned Emerald toolchain instructions."
+        print(f"XGBA: {cmd} failed (exit {exc.returncode}). {detail}", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, RuntimeError) as exc:
+        message = str(exc)
+        if message == "unverified Porymap project commit":
+            from xgba_expansion_map_pages import ROOT_TAG_SHA
+            message = f"Use the supported Emerald revision {ROOT_TAG_SHA}. See the creator guide."
+        print(f"XGBA: {message}", file=sys.stderr)
+        return 1
+
+    print(f"Bundle ready: {bundle}")
+    print(f"{stats['spilled_grid_count']} external grids; {stats['measured_post_spill_bytes']:,} linked ROM bytes.")
+    print("Keep creator.gba, creator-grid.bin, and creator-grid.json together.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
