@@ -225,7 +225,22 @@ def compile_cart(project,grids,spill,jobs,cold_recovery=False):
 
 
 def emit(project,output,fixed,resident,spill,final,predicted):
-    output.mkdir(parents=True,exist_ok=False)
+    # The output lock is independent of the project lock: two projects can
+    # target the same destination. Stage on the destination filesystem.
+    output=output.resolve()
+    with build_lock(output, kind="output"):
+        need(not output.exists(),"choose a fresh output directory")
+        output.parent.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".xgba-publish-",dir=output.parent) as tmp:
+            staged=Path(tmp)/"bundle"
+            stats=_emit_bundle(project,staged,fixed,resident,spill,final,predicted)
+            need(not output.exists(),"output appeared during publication")
+            staged.rename(output)
+            return stats
+
+
+def _emit_bundle(project,output,fixed,resident,spill,final,predicted):
+    output.mkdir()
     rom=(project/"pokeemerald.gba").read_bytes()
     need(0<final<=len(rom)<=WINDOW,"invalid linked ROM size")
     (output/"creator.gba").write_bytes(rom)
@@ -253,18 +268,21 @@ def emit(project,output,fixed,resident,spill,final,predicted):
 
 
 @contextmanager
-def build_lock(root):
-    """Keep simultaneous invocations from reading another build's grid stubs."""
+def build_lock(root, *, kind="source"):
+    """Keep cooperating invocations from racing a source or destination."""
     lock_root = Path(tempfile.gettempdir()) / f"xgba-build-locks-{os.getuid()}"
     lock_root.mkdir(mode=0o700, exist_ok=True)
     need(lock_root.stat().st_uid == os.getuid() and not lock_root.is_symlink(),
          "invalid creator build lock directory")
-    path = lock_root / sha(os.fsencode(root.resolve()))
+    key = sha(os.fsencode(root.resolve()))
+    path = lock_root / (key if kind == "source" else "output-" + key)
     with path.open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
-            raise ValueError("this source project is already building; retry after it finishes") from exc
+            message = ("this output is already being published; retry after it finishes"
+                       if kind == "output" else "this source project is already building; retry after it finishes")
+            raise ValueError(message) from exc
         yield
 
 def main():

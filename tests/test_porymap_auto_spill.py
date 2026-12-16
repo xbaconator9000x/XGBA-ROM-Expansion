@@ -40,3 +40,52 @@ class BuildLock(unittest.TestCase):
                         self.fail("overlap must not enter staging")
             with build_lock(root):
                 pass
+
+
+class BundlePublication(unittest.TestCase):
+    def test_late_validation_refuses_partial_bundle_then_same_path_retries(self):
+        import hashlib
+        import json
+        from tempfile import TemporaryDirectory
+        from xgba_porymap_auto_spill import emit
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "project"
+            project.mkdir()
+            cart = b"abcdefgh"
+            (project / "pokeemerald.gba").write_bytes(cart)
+            out = root / "bundle"
+            keep = Grid(1, None, "unused", 1, 2, b"KEEP")
+            bad = Grid(2, "MAP_TEST", "unused", 1, 2, b"abcd")
+            with self.assertRaisesRegex(ValueError, "payload still exists"):
+                emit(project, out, 4, [], [keep, bad], 8, 8)
+            self.assertFalse(out.exists())
+            self.assertFalse(list(root.glob(".xgba-publish-*")))
+
+            good = Grid(2, "MAP_TEST", "unused", 1, 2, b"GOOD")
+            stats = emit(project, out, 4, [], [keep, good], 8, 8)
+            self.assertEqual({p.name for p in out.iterdir()}, {
+                "creator.gba", "creator-grid.bin", "creator-grid.json", "overflow-proof.json",
+            })
+            self.assertEqual((out / "creator.gba").read_bytes(), cart)
+            self.assertEqual((out / "creator-grid.bin").read_bytes(), b"KEEPGOOD")
+            metadata = json.loads((out / "creator-grid.json").read_text())
+            self.assertEqual(metadata["source_identity"]["sha256"], hashlib.sha256(cart).hexdigest())
+            self.assertEqual(metadata["resources"][1]["offset"], 4)
+            self.assertEqual(metadata["resources"][1]["logical_offset"], WINDOW + 4)
+            self.assertEqual(json.loads((out / "overflow-proof.json").read_text()), stats)
+            with self.assertRaisesRegex(ValueError, "fresh output"):
+                emit(project, out, 4, [], [good], 8, 8)
+            self.assertEqual((out / "creator-grid.bin").read_bytes(), b"KEEPGOOD")
+
+    def test_concurrent_publication_target_refused(self):
+        from tempfile import TemporaryDirectory
+        from xgba_porymap_auto_spill import build_lock, emit
+
+        with TemporaryDirectory() as directory:
+            out = Path(directory) / "bundle"
+            with build_lock(out, kind="output"):
+                with self.assertRaisesRegex(ValueError, "already being published"):
+                    emit(Path(directory), out, 0, [], [], 0, 0)
+            self.assertFalse(out.exists())

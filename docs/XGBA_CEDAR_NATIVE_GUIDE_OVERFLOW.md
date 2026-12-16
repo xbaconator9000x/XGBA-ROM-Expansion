@@ -61,3 +61,12 @@ original test save. Replay captures contain saves and stay local.
 This replay tests a generated Porymap-format project, not a freshly saved
 GUI edit. It starts from a compatible existing test Flash save, not from
 a clean New Game. Both points remain outside this combined check.
+
+
+A completed bundle appears at the requested path only after every file is
+written and checked. An ordinary validation or I/O failure cleans temporary
+files and leaves the requested path free for retry. A killed process may leave
+a hidden staging directory, not a published bundle. Use a private output
+parent on a local filesystem; do not create or modify that destination from
+another tool during publication. Concurrent XGBA publishers running as the same
+user are refused, including builds from different projects.
