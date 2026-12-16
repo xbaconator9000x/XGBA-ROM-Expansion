@@ -39,7 +39,7 @@ index 0d986d4..43b6e01 100644
 +        const uint32_t grid_symbol=layout_symbol ? (uint32_t)parse_number(layout_symbol) : 0u;
 +        unsigned mask,count,frame=0u;
 +        while (keys && fscanf(keys,"%u %u",&mask,&count)==2) {
-+            if (mask>1023u || count>10000u || count>20000u-frame) fail("creator input range");
++            if (mask>1023u || count>10000u || count>36000u-frame) fail("creator input range");
 +            core->setKeys(core,mask);
 +            for (unsigned j=0;j<count;++j,++frame) {
 +                core->runFrame(core);

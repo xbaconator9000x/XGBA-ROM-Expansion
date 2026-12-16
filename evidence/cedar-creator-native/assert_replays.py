@@ -28,10 +28,14 @@ def gift(data):
     return generation, count, claimed
 
 
-def verify(root, seed):
+def verify(root, seed, *, blank=False):
     original = flash_data(seed)
     after = flash_data(root / "guide-save/replay.sav")
-    gen, count, flag = gift(original)
+    if blank:
+        assert original == b"\xff" * 0x20000
+        gen, count, flag = 0, 0, False
+    else:
+        gen, count, flag = gift(original)
     assert not flag
     assert gift(after) == (gen + 1, count + 1, True)
     for phase in ("cold-valid", "cold-missing", "cold-corrupt"):

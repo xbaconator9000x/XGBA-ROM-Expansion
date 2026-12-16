@@ -82,9 +82,23 @@ Cedar's manifest-defined range, respectively; keep the manifest untouched.
 Run `assert_replays.py` with the parent of those capture directories and the
 original test save. Replay captures contain saves and stay local.
 
-This replay tests a generated Porymap-format project, not a freshly saved
-GUI edit. It starts from a compatible existing test Flash save, not from
-a clean New Game. Both points remain outside this combined check.
+The `6b94c75` builder also passed a New Game replay from blank Flash, with
+ordinary controls through the intro, the Cedar gift and native Save. The
+saved Flash had exactly one Nest Ball and the claim flag set. Three new
+emulator processes confirmed the normal Continue, missing pack and corrupted
+pack outcomes above. The source-only command below reproduces that run;
+it creates blank Flash locally and takes no seed save. The one-command
+creator wrapper was host-tested separately. No fresh stock Porymap GUI edit
+was tested in either replay.
+
+```sh
+python evidence/cedar-creator-native/replay-new-game.py \
+  --bundle BUILT_BUNDLE --linker-map MATCHING_LINKER_MAP \
+  --emulator PATCHED_MGBA --capture NEW_PRIVATE_DIRECTORY
+```
+
+The included key sequence has 34,106 frames. Its western approach to the lab
+avoids the wandering NPC that can block the eastern walk.
 
 
 A completed bundle appears at the requested path only after every file is
