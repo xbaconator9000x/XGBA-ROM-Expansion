@@ -30,3 +30,34 @@ bag accepts the item, and does not grant a duplicate. The demo reserves
 porting to a different game. Never run staging against a checkout with
 unsaved edits or reuse an existing output directory. Concurrent builds
 against the same source path are refused by the CLI.
+
+## Combined native replay
+
+On the pinned Emerald base, the generated fixture with the resident guide
+linked at **33,554,172 bytes** (260 bytes spare). The same measuring plan
+estimated 33,962,712 bytes all-resident. It spilled 30 grids; Cedar's 338 bytes
+were read from pack offset 408,320 / logical address 33,962,752 and checked
+against the live native map buffer.
+
+With ordinary mGBA key input, the guide awarded one Nest Ball. After native
+Save and a separate process selecting Continue, the same room loaded and the
+guide refused a duplicate. The completed Flash generation contained one more
+Nest Ball and the now-set quest flag. Missing and corrupted packs both routed
+to the safe Littleroot warning and left the complete Flash image unchanged.
+
+The source-only replay tools are in `evidence/cedar-creator-native/`. Apply
+its witness patch only to a disposable replay checkout before building the
+pinned mGBA harness. Pass the resulting binary as `--emulator` to `replay.py`,
+with the auto-spill output as `--bundle` and the Emerald linker map as
+`--linker-map`. Running with `save.keys` from a known compatible Littleroot
+test save at (10,4) into `guide-save` yields a private replay save. Run
+`continue.keys` from that save in three new capture directories named
+`cold-valid`, `cold-missing`, and `cold-corrupt`. For the last two, override
+`--data-file` with a nonexistent path and a copy with a byte flipped within
+Cedar's manifest-defined range, respectively; keep the manifest untouched.
+Run `assert_replays.py` with the parent of those capture directories and the
+original test save. Replay captures contain saves and stay local.
+
+This replay tests a generated Porymap-format project, not a freshly saved
+GUI edit. It starts from a compatible existing test Flash save, not from
+a clean New Game. Both points remain outside this combined check.

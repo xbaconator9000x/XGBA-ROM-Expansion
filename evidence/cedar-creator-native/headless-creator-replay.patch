@@ -1,0 +1,105 @@
+diff --git a/integration/mgba/xgba_mgba_headless.c b/integration/mgba/xgba_mgba_headless.c
+index 0d986d4..43b6e01 100644
+--- a/integration/mgba/xgba_mgba_headless.c
++++ b/integration/mgba/xgba_mgba_headless.c
+@@ -722,7 +722,7 @@ int main(int argc, char **argv)
+     uint64_t offset = parse_number(argv[6]), length = parse_number(argv[7]);
+     uint64_t frames = parse_number(argv[9]);
+     uint64_t probe = parse_number(argv[10]);
+-    if (offset <= (uint64_t)32*1024*1024 ||
++    if ((!getenv("XGBA_CREATOR_COMPACT_PACK") && offset <= (uint64_t)32*1024*1024) ||
+         length == 0 || length > XGBA_R7_MAX_GUEST_BYTES ||
+         offset > INT64_MAX || offset > UINT64_MAX-length ||
+         frames == 0 || frames > 36000 || probe > UINT32_MAX)
+@@ -735,7 +735,7 @@ int main(int argc, char **argv)
+         fail("R10 second resource outside bounded sidecar contract");
+     for(unsigned i=0;i<extra_count;++i) {
+         const struct ExtraResourceFile *e=&extras[i];
+-        if(e->offset<=32u*1024u*1024u || e->offset>INT64_MAX ||
++        if((!getenv("XGBA_CREATOR_COMPACT_PACK") && e->offset<=32u*1024u*1024u) || e->offset>INT64_MAX ||
+            !e->length || e->length>XGBA_R7_MAX_GUEST_BYTES ||
+            e->offset>UINT64_MAX-e->length ||
+            !strcmp(e->id,argv[5]) || (second_id && !strcmp(e->id,second_id)))
+@@ -820,10 +820,82 @@ int main(int argc, char **argv)
+         if (!mCoreLoadSaveFile(core,expansion_flash_save,false))
+             fail("RHH could not attach the on-disk native Flash file");
+     }
++    const char *creator_save=getenv("XGBA_CREATOR_SAVE");
++    if (creator_save && !mCoreLoadSaveFile(core,creator_save,false))
++        fail("creator replay save unavailable");
+     core->reset(core);
+     struct GBA *gba = (struct GBA *)core->board;
+     if (!gba) fail("mGBA GBA board inaccessible");
+     gba->xgbaDevice = &device; /* opt-in per emulator instance; no global */
++    const char *creator_replay=getenv("XGBA_CREATOR_REPLAY");
++    if (creator_replay) {
++        FILE *keys=fopen(creator_replay,"r");
++        const char *dir=getenv("XGBA_CREATOR_CAPTURE");
++        const char *layout_symbol=getenv("XGBA_CREATOR_GRID_SYMBOL");
++        const uint32_t grid_symbol=layout_symbol ? (uint32_t)parse_number(layout_symbol) : 0u;
++        unsigned mask,count,frame=0u;
++        while (keys && fscanf(keys,"%u %u",&mask,&count)==2) {
++            if (mask>1023u || count>10000u || count>20000u-frame) fail("creator input range");
++            core->setKeys(core,mask);
++            for (unsigned j=0;j<count;++j,++frame) {
++                core->runFrame(core);
++                if (dir && frame%5u==0u) {
++                    char path[1024];
++                    if (snprintf(path,sizeof(path),"%s/lcd-%05u.png",dir,frame)>=(int)sizeof(path))
++                        fail("creator capture name too long");
++                    save_native_frame(core,path);
++                }
++            }
++            uint32_t sb=probe ? core->busRead32(core,(uint32_t)probe) : 0;
++            if (sb>=0x02000000u && sb<0x0203fff0u)
++                printf("frame=%u keys=%u map=%u:%u xy=%u,%u reads=%u fails=%u\n",frame,mask,
++                    core->busRead8(core,sb+4),core->busRead8(core,sb+5),
++                    core->busRead16(core,sb),core->busRead16(core,sb+2),
++                    device.successful_reads,device.failed_reads);
++            const char *p2=getenv("XGBA_CREATOR_SAVE2_SYMBOL");
++            if (p2 && sb>=0x02000000u && sb<0x0203fff0u) {
++                const uint32_t sb2=core->busRead32(core,(uint32_t)parse_number(p2));
++                if (sb2>=0x02000000u && sb2<0x0203fff0u) {
++                    const unsigned key=core->busRead16(core,sb2+0xACu);
++                    unsigned qty=0;
++                    for (unsigned slot=0;slot<16u;slot++) {
++                        uint32_t entry=sb+0x650u+4u*slot;
++                        if (core->busRead16(core,entry)==8u)
++                            qty += core->busRead16(core,entry+2u)^key;
++                    }
++                    printf("QUEST frame=%u flag=%d nest_balls=%u\n",frame,
++                        !!(core->busRead8(core,sb+0x1270u+(0x2Fu/8u)) & (1u<<(0x2Fu%8u))),qty);
++                }
++            }
++            if (grid_symbol && sb>=0x02000000u && sb<0x0203fff0u &&
++                core->busRead8(core,sb+4)==1u && core->busRead8(core,sb+5)==5u) {
++                unsigned stride=core->busRead32(core,grid_symbol);
++                unsigned height=core->busRead32(core,grid_symbol+4u);
++                uint32_t map=core->busRead32(core,grid_symbol+8u);
++                uint8_t bytes[338], digest[32];
++                if (!stride && !height && !map) continue;
++                if (stride!=28u || height!=27u || map<0x02000000u || map>0x0203ffffu-2u*stride*height)
++                    fail("creator live grid bounds not expected");
++                for (unsigned i=0;i<169u;++i) {
++                    const uint16_t word=core->busRead16(core,map+2u*((i/13u+7u)*stride+i%13u+7u));
++                    bytes[i*2u]=word&255u;
++                    bytes[i*2u+1u]=word>>8;
++                }
++                XgbaProviderSha256(bytes,sizeof(bytes),digest);
++                if (memcmp(resource.digest,digest,32))
++                    fail("creator live map grid differs from external source digest");
++                printf("LIVE_CEDAR_GRID_MATCH frame=%u bytes=%zu\n",frame,sizeof(bytes));
++            }
++        }
++        if (!keys || !feof(keys)) fail("creator replay invalid");
++        fclose(keys);
++        if (screenshot) save_native_frame(core,screenshot);
++        gba->xgbaDevice=NULL;
++        mCoreConfigDeinit(&core->config);
++        core->deinit(core);
++        free(video);free(rom);free(extras);
++        return 0;
++    }
+     for (uint64_t frame=0; frame<frames; ++frame) {
+         if (expansion_flash_phase && strcmp(expansion_flash_phase,"write")) break;
+         core->runFrame(core);
