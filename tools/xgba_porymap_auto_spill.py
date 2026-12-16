@@ -17,6 +17,7 @@ import tempfile
 from xgba_expansion_map_pages import PAGE, ROOT_TAG_SHA, WINDOW, safe_source_path
 from xgba_expansion_source_adapter import _one, patched_source
 from xgba_porymap_creator import changed_paths, read, read_plan, need, sha
+from xgba_porymap_snapshot import creator_snapshot
 
 ROM_START=0x08000000
 STUB=b"\0\0\0\0"
@@ -287,7 +288,7 @@ def build_lock(root, *, kind="source"):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--source",type=Path,required=True,help="writable Porymap-format project or disposable build copy")
+    p.add_argument("--source",type=Path,required=True,help="saved Porymap-format authoring Git project")
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--jobs",type=int,default=4)
     p.add_argument("--cold-recovery",action="store_true")
@@ -297,15 +298,16 @@ def main():
     root=a.source.resolve()
     out=a.output.resolve()
     need(not out.exists() and not out.is_relative_to(root),"choose a fresh output outside the source project")
-    with build_lock(root):
-        grids=discover(root, cedar_native_guide=a.cedar_native_guide)
+    with build_lock(root), creator_snapshot(root) as (snapshot, check_current):
+        grids=discover(snapshot, cedar_native_guide=a.cedar_native_guide)
         # A real native measuring link with 4-byte source stubs for every candidate.
         # This probe is never booted or published. Full grids remain in authoring files.
-        fixed=compile_cart(root,grids,grids,a.jobs,a.cold_recovery)
+        fixed=compile_cart(snapshot,grids,grids,a.jobs,a.cold_recovery)
         resident,spill,predicted=decide(grids,fixed)
-        final=compile_cart(root,grids,spill,a.jobs,a.cold_recovery)
+        final=compile_cart(snapshot,grids,spill,a.jobs,a.cold_recovery)
         need(abs(final-predicted)<=32 and final<=WINDOW,"ROM link differed materially from the fixed-footprint spill plan")
-        print(json.dumps(emit(root,out,fixed,resident,spill,final,predicted),indent=2))
+        check_current()
+        print(json.dumps(emit(snapshot,out,fixed,resident,spill,final,predicted),indent=2))
 
 if __name__=="__main__":
     main()
