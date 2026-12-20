@@ -65,6 +65,14 @@ os.write(save, b'S' * 131072)
         self.assertIn("Stock mGBA cannot load the sidecar", self.launch().stderr)
         self.assertFalse(self.save.exists())
 
+    def test_reopens_flashes_with_or_without_mgba_rtc_footer(self):
+        for size in (131072, 131088):
+            with self.subTest(size=size):
+                original = b"B" * size
+                self.save.write_bytes(original)
+                self.assertEqual((run := self.launch()).returncode, 0, run.stderr)
+                self.assertEqual(self.save.read_bytes()[131072:], original[131072:])
+
     def test_only_one_instance_and_no_linked_save(self):
         import fcntl
         with self.save.open("w+b") as handle:

@@ -39,7 +39,7 @@ def play(bundle, emulator=None):
     with ExitStack() as stack:
         pack, _ = _open_regular(stack, bundle / "creator-grid.bin", os.O_RDONLY)
         save, save_stat = _open_regular(stack, bundle / "creator.sav", os.O_RDWR | os.O_CREAT)
-        if save_stat.st_nlink != 1 or save_stat.st_size not in (0, 128 * 1024):
+        if save_stat.st_nlink != 1 or save_stat.st_size not in (0, 128 * 1024, 128 * 1024 + 16):
             raise ValueError("creator.sav is not an isolated Emerald Flash save. Back it up before starting a new one.")
         try:
             fcntl.flock(save, fcntl.LOCK_EX | fcntl.LOCK_NB)

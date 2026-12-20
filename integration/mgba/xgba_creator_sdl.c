@@ -96,7 +96,7 @@ bool XgbaCreatorAttach(struct mCore *core)
     uint32_t p = le(header + 4, 4), s = le(header + 8, 4), count = le(header + 12, 4);
     if (p < 3 || s < 3 || p > INT_MAX || s > INT_MAX || p == s || count > CREATOR_SLOTS ||
         fstat((int)p, &pack) || !S_ISREG(pack.st_mode) || fstat((int)s, &save) ||
-        !S_ISREG(save.st_mode) || save.st_nlink != 1 || (save.st_size != 0 && save.st_size != 131072) ||
+        !S_ISREG(save.st_mode) || save.st_nlink != 1 || (save.st_size != 0 && save.st_size != 131072 && save.st_size != 131088) ||
         (pack.st_dev == save.st_dev && pack.st_ino == save.st_ino))
         goto fail;
     player.pack = (int)p;
