@@ -29,11 +29,12 @@ def prepare_cedar_tiles(project, grids):
     return prepare_tiles(project, grids, CEDAR_MAP)
 
 
-def prepare_tiles(project, grids, room):
+def prepare_tiles(project, grids, room, *, editor_sheet=None):
     """Convert the saved indexed sheet using the pinned engine converter.
 
     The caller owns an isolated snapshot. Restore its stock sheet only
-    after conversion, so every other Lab user and the fallback stay stock.
+    after conversion for the legacy path only; editor-only sheets use the
+    unchanged Lab fallback and are not linked into the cartridge.
     """
     need(room in (CEDAR_MAP, GALLERY_MAP), "unreviewed external secondary layout")
     legacy = room == CEDAR_MAP
@@ -46,14 +47,16 @@ def prepare_tiles(project, grids, room):
         need(safe_source_path(project, name).read_bytes() == stock_file(project, name),
              "external Cedar tiles require the original Emerald tileset declarations")
     original = stock_file(project, SHEET)
-    if not legacy:
+    if not legacy or editor_sheet:
         need(safe_source_path(project, SHEET).read_bytes() == original,
              "restore the shared Lab graphics before using the separate gallery sheet")
-    sheet = safe_source_path(project, SHEET if legacy else GALLERY_SHEET)
+    sheet = safe_source_path(project, editor_sheet or (SHEET if legacy else GALLERY_SHEET))
     authored = sheet.read_bytes()
     # Require the stock indexed layout, not a generic RGB PNG or size swap.
     need(authored[:8] == b"\x89PNG\r\n\x1a\n" and authored[8:29] == original[8:29],
          "save the Lab sheet as the original 128×256 indexed PNG")
+    if editor_sheet and authored == original:
+        return None
     need(authored != original, "the external sheet must differ from the stock Lab graphics")
     subprocess.run(["make", "-C", "tools/gbagfx"], cwd=project, check=True)
     converter = project / "tools/gbagfx/gbagfx"
@@ -67,6 +70,6 @@ def prepare_tiles(project, grids, room):
         stock = (tmp/"stock.4bpp").read_bytes()
     need(len(tiles) == SECONDARY_BYTES and len(stock) == SECONDARY_BYTES and tiles != stock,
          "use 500 GBA tiles: change artwork in the first 500 and leave tiles 501–512 transparent")
-    if legacy:
+    if legacy and not editor_sheet:
         sheet.write_bytes(original)
     return CedarTiles(selected.index, tiles, room)

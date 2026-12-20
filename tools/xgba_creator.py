@@ -40,6 +40,9 @@ def main(argv=None):
     graphics.add_argument("--external-gallery-tiles", action="store_true",
                           help="use a separate indexed sheet in Gallery 0000 only")
     build_cmd.add_argument("--jobs", type=int, default=4, choices=range(1,65), metavar="1–64")
+    art_cmd = commands.add_parser("setup-room-art", help="give the reviewed rooms separate tilesets in Porymap")
+    art_cmd.add_argument("project", type=Path, help="pinned Emerald checkout with linked rooms")
+    art_cmd.add_argument("--gallery", action="store_true", help="set up Cedar and Gallery 0000 together")
     verify_cmd = commands.add_parser("verify", help="check a built bundle before play")
     verify_cmd.add_argument("bundle", type=Path, help="folder with creator.gba and its sidecar")
     play_cmd = commands.add_parser("play", help="verify a bundle and open it in patched mGBA")
@@ -49,6 +52,17 @@ def main(argv=None):
     setup_cmd.add_argument("--build-dir", type=Path, help="override the default build/creator-player folder")
     setup_cmd.add_argument("--jobs", type=int, help="maximum parallel compiler jobs")
     args = parser.parse_args(argv)
+    if args.command == "setup-room-art":
+        from xgba_porymap_room_art import install
+        try:
+            paths = install(args.project, gallery=args.gallery)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+            print(f"XGBA: {exc}", file=sys.stderr)
+            return 1
+        for path in paths:
+            print(f"Edit this indexed PNG: {path}")
+        print("Reopen the project in Porymap. Build as usual; no external-art flags needed.")
+        return 0
     if args.command == "setup-player":
         from xgba_creator_setup import setup
         try:

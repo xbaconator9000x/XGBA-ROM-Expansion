@@ -344,15 +344,19 @@ def build_bundle(source, output, *, jobs=4, cold_recovery=False, cedar_native_gu
     out=output.resolve()
     need(not out.exists() and not out.is_relative_to(root),"choose a fresh output outside the source project")
     with build_lock(root), creator_snapshot(root) as (snapshot, check_current):
+        from xgba_porymap_room_art import lower
+        editor_sheets=lower(snapshot)
         grids=discover(snapshot, cedar_native_guide=cedar_native_guide)
         # A real native measuring link with 4-byte source stubs for every candidate.
         # This probe is never booted or published. Full grids remain in authoring files.
         secondary=()
-        if external_cedar_tiles or external_gallery_tiles:
+        if editor_sheets or external_cedar_tiles or external_gallery_tiles:
             need(cold_recovery,"external graphics require cold Continue recovery")
             from xgba_porymap_cedar_tiles import CEDAR_MAP, GALLERY_MAP, prepare_tiles
-            secondary=tuple(prepare_tiles(snapshot,grids,room) for room, enabled in
-                            ((CEDAR_MAP, external_cedar_tiles), (GALLERY_MAP, external_gallery_tiles)) if enabled)
+            secondary=tuple(sheet for room, enabled in
+                            ((CEDAR_MAP, external_cedar_tiles), (GALLERY_MAP, external_gallery_tiles))
+                            if (enabled or room in editor_sheets)
+                            and (sheet := prepare_tiles(snapshot,grids,room,editor_sheet=editor_sheets.get(room))) is not None)
         fixed=compile_cart(snapshot,grids,grids,jobs,cold_recovery,secondary)
         resident,spill,predicted=decide(grids,fixed)
         final=compile_cart(snapshot,grids,spill,jobs,cold_recovery,secondary)

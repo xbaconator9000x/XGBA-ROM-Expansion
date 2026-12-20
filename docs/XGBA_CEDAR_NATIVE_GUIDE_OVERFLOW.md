@@ -217,7 +217,9 @@ parent on a local filesystem; do not create or modify that destination from
 another tool during publication. Concurrent XGBA publishers running as the same
 user are refused, including builds from different projects.
 
-## Optional: Cedar's secondary tile graphics
+## Legacy option: Cedar's secondary tile graphics
+
+For fresh projects, use [separate room art in Porymap](#separate-room-art-in-porymap) below.
 
 This is a second supported external resource, separate from the automatic
 grid spill. It is intentionally limited to the Cedar Room fixture and the
@@ -338,3 +340,57 @@ instead displayed the recovery message outside the lab. All three
 Continue checks left the Flash contents unchanged. A changed pack byte
 was rejected before creating a save. No ROM, pack, save, or capture is
 included.
+
+## Separate room art in Porymap
+
+For a disposable pinned project with the Cedar guide fixture, run
+`python3 tools/xgba_creator.py setup-room-art PROJECT`. To prepare Cedar
+and Gallery 0000 together, generate the linked galleries fixture instead,
+then run setup with `--gallery` (replace PROJECT with your project folder):
+
+```sh
+python3 tools/xgba_porymap_linked_galleries.py PROJECT --galleries 2
+python3 tools/xgba_creator.py setup-room-art PROJECT --gallery
+```
+
+Run setup once with Porymap closed. It starts each room with a separate copy of
+the stock Lab tiles PNG and assigns a distinct secondary tileset. Edit each PNG
+at the path printed by setup, preserving its indexed format, palette order and
+128×256 canvas. Keep the last 12 tiles blank. Open or reopen PROJECT in stock
+Porymap to view the edited art and place the existing metatiles. Save the map,
+then run `python3 tools/xgba_creator.py build PROJECT NEW_BUNDLE` without the
+legacy external-tiles flags. Keep shared Lab palettes,
+metatiles and attributes unchanged; this preview does not export edits made to
+those shared definitions. Don't assign these tilesets to other layouts.
+
+The builder automatically recognises the room tilesets. In a disposable build
+copy only, it replaces the two editor-only declarations and map assignments with
+the stock Lab fallback. It places edited graphics pages in the pack and leaves
+unmodified copies resident as stock. This does not change the automatic grid
+overflow, save format or player protocol. The old hand-selected build flags
+continue to work with legacy projects.
+
+**Check the project diff after Save.** Porymap 6.3.1 can rewrite unrelated
+project JSON. In the two-room fixture it reformatted layouts, reordered
+some heal-location keys and dropped `name_clone` fields in the region-map
+metadata. Those are editor changes, not required room-art settings.
+
+**Editor and emulator check.** Upstream Porymap 6.3.1 (`139eda9`) loaded
+both distinct art files under the named secondary tilesets. A build with
+two edited sheets, without either legacy flag, generated exactly two
+16,000-byte graphics pages and retained both map grids in the ROM. The
+converted PNG bytes matched their respective pack records, not the
+cartridge. With the same ROM, starting save and button inputs, replacing
+both pages with stock art changed the native mGBA frame by 5,568 pixels in
+Cedar and 5,310 in Gallery 0000. The check used the production creator
+adapter in a headless mGBA harness, not the graphical SDL window.
+
+Using the same tilesets, a paint click and Save through Porymap's native
+widgets replaced Cedar's block at zero-based (1, 10) from `0x3202` to
+`0x322e` (potted plant, same collision/elevation). Rebuilding from that
+save with no flags kept both art records byte-identical and embedded the
+new 338-byte grid exactly once. The old grid was no longer present. The
+same mGBA inputs then showed the potted plant: only 173 Cedar pixels
+changed, within its 16×16 tile. The Gallery replay was pixel-identical.
+This exercises the saved editor map, not a source-side replacement of
+the edited block. No game binary, save, art sheet, or capture is included.

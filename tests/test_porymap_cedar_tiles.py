@@ -92,6 +92,26 @@ class CedarTilesTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "require a linked"):
                 prepare_tiles(self.root, [self.grid], GALLERY_MAP)
 
+    def test_unedited_editor_sheet_stays_stock_without_running_converter(self):
+        stock = b"\x89PNG\r\n\x1a\n" + b"header".ljust(21) + b"stock"
+        path = "data/tilesets/secondary/xgba-gallery-room/tiles.png"
+        for name, data in ((SHEET, stock), (path, stock),
+                           ("src/data/tilesets/graphics.h", b"anchor"),
+                           ("src/data/tilesets/headers.h", b"anchor")):
+            item = self.root / name
+            item.parent.mkdir(parents=True, exist_ok=True)
+            item.write_bytes(data)
+        layouts = self.root / "data/layouts/layouts.json"
+        layouts.parent.mkdir(parents=True)
+        layouts.write_text(json.dumps({"layouts": [
+            {"id": GALLERY_LAYOUT, "secondary_tileset": "gTileset_Lab"}]}))
+        grid = Grid(1, GALLERY_MAP, "unused", 2, 2, b"gallery!")
+        with patch("xgba_porymap_cedar_tiles.stock_file",
+                   side_effect=lambda root, name: stock if name == SHEET else b"anchor"), \
+             patch("xgba_porymap_cedar_tiles.subprocess.run") as convert:
+            self.assertIsNone(prepare_tiles(self.root, [grid], GALLERY_MAP, editor_sheet=path))
+            convert.assert_not_called()
+
     def test_gallery_page_addresses_its_own_grid_without_changing_player_protocol(self):
         gallery = Grid(787, GALLERY_MAP, "grid2.bin", 2, 2, b"L"*8)
         bundle = self.root/"gallery-bundle"

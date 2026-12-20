@@ -148,6 +148,7 @@ with creator_snapshot(root, revision=revision) as (snapshot, _):
 
         with patch.object(sys, "argv", ["builder", "--source", str(self.root), "--output", str(output)]), \
              patch.object(builder, "creator_snapshot", side_effect=lambda r: creator_snapshot(r, revision=self.revision)), \
+             patch("xgba_porymap_room_art.lower", return_value={}), \
              patch.object(builder, "discover", return_value=[]), \
              patch.object(builder, "compile_cart", side_effect=compile_copy), \
              patch.object(builder, "emit", side_effect=publish), redirect_stdout(StringIO()):
