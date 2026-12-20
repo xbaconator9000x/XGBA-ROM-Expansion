@@ -1,7 +1,7 @@
 """Measured-capacity automatically spilled Porymap grid proof, pinned Emerald."""
 from __future__ import annotations
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass
 import fcntl
@@ -16,7 +16,7 @@ import tempfile
 
 from xgba_expansion_map_pages import PAGE, ROOT_TAG_SHA, WINDOW, safe_source_path
 from xgba_expansion_source_adapter import _one, patched_source
-from xgba_porymap_creator import changed_paths, read, read_plan, need, sha
+from xgba_porymap_creator import changed_paths, read, read_plan, read_registry, need, sha
 from xgba_porymap_snapshot import creator_snapshot
 
 ROM_START=0x08000000
@@ -53,19 +53,20 @@ def discover(project, *, cedar_native_guide=False):
     for key in order:
         entries=base_groups[key]
         need(groups[key][:len(entries)]==entries,"existing map IDs were renumbered: "+key)
+    registry=read_registry(project)
     bindings=defaultdict(list)
-    for g,key in enumerate(groups["group_order"]):
-        for n,name in enumerate(groups[key]):
-            record=read(project,f"data/maps/{name}/map.json")
-            bindings[record["layout"]].append((g,n,record))
+    for g,n,record in registry[0].values():
+        if g>=len(order) or n>=len(base_groups[order[g]]):
+            need(g<128 and n<128,"new map exceeds Emerald’s signed warp range: "+record["id"])
+        bindings[record["layout"]].append((g,n,record))
     grids=[]
-    paths=[item["blockdata_filepath"] for item in selected]
+    paths=Counter(item["blockdata_filepath"] for item in selected)
     for i,row in enumerate(selected[len(old):],len(old)+1):
         width,height=row["width"],row["height"]
         path=row["blockdata_filepath"]
         if (row["layout_version"]!="emerald" or type(width) is not int or type(height) is not int
             or width<=0 or height<=0 or (width+15)*(height+14)>10240 or width*height*2>PAGE
-            or paths.count(path)!=1):
+            or paths[path]!=1):
             continue
         records=bindings.get(row["id"],[])
         if len(records)>1:
@@ -77,7 +78,7 @@ def discover(project, *, cedar_native_guide=False):
                 continue
             try:
                 read_plan(project,record["id"],i,(g,n), quest=(
-                    cedar_native_guide and record["id"] == "MAP_XGBA_CEDAR_ROOM"))
+                    cedar_native_guide and record["id"] == "MAP_XGBA_CEDAR_ROOM"), registry=registry)
             except ValueError:
                 continue
             map_id=record["id"]

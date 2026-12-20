@@ -2,6 +2,7 @@
 """Link one Porymap-authored Emerald room whose grid is external."""
 from __future__ import annotations
 import argparse
+from collections import Counter, defaultdict
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 import hashlib
@@ -59,10 +60,9 @@ class Plan:
     authored_files: tuple = ()
 
 
-def read_plan(source, map_id, layout_slot, expected_address, *, quest=False):
+def read_registry(source):
     head = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
     need(head == ROOT_TAG_SHA, f"unverified Emerald base {head}")
-    need(MAP.fullmatch(map_id) and map_id != "MAP_DYNAMIC", "invalid authored map ID")
     groups = read(source, "data/maps/map_groups.json")
     order = groups["group_order"]
     need(len(set(order)) == len(order) < 255, "invalid map groups")
@@ -75,21 +75,40 @@ def read_plan(source, map_id, layout_slot, expected_address, *, quest=False):
             ident = row["id"]
             need(MAP.fullmatch(ident) and row["name"] == name and ident not in entries, f"inconsistent map {name}")
             entries[ident] = (group, number, row)
+    layouts = read(source, "data/layouts/layouts.json")["layouts"]
+    by_layout = defaultdict(list)
+    for i, row in enumerate(layouts, 1):
+        by_layout[row["id"]].append((i, row))
+    inbound, connections = defaultdict(list), defaultdict(set)
+    for ident, (_, _, row) in entries.items():
+        for i, warp in enumerate(row.get("warp_events") or []):
+            inbound[warp.get("dest_map")].append((ident, i, warp.get("dest_warp_id")))
+        for conn in row.get("connections") or []:
+            connections[conn.get("map")].add(ident)
+    layout_use = Counter(r["layout"] for _, _, r in entries.values())
+    paths = Counter((source / e["blockdata_filepath"]).resolve() for e in layouts)
+    return entries, by_layout, inbound, connections, layout_use, paths
+
+
+def read_plan(source, map_id, layout_slot, expected_address, *, quest=False, registry=None):
+    need(MAP.fullmatch(map_id) and map_id != "MAP_DYNAMIC", "invalid authored map ID")
+    entries, by_layout, reverse_warps, connections, layout_use, paths = (
+        read_registry(source) if registry is None else registry)
     need(map_id in entries, "external room is not registered")
     group, number, row = entries[map_id]
     need((group, number) == expected_address, "map number changed; saved links may break")
+    need(0 <= group < 128 and 0 <= number < 128, "map address exceeds Emerald’s signed warp range")
     for k in ("shared_events_map", "shared_scripts_map", "coord_events", "bg_events", "connections"):
         need(not row.get(k), f"unsupported external room field: {k}")
-    layouts = read(source, "data/layouts/layouts.json")["layouts"]
-    selected = [(i,l) for i,l in enumerate(layouts, 1) if l["id"] == row["layout"]]
+    selected = by_layout[row["layout"]]
     need(len(selected) == 1 and selected[0][0] == layout_slot and 0 < layout_slot <= 65535, "external layout changed slots")
-    need(sum(item[2].get("layout") == row["layout"] for item in entries.values()) == 1, "external layout is shared")
+    need(layout_use[row["layout"]] == 1, "external layout is shared")
     l = selected[0][1]
     w,h = l["width"],l["height"]
     need(l["layout_version"] == "emerald" and type(w) is int and type(h) is int and w > 0 and h > 0 and
          (w+15)*(h+14) <= 10240 and w*h*2 <= PAGE, "unsupported external grid size or layout type")
     path = safe_source_path(source, l["blockdata_filepath"])
-    need(sum((source / e["blockdata_filepath"]).resolve() == path for e in layouts) == 1, "external block path is shared")
+    need(paths[path] == 1, "external block path is shared")
     data = path.read_bytes()
     need(len(data) == w*h*2 and any(data), "external grid must be exact nonzero Emerald block words")
     room_dir = f'data/maps/{row["name"]}'
@@ -130,15 +149,11 @@ def read_plan(source, map_id, layout_slot, expected_address, *, quest=False):
         seen.add((x,y))
         dest,i = warp["dest_map"],index(warp["dest_warp_id"])
         need(dest != map_id and dest in entries and (dest,i) not in expected, "unknown or duplicate return warp")
+        to_group,to_number,_ = entries[dest]
+        need(0 <= to_group < 128 and 0 <= to_number < 128, "return map address exceeds Emerald’s signed warp range")
         expected[dest,i] = n
-    inbound = {}
-    for ident, (_,_,other) in entries.items():
-        if ident == map_id:
-            continue
-        need(not any(c.get("map") == map_id for c in (other.get("connections") or [])), "unsupported seamless connection")
-        for i, warp in enumerate(other.get("warp_events") or []):
-            if warp.get("dest_map") == map_id:
-                inbound[ident,i] = index(warp["dest_warp_id"])
+    need(not (connections[map_id] - {map_id}), "unsupported seamless connection")
+    inbound = {(ident,i):index(dest) for ident,i,dest in reverse_warps[map_id] if ident != map_id}
     need(inbound == expected, "inbound and outbound warp links must be reciprocal")
     return Plan(map_id,group,number,layout_slot,w,h,path,data,tuple(sorted(inbound)),authored_files)
 

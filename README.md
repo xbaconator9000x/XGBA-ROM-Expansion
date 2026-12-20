@@ -24,7 +24,9 @@ shows how to edit one supported Emerald project in stock Porymap, save, and run
 `xgba_creator.py build`. The builder decides which eligible map grids go into
 the sidecar. Run `xgba_creator.py play` to verify its three files and open
 patched mGBA. The one-time Linux build is `xgba_creator.py setup-player`. This is a pinned Linux
-preview, not a general ROM editor or a stock mGBA feature.
+preview, not a general ROM editor or a stock mGBA feature. The [linked-gallery
+stress guide](docs/XGBA_LINKED_GALLERY_STRESS.md) tests a sidecar larger than
+32 MiB with reachable authored-format grids, not padding.
 
 ## What XGBA is
 
