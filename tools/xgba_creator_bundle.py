@@ -14,6 +14,8 @@ GRID_ID = re.compile(r"rhh\.m\.[0-9a-f]{4}\.00")
 CEDAR_MAP = "MAP_XGBA_CEDAR_ROOM"
 GALLERY_MAP = "MAP_XGBA_GALLERY_0000"
 SECONDARY_MAPS = frozenset((CEDAR_MAP, GALLERY_MAP))
+CREATOR_ROOM = re.compile(r"MAP_XGBA_[A-Z][A-Z0-9_]{0,39}")
+MAX_SECONDARY_ROOMS = 2
 SECONDARY_BYTES = 500 * 32
 SECONDARY_ID = re.compile(r"rhh\.s\.[0-9a-f]{4}\.00")
 MAP_ID = re.compile(r"MAP_[A-Z0-9_]+")
@@ -87,6 +89,7 @@ def verify_bundle(bundle):
     cursor = 0
     secondary_slots = {}
     entries = []
+    extra_secondary = 0
     size = data.stat().st_size
     with data.open("rb") as handle:
         for index, row in enumerate(resources, start=1):
@@ -96,12 +99,17 @@ def verify_bundle(bundle):
             secondary = isinstance(resource, str) and SECONDARY_ID.fullmatch(resource) is not None
             grid = isinstance(resource, str) and GRID_ID.fullmatch(resource) is not None
             reviewed_secondary = isinstance(room, str) and room in SECONDARY_MAPS
+            creator_secondary = (isinstance(room, str) and not reviewed_secondary
+                                 and CREATOR_ROOM.fullmatch(room) is not None)
             if (not (grid or secondary) or resource in ids
                     or not isinstance(digest, str) or not SHA256.fullmatch(digest)
                     or type(length) is not int or not 0 < length <= PAGE
                     or type(row["offset"]) is not int or row["offset"] != cursor
                     or type(row["logical_offset"]) is not int or row["logical_offset"] != WINDOW + cursor
-                    or (secondary and (not reviewed_secondary or length != SECONDARY_BYTES or room in secondary_slots))
+                    or (secondary and ((not reviewed_secondary and not creator_secondary)
+                                       or length != SECONDARY_BYTES or room in secondary_slots
+                                       or len(secondary_slots) >= MAX_SECONDARY_ROOMS
+                                       or (creator_secondary and extra_secondary)))
                     or (grid and room is not None and (not isinstance(room, str) or not MAP_ID.fullmatch(room) or room in rooms))):
                 raise ValueError(f"Invalid or duplicate resource record #{index} in creator-grid.json.")
             slot = int(resource[6:10], 16)
@@ -110,6 +118,7 @@ def verify_bundle(bundle):
                 if slot == 0:
                     raise ValueError("External secondary tiles need a nonzero layout ID.")
                 secondary_slots[room] = slot
+                extra_secondary += int(creator_secondary)
             elif room is not None:
                 rooms[room] = slot
             if cursor + length > size:
@@ -120,7 +129,10 @@ def verify_bundle(bundle):
             cursor += length
         if cursor != size or handle.read(1):
             raise ValueError("creator-grid.bin contains unlisted bytes. Use files from the same build.")
-    if any(room in rooms and slot != rooms[room] for room, slot in secondary_slots.items()):
+    grid_by_slot = {slot: room for room, slot in rooms.items()}
+    if any((room in rooms and slot != rooms[room])
+           or (slot in grid_by_slot and grid_by_slot[slot] != room)
+           for room, slot in secondary_slots.items()):
         raise ValueError("The external grid and tiles must address the same layout.")
     return BundleCheck(rom_bytes, cursor, len(resources) - len(secondary_slots),
                        SECONDARY_BYTES * len(secondary_slots),

@@ -190,3 +190,29 @@ assert not sys.stdin.buffer.read()
 assert os.fstat(save).st_size == 0
 """)
         self.assertEqual((run := launch()).returncode, 0, run.stderr)
+
+    def test_selected_room_routes_to_its_own_slot_and_preserves_legacy_art(self):
+        ident = "MAP_XGBA_MAPLE_OBSERVATORY"
+        extra = Grid(787, ident, "maple.bin", 2, 2, b"M"*8)
+        bundle = self.root / "selected"
+        emit(self.root, bundle, self.rom_len, [], [self.grid, extra], self.rom_len, self.rom_len,
+             (CedarTiles(786, self.tiles), CedarTiles(787, self.tiles[::-1], ident)))
+        result = verify_bundle(bundle)
+        self.assertEqual(result.secondary_rooms, (CEDAR_MAP, ident))
+        self.assertEqual(result.entries[-1][:3], (1, 787, SECONDARY_BYTES))
+        manifest = bundle / "creator-grid.json"
+        data = json.loads(manifest.read_text())
+        data["resources"][-1]["map_id"] = "MAP_XGBA_OTHER_ROOM"
+        with self.assertRaisesRegex(ValueError, "same layout"):
+            manifest.write_text(json.dumps(data))
+            verify_bundle(bundle)
+        third = self.root / "third"
+        with self.assertRaisesRegex(ValueError, "duplicate resource"):
+            emit(self.root, third, self.rom_len, [], [self.grid, extra], self.rom_len, self.rom_len,
+                 (CedarTiles(786, self.tiles), CedarTiles(787, self.tiles, ident), CedarTiles(788, self.tiles, GALLERY_MAP)))
+        self.assertFalse(third.exists())
+
+        with self.assertRaisesRegex(ValueError, "duplicate resource"):
+            emit(self.root, third, self.rom_len, [], [extra], self.rom_len, self.rom_len,
+                 (CedarTiles(787, self.tiles, ident), CedarTiles(788, self.tiles, "MAP_XGBA_OTHER_ROOM")))
+        self.assertFalse(third.exists())

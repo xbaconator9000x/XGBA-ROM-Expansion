@@ -6,13 +6,14 @@ from pathlib import Path
 
 from xgba_expansion_map_pages import ROOT_TAG_SHA, safe_source_path
 from xgba_porymap_cedar_tiles import GALLERY_LAYOUT, LAYOUT, SHEET, stock_file
-from xgba_creator_bundle import CEDAR_MAP, GALLERY_MAP
-from xgba_porymap_creator import need
+from xgba_creator_bundle import CEDAR_MAP, CREATOR_ROOM, GALLERY_MAP, MAX_SECONDARY_ROOMS, SECONDARY_MAPS
+from xgba_porymap_creator import need, read
 
 LAYOUTS = "data/layouts/layouts.json"
 HEADER = "src/data/tilesets/headers.h"
 GRAPHICS = "src/data/tilesets/graphics.h"
 STOCK = "gTileset_Lab"
+CUSTOM_PREFIX = "XgbaArt_"
 # Keep stock palettes, attributes and metatiles. Only tile pixels stream.
 ROOMS = (
     (CEDAR_MAP, LAYOUT, "XgbaCedarRoom", "xgba-cedar-room"),
@@ -45,7 +46,7 @@ def _source(project, selected):
 
 def _layouts(project):
     path = safe_source_path(project, LAYOUTS)
-    data = json.loads(path.read_bytes())
+    data = read(project, LAYOUTS)
     return path, data
 
 
@@ -53,7 +54,17 @@ def _save_layouts(path, data):
     path.write_text(json.dumps(data, indent=2) + "\n")
 
 
-def install(project, *, gallery=False):
+def _choice(room, data, grids):
+    need(isinstance(room, str) and CREATOR_ROOM.fullmatch(room) and room not in SECONDARY_MAPS,
+         "choose a new MAP_XGBA_… ID (not Cedar Room or Gallery 0000)")
+    entry = next((grid for grid in grids if grid.map_id == room), None)
+    need(entry is not None,
+         f"{room} must be an appended indoor Lab room with its own layout, reciprocal warps and no events")
+    suffix = room.removeprefix("MAP_XGBA_")
+    return room, data["layouts"][entry.index - 1]["id"], CUSTOM_PREFIX + suffix, "xgba-art-" + suffix.lower()
+
+
+def install(project, *, gallery=False, room=None):
     """Prepare source files for Porymap; do not touch the shared Lab art."""
     project = project.resolve()
     def git(*args):
@@ -61,9 +72,12 @@ def install(project, *, gallery=False):
     need(Path(git("rev-parse", "--show-toplevel")) == project, "select the root of the saved Porymap Git project")
     head = git("rev-parse", "--verify", "HEAD")
     need(head == ROOT_TAG_SHA, "unverified Porymap project commit")
-    selected = ROOMS if gallery else ROOMS[:1]
-    clean, editor = _source(project, selected)
     path, data = _layouts(project)
+    selected = ROOMS if gallery else ROOMS[:1]
+    if room is not None:
+        from xgba_porymap_auto_spill import discover
+        selected = (_choice(room, data, discover(project, cedar_native_guide=True)),)
+    clean, editor = _source(project, selected)
     originals = dict((x["id"], x) for x in data["layouts"])
     need(len(originals) == len(data["layouts"]), "duplicate layout ID")
     source = {name: safe_source_path(project, name) for name in clean}
@@ -89,12 +103,20 @@ def install(project, *, gallery=False):
     return tuple(dst.relative_to(project) for _, _, dst in outputs)
 
 
-def lower(project):
+def lower(project, grids=()):
     """Only in a build snapshot: replace recognised editor-only bindings with stock."""
     path, data = _layouts(project)
     selected = []
     found = {}
-    for room, layout, token, directory in ROOMS:
+    variants = ROOMS
+    prefix = "gTileset_" + CUSTOM_PREFIX
+    labels = (row.get("secondary_tileset") for row in data["layouts"])
+    custom = {label for label in labels if isinstance(label, str) and label.startswith(prefix)}
+    need(len(custom) <= 1, "only one creator-selected room art sheet is supported")
+    if custom:
+        token, = custom
+        variants += (_choice("MAP_XGBA_" + token.removeprefix(prefix), data, grids),)
+    for room, layout, token, directory in variants:
         rows = [x for x in data["layouts"] if x.get("secondary_tileset") == "gTileset_" + token]
         if not rows:
             continue
@@ -102,9 +124,13 @@ def lower(project):
              f"{token} can only be assigned to {layout}")
         found[room] = _sheet(directory)
         selected.append((room, layout, token, directory))
+    need(len(selected) <= MAX_SECONDARY_ROOMS, "a bundle can contain at most two room art sheets")
     if not selected:
-        header = safe_source_path(project, HEADER).read_bytes()
-        need(not any(f"gTileset_{token}".encode() in header for _, _, token, _ in ROOMS),
+        declarations = b"".join(safe_source_path(project, name).read_bytes() for name in (HEADER, GRAPHICS))
+        need(not any(alias in declarations for alias in
+                     (prefix.encode(), ("gTilesetTiles_" + CUSTOM_PREFIX).encode(),
+                      *(f"gTileset_{token}".encode() for _, _, token, _ in ROOMS),
+                      *(f"gTilesetTiles_{token}".encode() for _, _, token, _ in ROOMS))),
              "room art is declared but not assigned; restore each room's tileset in Porymap")
         return found
     clean, editor = _source(project, selected)

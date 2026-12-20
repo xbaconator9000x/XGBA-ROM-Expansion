@@ -394,3 +394,46 @@ same mGBA inputs then showed the potted plant: only 173 Cedar pixels
 changed, within its 16×16 tile. The Gallery replay was pixel-identical.
 This exercises the saved editor map, not a source-side replacement of
 the edited block. No game binary, save, art sheet, or capture is included.
+
+### Choose your own room
+
+Start from a pinned Emerald Expansion project without an existing room-art
+setup. In stock Porymap, create and save an appended indoor room with a unique
+Lab-based layout and reciprocal door warps to another map. Use an ID such as
+`MAP_XGBA_MAPLE_OBSERVATORY`: the prefix is required, and the suffix starts with
+a capital letter and may contain up to 40 uppercase letters, digits and underscores.
+No NPCs, scripts, coordinate events or connections in the chosen room yet.
+This is for the same single-page layout geometry as other supported rooms,
+not an arbitrary tileset importer.
+
+With Porymap closed, run:
+
+```sh
+python3 tools/xgba_creator.py setup-room-art PROJECT --room MAP_XGBA_MAPLE_OBSERVATORY
+```
+
+Edit the separate indexed PNG at the path printed, keeping the stock dimensions,
+palette order and the final 12 tiles blank. Reopen Porymap to see the art, paint
+with the existing Lab metatiles and save. Use the normal `build`, `verify` and
+`play` commands. The builder uses the room's existing layout ID. It does not
+rename the maps or require manually editing a sidecar. The selected PNG,
+tileset assignments and source grid stay unchanged by the build.
+
+Only one creator-selected room and at most two graphics pages in total are
+supported. This setup is an alternative to `--gallery`. Cedar/Gallery bundles
+still open without conversion. The renderer, save format, player protocol
+and automatic grid-overflow rules are unchanged.
+
+In the test project, Gallery 0000 was renamed and relinked as Maple Observatory
+to exercise the new selector without changing its entrance geometry. Porymap
+6.3.1 displayed the new sheet. A real paint click and native Save changed only
+map block (40, 77) from `0x3202` to `0x322e`, an existing potted-plant
+metatile. The normal build kept the saved 14,080-byte grid in the ROM and put
+the sheet's exact 16,000 converted bytes in `rhh.s.0313.00`, not in the ROM.
+
+With the production creator adapter on pinned headless mGBA, controller inputs
+walked from Cedar (1:5) to Maple (75:0) and back. The in-game plant was visible.
+Replacing just the exported tiles in an isolated control build changed 5,283
+Maple LCD pixels and zero Cedar pixels, using the same ROM, starting Flash and
+inputs. Removing Maple's art record left the player in Cedar on the same
+entrance attempt. This tests one room, not general event or tileset support.

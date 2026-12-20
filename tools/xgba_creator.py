@@ -42,7 +42,9 @@ def main(argv=None):
     build_cmd.add_argument("--jobs", type=int, default=4, choices=range(1,65), metavar="1–64")
     art_cmd = commands.add_parser("setup-room-art", help="give the reviewed rooms separate tilesets in Porymap")
     art_cmd.add_argument("project", type=Path, help="pinned Emerald checkout with linked rooms")
-    art_cmd.add_argument("--gallery", action="store_true", help="set up Cedar and Gallery 0000 together")
+    art_choice = art_cmd.add_mutually_exclusive_group()
+    art_choice.add_argument("--room", metavar="MAP_XGBA_NAME", help="set up one creator-selected indoor room")
+    art_choice.add_argument("--gallery", action="store_true", help="set up Cedar and Gallery 0000 together")
     verify_cmd = commands.add_parser("verify", help="check a built bundle before play")
     verify_cmd.add_argument("bundle", type=Path, help="folder with creator.gba and its sidecar")
     play_cmd = commands.add_parser("play", help="verify a bundle and open it in patched mGBA")
@@ -55,7 +57,7 @@ def main(argv=None):
     if args.command == "setup-room-art":
         from xgba_porymap_room_art import install
         try:
-            paths = install(args.project, gallery=args.gallery)
+            paths = install(args.project, gallery=args.gallery, room=args.room)
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
             print(f"XGBA: {exc}", file=sys.stderr)
             return 1

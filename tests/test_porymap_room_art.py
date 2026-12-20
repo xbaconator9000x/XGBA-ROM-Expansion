@@ -10,6 +10,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import xgba_porymap_room_art as art
 from xgba_porymap_snapshot import creator_snapshot
+from xgba_porymap_auto_spill import Grid
 
 
 class EditorRoomArt(unittest.TestCase):
@@ -99,3 +100,37 @@ class EditorRoomArt(unittest.TestCase):
             self.install(gallery=True)
         self.assertFalse((self.root / Path(art.SHEET).parent.parent / "xgba-cedar-room").exists())
         self.assertEqual((self.root / art.HEADER).read_bytes(), self.git("show", "HEAD:" + art.HEADER))
+
+    def test_selected_room_uses_its_reviewed_layout_not_a_demo_name(self):
+        ident = "MAP_XGBA_MAPLE_OBSERVATORY"
+        path, data = art._layouts(self.root)
+        data["layouts"].append({"id": "LAYOUT_OBSERVATORY", "secondary_tileset": art.STOCK})
+        art._save_layouts(path, data)
+        grid = Grid(len(data["layouts"]), ident, "unique-grid.bin", 2, 2, b"G"*8)
+        with patch.object(art, "ROOT_TAG_SHA", self.rev), patch("xgba_porymap_auto_spill.discover", return_value=[grid]):
+            names = art.install(self.root, room=ident)
+        source = self.root / names[0]
+        self.assertEqual(source.read_bytes(), b"stock PNG placeholder")
+        before = (self.root / art.LAYOUTS).read_bytes()
+        with creator_snapshot(self.root, revision=self.rev) as (snapshot, unchanged):
+            self.assertEqual(art.lower(snapshot, [grid]), {ident: str(names[0])})
+            self.assertEqual(art._layouts(snapshot)[1]["layouts"][-1]["secondary_tileset"], art.STOCK)
+            unchanged()
+        self.assertEqual((self.root / art.LAYOUTS).read_bytes(), before)
+        with self.assertRaisesRegex(ValueError, "must be an appended indoor"):
+            art.lower(self.root)
+        path, data = art._layouts(self.root)
+        data["layouts"][0]["secondary_tileset"] = data["layouts"][-1]["secondary_tileset"]
+        data["layouts"][-1]["secondary_tileset"] = art.STOCK
+        art._save_layouts(path, data)
+        with self.assertRaisesRegex(ValueError, "can only be assigned"):
+            art.lower(self.root, [grid])
+
+    def test_unreviewed_selection_does_not_write_declarations(self):
+        before = (self.root / art.HEADER).read_bytes()
+        with patch.object(art, "ROOT_TAG_SHA", self.rev), patch("xgba_porymap_auto_spill.discover", return_value=[]):
+            with self.assertRaisesRegex(ValueError, "must be an appended indoor"):
+                art.install(self.root, room="MAP_XGBA_MAPLE_OBSERVATORY")
+            with self.assertRaisesRegex(ValueError, "choose a new"):
+                art.install(self.root, room="MAP_ROUTE101")
+        self.assertEqual((self.root / art.HEADER).read_bytes(), before)

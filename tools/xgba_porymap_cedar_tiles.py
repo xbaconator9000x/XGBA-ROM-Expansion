@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from xgba_creator_bundle import CEDAR_MAP, GALLERY_MAP, SECONDARY_BYTES
+from xgba_creator_bundle import CEDAR_MAP, CREATOR_ROOM, GALLERY_MAP, SECONDARY_BYTES
 from xgba_expansion_map_pages import safe_source_path
 from xgba_porymap_creator import need, read
 
@@ -36,12 +36,15 @@ def prepare_tiles(project, grids, room, *, editor_sheet=None):
     after conversion for the legacy path only; editor-only sheets use the
     unchanged Lab fallback and are not linked into the cartridge.
     """
-    need(room in (CEDAR_MAP, GALLERY_MAP), "unreviewed external secondary layout")
+    need(room in (CEDAR_MAP, GALLERY_MAP) or (editor_sheet and CREATOR_ROOM.fullmatch(room)),
+         "unreviewed external secondary layout")
     legacy = room == CEDAR_MAP
     selected = next((entry for entry in grids if entry.map_id == room), None)
     need(selected is not None, f"external graphics require a linked {room}")
     row = read(project, "data/layouts/layouts.json")["layouts"][selected.index - 1]
-    need(row["id"] == (LAYOUT if legacy else GALLERY_LAYOUT) and row["secondary_tileset"] == "gTileset_Lab",
+    reviewed_layout = (row["id"] == (LAYOUT if legacy else GALLERY_LAYOUT)
+                       if room in (CEDAR_MAP, GALLERY_MAP) else row["blockdata_filepath"] == selected.path)
+    need(reviewed_layout and row["secondary_tileset"] == "gTileset_Lab",
          "external graphics require the original Lab fallback in the selected room")
     for name in ("src/data/tilesets/graphics.h", "src/data/tilesets/headers.h"):
         need(safe_source_path(project, name).read_bytes() == stock_file(project, name),
