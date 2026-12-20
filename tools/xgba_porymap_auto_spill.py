@@ -292,11 +292,11 @@ def _emit_bundle(project,output,fixed,resident,spill,final,predicted,secondary=N
             entries.append(dict(id=f"rhh.m.{grid.index:04x}.00",offset=at,logical_offset=WINDOW+at,
                                 length=len(grid.payload),sha256=sha(grid.payload),map_id=grid.map_id))
         if secondary is not None:
-            need(secondary.payload not in rom,"external Cedar tile payload still exists in the ROM")
+            need(secondary.payload not in rom,"external secondary tile payload still exists in the ROM")
             at=f.tell()
             f.write(secondary.payload)
             entries.append(dict(id=f"rhh.s.{secondary.index:04x}.00",offset=at,logical_offset=WINDOW+at,
-                                length=len(secondary.payload),sha256=sha(secondary.payload),map_id="MAP_XGBA_CEDAR_ROOM"))
+                                length=len(secondary.payload),sha256=sha(secondary.payload),map_id=secondary.map_id))
     metadata=dict(format="xgba-resource-manifest",version=1,
                   source_identity=dict(id="rhh-emerald-expansion-1.17.2",sha256=sha(rom)),
                   data_file="creator-grid.bin",resources=entries)
@@ -308,7 +308,10 @@ def _emit_bundle(project,output,fixed,resident,spill,final,predicted,secondary=N
                sidecar_physical_bytes=(output/"creator-grid.bin").stat().st_size,
                spilled_linked_rooms=[r for r in entries if r["id"].startswith("rhh.m.") and r["map_id"]])
     if secondary is not None:
-        stats["cedar_secondary_bytes"]=len(secondary.payload)
+        stats["external_secondary_bytes"]=len(secondary.payload)
+        stats["external_secondary_room"]=secondary.map_id
+        if secondary.map_id == "MAP_XGBA_CEDAR_ROOM":
+            stats["cedar_secondary_bytes"]=len(secondary.payload)
     (output/"overflow-proof.json").write_text(json.dumps(stats,indent=2)+"\n")
     return stats
 
@@ -332,20 +335,21 @@ def build_lock(root, *, kind="source"):
             raise ValueError(message) from exc
         yield
 
-def build_bundle(source, output, *, jobs=4, cold_recovery=False, cedar_native_guide=False, external_cedar_tiles=False):
+def build_bundle(source, output, *, jobs=4, cold_recovery=False, cedar_native_guide=False, external_cedar_tiles=False, external_gallery_tiles=False):
     """Build a saved project without modifying its authoring tree."""
     root=source.resolve()
     out=output.resolve()
     need(not out.exists() and not out.is_relative_to(root),"choose a fresh output outside the source project")
+    need(not (external_cedar_tiles and external_gallery_tiles), "select just one external secondary sheet")
     with build_lock(root), creator_snapshot(root) as (snapshot, check_current):
         grids=discover(snapshot, cedar_native_guide=cedar_native_guide)
         # A real native measuring link with 4-byte source stubs for every candidate.
         # This probe is never booted or published. Full grids remain in authoring files.
         secondary=None
-        if external_cedar_tiles:
-            need(cold_recovery,"external Cedar tiles require cold Continue recovery")
-            from xgba_porymap_cedar_tiles import prepare_cedar_tiles
-            secondary=prepare_cedar_tiles(snapshot,grids)
+        if external_cedar_tiles or external_gallery_tiles:
+            need(cold_recovery,"external graphics require cold Continue recovery")
+            from xgba_porymap_cedar_tiles import CEDAR_MAP, GALLERY_MAP, prepare_tiles
+            secondary=prepare_tiles(snapshot,grids,GALLERY_MAP if external_gallery_tiles else CEDAR_MAP)
         fixed=compile_cart(snapshot,grids,grids,jobs,cold_recovery,secondary)
         resident,spill,predicted=decide(grids,fixed)
         final=compile_cart(snapshot,grids,spill,jobs,cold_recovery,secondary)

@@ -258,3 +258,32 @@ edited Lab wall and shelf tiles. A changed pack byte was refused before
 creating a save. A separate unchanged grid-only homebrew bundle still
 loaded its two pages in the newer player. No ROM, pack, screenshot, or
 save is included.
+
+### Separate sheet for the first linked gallery
+
+The builder can select **one** reviewed room per bundle: the existing
+Cedar option, or Gallery 0000. For the gallery option, generate the two
+linked fixture galleries on the supported Emerald Expansion checkout
+with `python3 tools/xgba_porymap_linked_galleries.py PROJECT --galleries 2`.
+Keep the stock shared Lab tileset in the map layout. Save a **separate**
+128×256, 4-bit indexed PNG in the project at
+`data/tilesets/secondary/xgba-gallery-0000.png`. Use the Lab palette's
+indices and leave the final 12 tiles transparent. The builder converts
+the first 500 tiles to the one 16,000-byte sidecar page. It does not
+change shared Lab artwork, the palette, or metatile definitions.
+
+Run `python3 tools/xgba_creator.py build PROJECT BUNDLE --external-gallery-tiles`.
+This option is mutually exclusive with `--external-cedar-tiles`. Grid
+overflow stays automatic. The same SDL-2 player can read either bundle;
+the destination needs its own graphics page before the warp or
+cold Continue. This is not arbitrary tileset selection in Porymap.
+
+Native check: a two-gallery build on pinned Emerald Expansion linked at
+26,789,108 bytes with no spilled grids. The 16,000 authored graphics bytes
+were not present in the cartridge. Replaying ordinary movement through
+Cedar's left exit in patched headless mGBA rendered the new artwork at the
+same position as the stock control, with 19,889 different native pixels.
+Both variants used the same ROM and starting Flash file. With the
+destination page unavailable the warp left the player in Cedar; a corrupt
+pack was rejected by the player launcher before it created a save.
+This check did not save or cold-Continue from inside the gallery.

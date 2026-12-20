@@ -40,10 +40,28 @@ class CreatorEntryTest(unittest.TestCase):
                  patch("xgba_porymap_auto_spill.build_bundle", return_value=mock_stats) as builder, \
                  contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(xgba_creator.main(["build", str(project), str(out)]), 0)
-                builder.assert_called_once_with(project, out, cold_recovery=True, cedar_native_guide=True, external_cedar_tiles=False, jobs=4)
+                builder.assert_called_once_with(project, out, cold_recovery=True, cedar_native_guide=True, external_cedar_tiles=False, external_gallery_tiles=False, jobs=4)
                 self.assertIn("2 external grids", output.getvalue())
             self.assertFalse(out.exists())
             self.assertEqual((project / "data/layouts/layouts.json").read_bytes(), b"saved project data")
+
+    def test_gallery_option_reaches_builder_and_cannot_combine_with_cedar(self):
+        with tempfile.TemporaryDirectory() as path:
+            project, out = Path(path)/"project", Path(path)/"bundle"
+            argv = ["build", str(project), str(out), "--external-gallery-tiles"]
+            stats = {"spilled_grid_count": 0, "measured_post_spill_bytes": 100,
+                     "external_secondary_bytes": 16000, "external_secondary_room": "MAP_XGBA_GALLERY_0000"}
+            with patch.object(xgba_creator, "preflight"), \
+                 patch("xgba_porymap_auto_spill.build_bundle", return_value=stats) as builder, \
+                 contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(xgba_creator.main(argv), 0)
+                builder.assert_called_once_with(project, out, cold_recovery=True,
+                    cedar_native_guide=True, external_cedar_tiles=False, external_gallery_tiles=True, jobs=4)
+                self.assertIn("16,000 external secondary graphics bytes for MAP_XGBA_GALLERY_0000", output.getvalue())
+                with self.assertRaises(SystemExit) as error:
+                    xgba_creator.main(argv+["--external-cedar-tiles"])
+                self.assertEqual(error.exception.code, 2)
+                self.assertEqual(builder.call_count, 1)
 
     def test_existing_bundle_is_never_rebuilt(self):
         with tempfile.TemporaryDirectory() as path:

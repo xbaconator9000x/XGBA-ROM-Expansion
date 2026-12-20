@@ -12,6 +12,8 @@ from xgba_resource_sidecar import (_read_manifest, _validate_identity, FORMAT, V
 SOURCE_ID = "rhh-emerald-expansion-1.17.2"
 GRID_ID = re.compile(r"rhh\.m\.[0-9a-f]{4}\.00")
 CEDAR_MAP = "MAP_XGBA_CEDAR_ROOM"
+GALLERY_MAP = "MAP_XGBA_GALLERY_0000"
+SECONDARY_MAPS = frozenset((CEDAR_MAP, GALLERY_MAP))
 SECONDARY_BYTES = 500 * 32
 SECONDARY_ID = re.compile(r"rhh\.s\.[0-9a-f]{4}\.00")
 MAP_ID = re.compile(r"MAP_[A-Z0-9_]+")
@@ -23,6 +25,7 @@ class BundleCheck:
     external_bytes: int
     grid_count: int
     secondary_bytes: int
+    secondary_room: str | None
     external_rooms: tuple[str, ...]
     rom_sha256: str
     entries: tuple[tuple[int, int, int, bytes], ...]
@@ -78,7 +81,7 @@ def verify_bundle(bundle):
     rooms = {}
     cursor = 0
     secondary_slot = None
-    cedar_grid_slot = None
+    secondary_room = None
     entries = []
     size = data.stat().st_size
     with data.open("rb") as handle:
@@ -88,24 +91,24 @@ def verify_bundle(bundle):
             resource, length, digest, room = (row[k] for k in ("id", "length", "sha256", "map_id"))
             secondary = isinstance(resource, str) and SECONDARY_ID.fullmatch(resource) is not None
             grid = isinstance(resource, str) and GRID_ID.fullmatch(resource) is not None
+            reviewed_secondary = isinstance(room, str) and room in SECONDARY_MAPS
             if (not (grid or secondary) or resource in ids
                     or not isinstance(digest, str) or not SHA256.fullmatch(digest)
                     or type(length) is not int or not 0 < length <= PAGE
                     or type(row["offset"]) is not int or row["offset"] != cursor
                     or type(row["logical_offset"]) is not int or row["logical_offset"] != WINDOW + cursor
-                    or (secondary and (room != CEDAR_MAP or length != SECONDARY_BYTES or secondary_slot is not None))
+                    or (secondary and (not reviewed_secondary or length != SECONDARY_BYTES or secondary_slot is not None))
                     or (grid and room is not None and (not isinstance(room, str) or not MAP_ID.fullmatch(room) or room in rooms))):
                 raise ValueError(f"Invalid or duplicate resource record #{index} in creator-grid.json.")
             slot = int(resource[6:10], 16)
             ids.add(resource)
             if secondary:
                 if slot == 0:
-                    raise ValueError("The external Cedar secondary tiles need a nonzero layout ID.")
+                    raise ValueError("External secondary tiles need a nonzero layout ID.")
                 secondary_slot = slot
+                secondary_room = room
             elif room is not None:
-                rooms[room] = None
-                if room == CEDAR_MAP:
-                    cedar_grid_slot = slot
+                rooms[room] = slot
             if cursor + length > size:
                 raise ValueError(f"creator-grid.bin is truncated at {room or resource}. Recopy it from the same build.")
             if _read_digest(handle, length, "creator-grid.bin") != digest:
@@ -114,8 +117,8 @@ def verify_bundle(bundle):
             cursor += length
         if cursor != size or handle.read(1):
             raise ValueError("creator-grid.bin contains unlisted bytes. Use files from the same build.")
-    if secondary_slot is not None and cedar_grid_slot is not None and secondary_slot != cedar_grid_slot:
-        raise ValueError("The external Cedar grid and tiles must address the same layout.")
+    if secondary_slot is not None and secondary_room in rooms and secondary_slot != rooms[secondary_room]:
+        raise ValueError("The external grid and tiles must address the same layout.")
     return BundleCheck(rom_bytes, cursor, len(resources) - int(secondary_slot is not None),
                        SECONDARY_BYTES if secondary_slot is not None else 0,
-                       tuple(rooms), identity.sha256, tuple(entries))
+                       secondary_room, tuple(rooms), identity.sha256, tuple(entries))

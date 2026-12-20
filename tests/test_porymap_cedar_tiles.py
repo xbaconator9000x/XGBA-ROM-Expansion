@@ -6,12 +6,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 sys.path.insert(0, str(TOOLS))
-from xgba_creator_bundle import CEDAR_MAP, SECONDARY_BYTES, verify_bundle
+from xgba_creator_bundle import CEDAR_MAP, GALLERY_MAP, SECONDARY_BYTES, verify_bundle
 from xgba_porymap_auto_spill import Grid, emit
-from xgba_porymap_cedar_tiles import CedarTiles
+from xgba_porymap_cedar_tiles import CedarTiles, GALLERY_LAYOUT, GALLERY_SHEET, SHEET, prepare_tiles
 
 
 @unittest.skipUnless(sys.platform == "linux", "creator player is Linux only")
@@ -32,6 +33,7 @@ class CedarTilesTest(unittest.TestCase):
         info = verify_bundle(self.bundle)
         self.assertEqual(info.grid_count, 1)
         self.assertEqual(info.secondary_bytes, SECONDARY_BYTES)
+        self.assertEqual(info.secondary_room, CEDAR_MAP)
         self.assertEqual(info.external_rooms, (CEDAR_MAP,))
         self.assertEqual(info.entries[0][:3], (0, 786, 8))
         self.assertEqual(info.entries[1][:3], (1, 786, SECONDARY_BYTES))
@@ -58,6 +60,53 @@ class CedarTilesTest(unittest.TestCase):
         pack.write_bytes(b"G"*8 + self.tiles[:-1] + b"!")
         with self.assertRaisesRegex(ValueError, "differs at MAP_XGBA_CEDAR_ROOM"):
             verify_bundle(self.bundle)
+
+    def test_gallery_graphics_are_a_separate_authoring_file(self):
+        stock = b"\x89PNG\r\n\x1a\n" + b"header".ljust(21) + b"stock"
+        art = stock[:29] + b"authored original art"
+        for name, data in ((SHEET, stock), (GALLERY_SHEET, art),
+                           ("src/data/tilesets/graphics.h", b"anchor"),
+                           ("src/data/tilesets/headers.h", b"anchor")):
+            path = self.root/name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        layouts = self.root/"data/layouts/layouts.json"
+        layouts.parent.mkdir(parents=True, exist_ok=True)
+        layouts.write_text(json.dumps({"layouts": [
+            {"id": GALLERY_LAYOUT, "secondary_tileset": "gTileset_Lab"}]}))
+        entry = Grid(1, GALLERY_MAP, "unused", 2, 2, b"gallery!")
+
+        def convert(argv, **kwargs):
+            if argv[0] != "make":
+                sheet, output = map(Path, argv[1:3])
+                output.write_bytes(self.tiles if sheet.read_bytes() == art else b"0"*SECONDARY_BYTES)
+        with patch("xgba_porymap_cedar_tiles.stock_file", side_effect=lambda root,name:
+                   stock if name == SHEET else b"anchor"), patch("xgba_porymap_cedar_tiles.subprocess.run", side_effect=convert):
+            self.assertEqual(prepare_tiles(self.root, [entry], GALLERY_MAP),
+                             CedarTiles(1, self.tiles, GALLERY_MAP))
+            self.assertEqual((self.root/SHEET).read_bytes(), stock)
+            self.assertEqual((self.root/GALLERY_SHEET).read_bytes(), art)
+            (self.root/SHEET).write_bytes(art)
+            with self.assertRaisesRegex(ValueError, "restore the shared Lab"):
+                prepare_tiles(self.root, [entry], GALLERY_MAP)
+            with self.assertRaisesRegex(ValueError, "require a linked"):
+                prepare_tiles(self.root, [self.grid], GALLERY_MAP)
+
+    def test_gallery_page_addresses_its_own_grid_without_changing_player_protocol(self):
+        gallery = Grid(787, GALLERY_MAP, "grid2.bin", 2, 2, b"L"*8)
+        bundle = self.root/"gallery-bundle"
+        stats = emit(self.root, bundle, self.rom_len, [], [self.grid, gallery], self.rom_len,
+                     self.rom_len, CedarTiles(gallery.index, self.tiles, GALLERY_MAP))
+        self.assertEqual(stats["external_secondary_room"], GALLERY_MAP)
+        info = verify_bundle(bundle)
+        self.assertEqual(info.secondary_room, GALLERY_MAP)
+        self.assertEqual(info.entries[-1][:3], (1, 787, SECONDARY_BYTES))
+        manifest = bundle/"creator-grid.json"
+        obj = json.loads(manifest.read_text())
+        obj["resources"][-1]["id"] = "rhh.s.0312.00"
+        manifest.write_text(json.dumps(obj))
+        with self.assertRaisesRegex(ValueError, "same layout"):
+            verify_bundle(bundle)
 
     def test_legacy_player_needs_upgrade_before_save_and_v2_gets_typed_rows(self):
         app = self.root/"player"
