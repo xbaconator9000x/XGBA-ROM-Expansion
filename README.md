@@ -22,8 +22,8 @@ My longer-term aim is to make this usable for ROM hacking: not just custom-built
 On the creator draft branch, the [Cedar Room walkthrough](docs/XGBA_CEDAR_NATIVE_GUIDE_OVERFLOW.md)
 shows how to edit one supported Emerald project in stock Porymap, save, and run
 `xgba_creator.py build`. The builder decides which eligible map grids go into
-the sidecar. Run `xgba_creator.py verify` on the finished bundle to check its
-three play files before running with patched mGBA. This is a pinned Linux
+the sidecar. Run `xgba_creator.py play` to verify its three files and open
+patched mGBA. The guide has the one-time player build. This is a pinned Linux
 preview, not a general ROM editor or a stock mGBA feature.
 
 ## What XGBA is

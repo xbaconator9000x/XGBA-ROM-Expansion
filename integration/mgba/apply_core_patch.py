@@ -79,6 +79,32 @@ def apply(checkout: Path):
         "\t\treturn;\n"
         "\t}",
     )
+    sdl = checkout / "src/platform/sdl/main.c"
+    patch_once(sdl, '#define PORT "sdl"\n',
+        '#ifdef XGBA_CREATOR_SDL\n#include "xgba_creator_sdl.h"\n'
+        '#define PORT "xgba-creator"\n#else\n#define PORT "sdl"\n#endif\n')
+    patch_once(sdl, 'int main(int argc, char** argv) {\n',
+        'int main(int argc, char** argv) {\n#ifdef XGBA_CREATOR_SDL\n'
+        '\tif (argc == 2 && !strcmp(argv[1], "--xgba-creator-abi")) {\n'
+        '\t\tputs("XGBA-CREATOR-SDL-1");\n\t\treturn 0;\n\t}\n#endif\n')
+    patch_once(sdl,
+        '\tmCoreAutoloadSave(renderer->core);\n\tmArgumentsApplyFileLoads(args, renderer->core);',
+        '#ifdef XGBA_CREATOR_SDL\n'
+        '\tif (!XgbaCreatorAttach(renderer->core)) {\n'
+        '\t\trenderer->core->unloadROM(renderer->core);\n\t\treturn 1;\n\t}\n'
+        '\trenderer->core->opts.rewindEnable = false;\n#else\n'
+        '\tmCoreAutoloadSave(renderer->core);\n\tmArgumentsApplyFileLoads(args, renderer->core);\n#endif')
+    patch_once(sdl, '\treturn didFail;\n}',
+        '#ifdef XGBA_CREATOR_SDL\n\tXgbaCreatorDetach(renderer->core);\n#endif\n'
+        '\treturn didFail;\n}')
+    # SDL2's output points into a locked SDL texture, not malloc storage.
+    # At 2x the pinned software renderer otherwise frees it a second time.
+    patch_once(checkout / "src/platform/sdl/sw-sdl2.c",
+        'void mSDLSWDeinit(struct mSDLRenderer* renderer) {\n'
+        '\tif (renderer->ratio > 1) {\n\t\tfree(renderer->outputBuffer);\n\t}\n}',
+        'void mSDLSWDeinit(struct mSDLRenderer* renderer) {\n#ifdef XGBA_CREATOR_SDL\n'
+        '\t(void)renderer; /* SDL owns the texture buffer. */\n#else\n'
+        '\tif (renderer->ratio > 1) {\n\t\tfree(renderer->outputBuffer);\n\t}\n#endif\n}')
     print("PASS R7 patched pinned mGBA core GBA struct/init/Load32/Store32")
 
 

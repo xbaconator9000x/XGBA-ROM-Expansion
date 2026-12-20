@@ -34,7 +34,17 @@ def main(argv=None):
     build_cmd.add_argument("bundle", type=Path, help="new output folder outside the project")
     verify_cmd = commands.add_parser("verify", help="check a built bundle before play")
     verify_cmd.add_argument("bundle", type=Path, help="folder with creator.gba and its sidecar")
+    play_cmd = commands.add_parser("play", help="verify a bundle and open it in patched mGBA")
+    play_cmd.add_argument("bundle", type=Path, help="folder with creator.gba and its sidecar")
+    play_cmd.add_argument("--emulator", type=Path, help="override the XGBA SDL player path")
     args = parser.parse_args(argv)
+    if args.command == "play":
+        from xgba_creator_play import play
+        try:
+            return play(args.bundle, args.emulator)
+        except (OSError, ValueError, RecursionError, subprocess.SubprocessError) as exc:
+            print(f"XGBA: {exc}", file=sys.stderr)
+            return 1
     if args.command == "verify":
         from xgba_creator_bundle import verify_bundle
         try:

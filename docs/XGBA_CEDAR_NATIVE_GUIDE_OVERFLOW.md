@@ -42,7 +42,7 @@ The check is read-only. It reports the external room names and catches a
 missing, mismatched, truncated or corrupted file before you launch. The same
 check runs before a new build is published. The optional overflow proof
 report is not needed to verify the play files. This does not test gameplay:
-use the patched mGBA procedure below, not stock mGBA.
+use the creator player below, not stock mGBA.
 
 Porymap 6.3.1 [script actions](https://github.com/huderlem/porymap/blob/139eda9/docsrc/manual/scripting-capabilities.rst#L1915)
 run JavaScript callbacks inside the editor. The
@@ -62,6 +62,58 @@ ignored build products. If saved inputs change during the build, no bundle is
 published. Killing the build can leave its temporary checkout but not altered
 authoring files. Concurrent builders for the same source are refused.
 
+## Play the bundle
+
+Build the player once on a Linux desktop. Install a C toolchain, CMake, SDL2
+development headers and libpng development headers (on Debian/Ubuntu:
+`build-essential cmake pkg-config libsdl2-dev libpng-dev`). Use a fresh, clean clone for
+the emulator patch:
+
+```sh
+git clone https://github.com/mgba-emu/mgba.git ../xgba-mgba
+git -C ../xgba-mgba checkout --detach fd9dc5c2cbf234365068855851107e762fc6211b
+python3 integration/mgba/apply_core_patch.py ../xgba-mgba
+cmake -S integration/mgba -B build/creator-player \
+  -DXGBA_MGBA_CHECKOUT="$PWD/../xgba-mgba" -DXGBA_BUILD_CREATOR_PLAYER=ON
+cmake --build build/creator-player --target mgba-sdl -j
+```
+
+After each Porymap save and build, run:
+
+```sh
+python3 tools/xgba_creator.py play ../cedar-build
+```
+
+The launcher checks all three files and opens a playable mGBA window.
+Arrow keys move, X is A, Z is B, Enter is Start and Backspace is Select.
+Use the in-game **Save** and close the window before opening the same
+bundle again. Progress stays in that folder as `creator.sav`. A second
+window cannot open the same save at the same time. Each new build folder
+has a separate save. Don't assume a save from one edited build will work in
+another. Move the full folder, including its save, to keep playing the same build.
+
+No linker map, replay keys, manual manifest or sidecar editing is needed.
+This is a Linux source-build preview, not an installer, a Porymap plug-in
+or support for unpatched mGBA or another game. The existing native provider
+ABI is unchanged. Missing, mixed or corrupted bundles are refused before play.
+
+### Player smoke test (no game ROM needed)
+
+Build the player as above, then generate an original homebrew bundle with
+ARM binutils on your PATH:
+
+```sh
+python3 evidence/cedar-creator-native/make-player-smoke.py ../player-smoke
+python3 tools/xgba_creator.py play ../player-smoke
+```
+
+Green means the running GBA code read two verified entries at distinct compact
+offsets. Press X: blue means the emulator delivered the key to the game. Red
+means the guest failed to read a resource. Close the window normally. This
+checks real native display, sidecar reads and keyboard input, not Emerald
+Flash Save/Continue. The latter is covered separately by the native replay
+below; don't treat that replay as an SDL test.
+
 ## Combined native replay (development only)
 
 On the pinned Emerald base, the generated fixture with the resident guide
@@ -76,7 +128,7 @@ guide refused a duplicate. The completed Flash generation contained one more
 Nest Ball and the now-set quest flag. Missing and corrupted packs both routed
 to the safe Littleroot warning and left the complete Flash image unchanged.
 
-The default four-file bundle cannot run this replay by itself. The temporary
+The developer replay still needs extra test tooling; ordinary play does not. The temporary
 build checkout is removed after publication, so a developer must separately
 retain the linker map from the matching build before it is cleaned up.
 
@@ -133,7 +185,7 @@ the missing pack and the corrupted Cedar entry before play.
 
 This proves one saved Porymap edit round-trips through automatic overflow into
 patched mGBA. It does not make unrelated project layouts spillable, launch
-mGBA from inside Porymap or add a graphical creator launcher.
+mGBA from inside Porymap.
 
 
 A completed bundle appears at the requested path only after every file is

@@ -20,6 +20,8 @@ class BundleCheck:
     external_bytes: int
     grid_count: int
     external_rooms: tuple[str, ...]
+    rom_sha256: str
+    entries: tuple[tuple[int, int, bytes], ...]
 
 
 def _file(bundle, name):
@@ -71,6 +73,7 @@ def verify_bundle(bundle):
     ids = set()
     rooms = {}
     cursor = 0
+    entries = []
     size = data.stat().st_size
     with data.open("rb") as handle:
         for index, row in enumerate(resources, start=1):
@@ -91,7 +94,8 @@ def verify_bundle(bundle):
                 raise ValueError(f"creator-grid.bin is truncated at {room or resource}. Recopy it from the same build.")
             if _read_digest(handle, length, "creator-grid.bin") != digest:
                 raise ValueError(f"creator-grid.bin differs at {room or resource}. Recopy it from the same build.")
+            entries.append((int(resource[6:10], 16), length, bytes.fromhex(digest)))
             cursor += length
         if cursor != size or handle.read(1):
             raise ValueError("creator-grid.bin contains unlisted bytes. Use files from the same build.")
-    return BundleCheck(rom_bytes, cursor, len(resources), tuple(rooms))
+    return BundleCheck(rom_bytes, cursor, len(resources), tuple(rooms), identity.sha256, tuple(entries))
