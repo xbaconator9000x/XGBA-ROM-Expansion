@@ -64,19 +64,23 @@ authoring files. Concurrent builders for the same source are refused.
 
 ## Play the bundle
 
-Build the player once on a Linux desktop. Install a C toolchain, CMake, SDL2
-development headers and libpng development headers (on Debian/Ubuntu:
-`build-essential cmake pkg-config libsdl2-dev libpng-dev`). Use a fresh, clean clone for
-the emulator patch:
+Build the player once from your XGBA checkout:
 
 ```sh
-git clone https://github.com/mgba-emu/mgba.git ../xgba-mgba
-git -C ../xgba-mgba checkout --detach fd9dc5c2cbf234365068855851107e762fc6211b
-python3 integration/mgba/apply_core_patch.py ../xgba-mgba
-cmake -S integration/mgba -B build/creator-player \
-  -DXGBA_MGBA_CHECKOUT="$PWD/../xgba-mgba" -DXGBA_BUILD_CREATOR_PLAYER=ON
-cmake --build build/creator-player --target mgba-sdl -j
+python3 tools/xgba_creator.py setup-player
 ```
+
+It fetches the pinned mGBA revision, applies the XGBA patch, builds the SDL
+player, and checks that it identifies as the right player. Everything goes
+under `build/creator-player`, not your system directories. Linux needs Git,
+a C toolchain, CMake, pkg-config, SDL2 and libpng development files. On
+Debian/Ubuntu those are `build-essential cmake git pkg-config libsdl2-dev
+libpng-dev`. No package installation is performed by the command.
+
+You can run setup again to rebuild from the same checked source. If you
+changed the cached mGBA source, setup refuses to overwrite it. Choose a
+different `--build-dir` and use the printed play command. Use `--jobs 2` if
+the default build is too heavy for your computer.
 
 After each Porymap save and build, run:
 

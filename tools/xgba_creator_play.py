@@ -30,7 +30,7 @@ def play(bundle, emulator=None):
     root = Path(__file__).resolve().parents[1]
     emulator = Path(emulator or root / "build" / "creator-player" / "xgba-creator-player").resolve()
     if not emulator.is_file() or not os.access(emulator, os.X_OK):
-        raise ValueError("XGBA creator player not found. Build it using the creator guide or pass --emulator.")
+        raise ValueError("XGBA creator player not found. Run xgba_creator.py setup-player first or pass --emulator.")
     probe = subprocess.run([emulator, "--xgba-creator-abi"], stdout=subprocess.PIPE,
                            stderr=subprocess.DEVNULL, timeout=5, check=False)
     if probe.returncode or probe.stdout != b"XGBA-CREATOR-SDL-1\n":

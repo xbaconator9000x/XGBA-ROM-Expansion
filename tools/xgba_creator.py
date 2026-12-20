@@ -4,6 +4,7 @@
 import argparse
 from pathlib import Path
 import shutil
+import shlex
 import subprocess
 import sys
 
@@ -37,7 +38,21 @@ def main(argv=None):
     play_cmd = commands.add_parser("play", help="verify a bundle and open it in patched mGBA")
     play_cmd.add_argument("bundle", type=Path, help="folder with creator.gba and its sidecar")
     play_cmd.add_argument("--emulator", type=Path, help="override the XGBA SDL player path")
+    setup_cmd = commands.add_parser("setup-player", help="build the pinned Linux player once")
+    setup_cmd.add_argument("--build-dir", type=Path, help="override the default build/creator-player folder")
+    setup_cmd.add_argument("--jobs", type=int, help="maximum parallel compiler jobs")
     args = parser.parse_args(argv)
+    if args.command == "setup-player":
+        from xgba_creator_setup import setup
+        try:
+            player = setup(args.build_dir, args.jobs)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            print(f"XGBA: {exc}", file=sys.stderr)
+            return 1
+        print(f"Verified XGBA player: {player}")
+        print("Next: python3 tools/xgba_creator.py play YOUR_BUNDLE" +
+              (f" --emulator {shlex.quote(str(player))}" if args.build_dir else ""))
+        return 0
     if args.command == "play":
         from xgba_creator_play import play
         try:
