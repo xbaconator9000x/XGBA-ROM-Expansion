@@ -97,6 +97,23 @@ This is a Linux source-build preview, not an installer, a Porymap plug-in
 or support for unpatched mGBA or another game. The existing native provider
 ABI is unchanged. Missing, mixed or corrupted bundles are refused before play.
 
+## Windowed Emerald acceptance
+
+The Linux play command was tested against a fresh creator build of the pinned
+Emerald project (30 external grids, 408,658 bytes). Starting with a private
+Littleroot test save, ordinary SDL keyboard input walked into Cedar Room,
+collected one Nest Ball, and saved. The newest Flash generation moved from
+Littleroot (10, 4) to Cedar (6, 5), with one Nest Ball and the claim flag set.
+Closing the player and starting a fresh process loaded the same save, including
+mGBA’s 16-byte RTC footer. Continue returned to Cedar, the guide said “You
+already have your gift”, and the 128 KiB Flash payload stayed byte-identical.
+This run did not use a linker map, a debug build or save states.
+
+On separate copies of that exact build, the ordinary play command refused a
+missing sidecar and a one-byte corruption in Cedar before creating a save.
+The older blank-Flash New Game run used the separate developer harness;
+windowed acceptance started from an existing in-game save.
+
 ### Player smoke test (no game ROM needed)
 
 Build the player as above, then generate an original homebrew bundle with
