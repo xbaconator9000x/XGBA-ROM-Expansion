@@ -33,8 +33,11 @@ def play(bundle, emulator=None):
         raise ValueError("XGBA creator player not found. Run xgba_creator.py setup-player first or pass --emulator.")
     probe = subprocess.run([emulator, "--xgba-creator-abi"], stdout=subprocess.PIPE,
                            stderr=subprocess.DEVNULL, timeout=5, check=False)
-    if probe.returncode or probe.stdout != b"XGBA-CREATOR-SDL-1\n":
+    v1, v2 = b"XGBA-CREATOR-SDL-1\n", b"XGBA-CREATOR-SDL-2\n"
+    if probe.returncode or probe.stdout not in (v1, v2):
         raise ValueError("this is not the XGBA creator player. Stock mGBA cannot load the sidecar.")
+    if info.secondary_bytes and probe.stdout != v2:
+        raise ValueError("this bundle needs the newer XGBA creator player for external tiles. Rerun setup-player with a fresh --build-dir.")
 
     with ExitStack() as stack:
         pack, _ = _open_regular(stack, bundle / "creator-grid.bin", os.O_RDONLY)
@@ -49,10 +52,13 @@ def play(bundle, emulator=None):
         # File descriptors stay open until the child exits. A temporary stream,
         # not arguments in a shell, carries bounded metadata (no ROM/pack copy).
         index = stack.enter_context(tempfile.TemporaryFile())
-        index.write(struct.pack("<4sIII32s", b"XCP1", pack, save, len(info.entries),
+        typed = bool(info.secondary_bytes)
+        index.write(struct.pack("<4sIII32s", b"XCP2" if typed else b"XCP1", pack, save, len(info.entries),
                                 bytes.fromhex(info.rom_sha256)))
-        for group_id, length, digest in info.entries:
-            index.write(struct.pack("<HH32s", group_id, length, digest))
+        for kind, layout, length, digest in info.entries:
+            if typed:
+                index.write(bytes((kind,)))
+            index.write(struct.pack("<HH32s", layout, length, digest))
         index.seek(0)
         print(f"Opening verified bundle: {bundle}\nSave: {bundle / 'creator.sav'}", flush=True)
         return subprocess.run([emulator, "-2", "--", bundle / "creator.gba"], stdin=index,

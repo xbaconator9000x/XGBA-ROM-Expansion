@@ -120,7 +120,7 @@ def linked_payload(elf):
     return max(lmas)
 
 
-def native_changes(field,avatar,ids,links):
+def native_changes(field,avatar,ids,links,secondary_slot=None):
     old_copy="    InitBackupMapLayoutData(mapLayout->map, mapLayout->width, mapLayout->height);"
     old_fallback="    InitBackupMapLayoutData(layout->map, layout->width, layout->height);"
     need(field.count(old_copy)==1 and field.count(old_fallback)==1,"pinned XGBA copy checkpoints drifted")
@@ -158,7 +158,7 @@ bool8 XgbaAutoGridAvailable(const struct MapHeader *header)
     const struct MapLayout *layout;
     if (!header || !(layout = header->mapLayout))
         return FALSE;
-    if (!XgbaAutoIsSpill(layout))
+@SECONDARY_CHECK@    if (!XgbaAutoIsSpill(layout))
         return TRUE;
     if (!header->mapLayoutId || GetMapLayout(header->mapLayoutId) != layout
         || layout->width <= 0 || layout->height <= 0
@@ -174,6 +174,40 @@ bool8 XgbaAutoGridAvailable(const struct MapHeader *header)
 }
 
 """.replace("@IDS@",",".join(map(str,ids))).replace("@LINKS@",",".join(links))
+    if secondary_slot:
+        field=_one(field, '#include "constants/maps.h"',
+                   '#include "constants/maps.h"\n#include "decompress.h"', "Cedar tiles decompressor")
+        bounded=f"""        if (sXgbaMapLayout == GetMapLayout({secondary_slot}u))
+        {{
+            /* Lab uses the pinned Emerald Smol compression, not a GBA LZ77 header. */
+            if (GetDecompressedDataSize(tileset->tiles) != 16000u || total < 16000u)
+                return FALSE;
+            total = 16000u;
+        }}
+        else
+        {{
+"""
+        fallback = """        const u8 *header = (const u8 *)tileset->tiles;
+        u32 size = (u32)header[1] | ((u32)header[2] << 8) | ((u32)header[3] << 16);
+        if (header[0] != 0x10u || !size || size > total || (size & 31u))
+            return FALSE;
+        total = size;"""
+        field=_one(field,fallback,bounded+"\n".join("    "+line for line in fallback.splitlines())+
+                   "\n        }","Cedar tiles Smol reader")
+    secondary_check=r"""
+    if (header->mapLayoutId == @SECONDARY@u)
+    {
+        XgbaExpansionMakeLayoutId(base, 's', header->mapLayoutId);
+        if (!XgbaExpansionChunkId(page, base, 0u))
+            return FALSE;
+        received = XgbaExpansionPageAcquire(page, 16000u);
+        length = XgbaExpansionPageResidentBytes();
+        XgbaExpansionPageRelease();
+        if (received != 16000u || length != 16000u)
+            return FALSE;
+    }
+""".replace("@SECONDARY@",str(secondary_slot)) if secondary_slot else ""
+    body=body.replace("@SECONDARY_CHECK@",secondary_check)
     field=_one(field,"static inline u16 GetBorderBlockAt(int x, int y)",body+
                "static inline u16 GetBorderBlockAt(int x, int y)","auto spill preflight")
     sig="static s8 GetWarpEventAtPosition(struct MapHeader *, u16, u16, u8);"
@@ -192,13 +226,14 @@ bool8 XgbaAutoGridAvailable(const struct MapHeader *header)
 
 
 @contextmanager
-def stage_build(project,grids,spill,cold_recovery=False):
+def stage_build(project,grids,spill,cold_recovery=False,secondary=None):
     spill_ids={e.index for e in spill}
     paths=[project/"src"/n for n in ("fieldmap.c","field_control_avatar.c")]
     initial=[p.read_text() for p in paths]
-    links=[f"((MAP_GROUP({x.map_id})<<8)|MAP_NUM({x.map_id}))" if x.index in spill_ids else "0xFFFFu"
+    secondary_slot=secondary.index if secondary else None
+    links=[f"((MAP_GROUP({x.map_id})<<8)|MAP_NUM({x.map_id}))" if x.index in spill_ids or x.index == secondary_slot else "0xFFFFu"
             for x in grids if x.map_id] or ["0xFFFFu"]
-    generated=native_changes(*initial,[x.index if x.index in spill_ids else 0 for x in grids],links)
+    generated=native_changes(*initial,[x.index if x.index in spill_ids else 0 for x in grids],links,secondary_slot)
     if cold_recovery:
         from xgba_porymap_cold_recovery import patch_cold_continue
         paths.append(project/"src"/"overworld.c")
@@ -220,13 +255,13 @@ def stage_build(project,grids,spill,cold_recovery=False):
             (project/grid.path).write_bytes(grid.payload)
 
 
-def compile_cart(project,grids,spill,jobs,cold_recovery=False):
-    with patched_source(project,"emerald"),stage_build(project,grids,spill,cold_recovery):
+def compile_cart(project,grids,spill,jobs,cold_recovery=False,secondary=None):
+    with patched_source(project,"emerald"),stage_build(project,grids,spill,cold_recovery,secondary):
         subprocess.run(["make","emerald",f"-j{jobs}"],cwd=project,check=True)
     return linked_payload(project/"pokeemerald.elf")
 
 
-def emit(project,output,fixed,resident,spill,final,predicted):
+def emit(project,output,fixed,resident,spill,final,predicted,secondary=None):
     # The output lock is independent of the project lock: two projects can
     # target the same destination. Stage on the destination filesystem.
     output=output.resolve()
@@ -235,7 +270,7 @@ def emit(project,output,fixed,resident,spill,final,predicted):
         output.parent.mkdir(parents=True,exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".xgba-publish-",dir=output.parent) as tmp:
             staged=Path(tmp)/"bundle"
-            stats=_emit_bundle(project,staged,fixed,resident,spill,final,predicted)
+            stats=_emit_bundle(project,staged,fixed,resident,spill,final,predicted,secondary)
             from xgba_creator_bundle import verify_bundle
             verify_bundle(staged)
             need(not output.exists(),"output appeared during publication")
@@ -243,7 +278,7 @@ def emit(project,output,fixed,resident,spill,final,predicted):
             return stats
 
 
-def _emit_bundle(project,output,fixed,resident,spill,final,predicted):
+def _emit_bundle(project,output,fixed,resident,spill,final,predicted,secondary=None):
     output.mkdir()
     rom=(project/"pokeemerald.gba").read_bytes()
     need(0<final<=len(rom)<=WINDOW,"invalid linked ROM size")
@@ -256,16 +291,24 @@ def _emit_bundle(project,output,fixed,resident,spill,final,predicted):
             f.write(grid.payload)
             entries.append(dict(id=f"rhh.m.{grid.index:04x}.00",offset=at,logical_offset=WINDOW+at,
                                 length=len(grid.payload),sha256=sha(grid.payload),map_id=grid.map_id))
+        if secondary is not None:
+            need(secondary.payload not in rom,"external Cedar tile payload still exists in the ROM")
+            at=f.tell()
+            f.write(secondary.payload)
+            entries.append(dict(id=f"rhh.s.{secondary.index:04x}.00",offset=at,logical_offset=WINDOW+at,
+                                length=len(secondary.payload),sha256=sha(secondary.payload),map_id="MAP_XGBA_CEDAR_ROOM"))
     metadata=dict(format="xgba-resource-manifest",version=1,
                   source_identity=dict(id="rhh-emerald-expansion-1.17.2",sha256=sha(rom)),
                   data_file="creator-grid.bin",resources=entries)
     (output/"creator-grid.json").write_text(json.dumps(metadata,indent=2)+"\n")
     stats=dict(window_bytes=WINDOW,measured_fixed_linked_bytes=fixed,
                measured_post_spill_bytes=final,estimated_post_spill_bytes=predicted,
-               would_be_linked_bytes_without_any_spill=fixed+sum(x.cost for x in resident+spill),
+               would_be_linked_bytes_without_any_spill=(fixed+sum(x.cost for x in resident+spill)) if spill else final,
                retained_grid_count=len(resident),spilled_grid_count=len(spill),
                sidecar_physical_bytes=(output/"creator-grid.bin").stat().st_size,
-               spilled_linked_rooms=[r for r in entries if r["map_id"]])
+               spilled_linked_rooms=[r for r in entries if r["id"].startswith("rhh.m.") and r["map_id"]])
+    if secondary is not None:
+        stats["cedar_secondary_bytes"]=len(secondary.payload)
     (output/"overflow-proof.json").write_text(json.dumps(stats,indent=2)+"\n")
     return stats
 
@@ -289,7 +332,7 @@ def build_lock(root, *, kind="source"):
             raise ValueError(message) from exc
         yield
 
-def build_bundle(source, output, *, jobs=4, cold_recovery=False, cedar_native_guide=False):
+def build_bundle(source, output, *, jobs=4, cold_recovery=False, cedar_native_guide=False, external_cedar_tiles=False):
     """Build a saved project without modifying its authoring tree."""
     root=source.resolve()
     out=output.resolve()
@@ -298,12 +341,25 @@ def build_bundle(source, output, *, jobs=4, cold_recovery=False, cedar_native_gu
         grids=discover(snapshot, cedar_native_guide=cedar_native_guide)
         # A real native measuring link with 4-byte source stubs for every candidate.
         # This probe is never booted or published. Full grids remain in authoring files.
-        fixed=compile_cart(snapshot,grids,grids,jobs,cold_recovery)
+        secondary=None
+        if external_cedar_tiles:
+            need(cold_recovery,"external Cedar tiles require cold Continue recovery")
+            from xgba_porymap_cedar_tiles import prepare_cedar_tiles
+            secondary=prepare_cedar_tiles(snapshot,grids)
+        fixed=compile_cart(snapshot,grids,grids,jobs,cold_recovery,secondary)
         resident,spill,predicted=decide(grids,fixed)
-        final=compile_cart(snapshot,grids,spill,jobs,cold_recovery)
-        need(abs(final-predicted)<=32 and final<=WINDOW,"ROM link differed materially from the fixed-footprint spill plan")
+        final=compile_cart(snapshot,grids,spill,jobs,cold_recovery,secondary)
+        # With no grids external, the actual all-resident link establishes
+        # capacity directly. In very small projects GCC folds away the now
+        # empty spill table and its callers, changing code size as well.
+        if not spill:
+            need(0<final<=WINDOW,"all-resident ROM exceeds the 32 MiB cartridge window")
+            predicted=final
+        else:
+            need(abs(final-predicted)<=32 and final<=WINDOW,
+                 "ROM link differed materially from the fixed-footprint spill plan")
         check_current()
-        return emit(snapshot,out,fixed,resident,spill,final,predicted)
+        return emit(snapshot,out,fixed,resident,spill,final,predicted,secondary)
 
 
 def main():

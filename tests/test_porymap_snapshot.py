@@ -129,16 +129,21 @@ with creator_snapshot(root, revision=revision) as (snapshot, _):
         output = self.temp / "bundle"
         built = []
 
-        def compile_copy(snapshot, grids, spill, jobs, cold):
+        def compile_copy(snapshot, grids, spill, jobs, cold, secondary):
+            self.assertIsNone(secondary)
             self.assertNotEqual(snapshot, self.root)
             self.assertEqual((snapshot / self.grid).read_bytes(), b"editor grid")
             self.assertEqual(self.author_files(), original)
             built.append(snapshot)
-            return 33
+            # The tiny no-spill build can fold away its routing code; the
+            # actual all-resident byte count, not the stub estimate, rules.
+            return 165 if len(built) == 1 else 104
 
-        def publish(project, destination, *_):
+        def publish(project, destination, fixed, resident, spill, final, predicted, secondary):
             self.assertEqual(built, [project, project])
             self.assertEqual(destination, output)
+            self.assertEqual((fixed, final, predicted), (165, 104, 104))
+            self.assertFalse(resident or spill or secondary)
             return {"ok": True}
 
         with patch.object(sys, "argv", ["builder", "--source", str(self.root), "--output", str(output)]), \

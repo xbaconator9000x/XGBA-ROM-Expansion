@@ -40,7 +40,7 @@ class CreatorEntryTest(unittest.TestCase):
                  patch("xgba_porymap_auto_spill.build_bundle", return_value=mock_stats) as builder, \
                  contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(xgba_creator.main(["build", str(project), str(out)]), 0)
-                builder.assert_called_once_with(project, out, cold_recovery=True, cedar_native_guide=True)
+                builder.assert_called_once_with(project, out, cold_recovery=True, cedar_native_guide=True, external_cedar_tiles=False, jobs=4)
                 self.assertIn("2 external grids", output.getvalue())
             self.assertFalse(out.exists())
             self.assertEqual((project / "data/layouts/layouts.json").read_bytes(), b"saved project data")

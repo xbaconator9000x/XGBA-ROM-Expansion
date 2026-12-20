@@ -11,7 +11,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 PATCH = ROOT / "integration" / "mgba" / "apply_core_patch.py"
 UPSTREAM = "https://github.com/mgba-emu/mgba.git"
-ABI = b"XGBA-CREATOR-SDL-1\n"
+ABI = b"XGBA-CREATOR-SDL-2\n"
 DEPENDENCIES = "build-essential cmake git pkg-config libsdl2-dev libpng-dev"
 
 

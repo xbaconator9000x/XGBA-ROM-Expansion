@@ -15,6 +15,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#define SECONDARY_BYTES (500u * 32u)
 #define CREATOR_SLOTS 65536u
 #define CREATOR_ROM_MAX (32u * 1024u * 1024u)
 static const char source_id[] = "rhh-emerald-expansion-1.17.2";
@@ -28,6 +29,8 @@ struct Entry {
 static struct {
     int pack;
     struct Entry *entries;
+    struct Entry secondary;
+    unsigned secondary_slot;
     struct XgbaGbaDevice device;
 } player;
 
@@ -41,7 +44,8 @@ static uint32_t le(const uint8_t *bytes, unsigned width)
 
 static const struct Entry *entry(const char *id)
 {
-    if (strlen(id) != 13u || memcmp(id, "rhh.m.", 6) || memcmp(id + 10, ".00", 3))
+    if (strlen(id) != 13u || memcmp(id, "rhh.", 4) ||
+        (id[4] != 'm' && id[4] != 's') || id[5] != '.' || memcmp(id + 10, ".00", 3))
         return NULL;
     unsigned number = 0;
     for (unsigned i = 6; i < 10; ++i) {
@@ -51,6 +55,8 @@ static const struct Entry *entry(const char *id)
         else return NULL;
         number = (number << 4) | digit;
     }
+    if (id[4] == 's')
+        return player.secondary.size && number == player.secondary_slot ? &player.secondary : NULL;
     return player.entries[number].size ? &player.entries[number] : NULL;
 }
 
@@ -77,7 +83,7 @@ static int lookup(void *context, const char *id, uint64_t *length, uint8_t hash[
     return 0;
 }
 
-static int read_grid(void *context, const char *id, uint8_t *dst, size_t cap, size_t *length)
+static int read_resource(void *context, const char *id, uint8_t *dst, size_t cap, size_t *length)
 {
     (void)context;
     const struct Entry *r = entry(id);
@@ -91,15 +97,18 @@ bool XgbaCreatorAttach(struct mCore *core)
     const char *error = "Run this player using xgba_creator.py play BUNDLE.";
     uint8_t header[48], digest[32], bytes[XGBA_R7_MAX_GUEST_BYTES];
     struct stat pack, save;
-    if (fread(header, 1, sizeof(header), stdin) != sizeof(header) || memcmp(header, "XCP1", 4))
+    if (fread(header, 1, sizeof(header), stdin) != sizeof(header) ||
+        (memcmp(header, "XCP1", 4) && memcmp(header, "XCP2", 4)))
         goto fail;
+    bool typed = header[3] == '2';
     uint32_t p = le(header + 4, 4), s = le(header + 8, 4), count = le(header + 12, 4);
-    if (p < 3 || s < 3 || p > INT_MAX || s > INT_MAX || p == s || count > CREATOR_SLOTS ||
+    if (p < 3 || s < 3 || p > INT_MAX || s > INT_MAX || p == s || count > CREATOR_SLOTS + (typed ? 1u : 0u) ||
         fstat((int)p, &pack) || !S_ISREG(pack.st_mode) || fstat((int)s, &save) ||
         !S_ISREG(save.st_mode) || save.st_nlink != 1 || (save.st_size != 0 && save.st_size != 131072 && save.st_size != 131088) ||
         (pack.st_dev == save.st_dev && pack.st_ino == save.st_ino))
         goto fail;
     player.pack = (int)p;
+    player.secondary.size = 0;
     error = "The loaded ROM does not match this creator bundle.";
     if (core->platform(core) != mPLATFORM_GBA) goto fail;
     struct GBA *gba = core->board;
@@ -116,9 +125,15 @@ bool XgbaCreatorAttach(struct mCore *core)
     uint64_t offset = 0;
     for (uint32_t i = 0; i < count; ++i) {
         uint8_t row[36];
-        if (fread(row, 1, sizeof(row), stdin) != sizeof(row)) goto fail;
-        struct Entry *r = &player.entries[le(row, 2)];
+        int kind = typed ? getc(stdin) : 0;
+        if ((kind != 0 && kind != 1) || fread(row, 1, sizeof(row), stdin) != sizeof(row)) goto fail;
+        unsigned layout = le(row, 2);
+        struct Entry *r = kind == 1 ? &player.secondary : &player.entries[layout];
         uint32_t length = le(row + 2, 2);
+        if (kind == 1) {
+            if (layout == 0 || length != SECONDARY_BYTES) goto fail;
+            player.secondary_slot = layout;
+        }
         if (r->size || !length || length > sizeof(bytes) ||
             offset + length > (uint64_t)pack.st_size || !read_range(bytes, length, offset))
             goto fail;
@@ -129,11 +144,12 @@ bool XgbaCreatorAttach(struct mCore *core)
         memcpy(r->digest, row + 4, 32);
         offset += length;
     }
-    if (getc(stdin) != EOF || ferror(stdin) || offset != (uint64_t)pack.st_size) goto fail;
+    if (getc(stdin) != EOF || ferror(stdin) || offset != (uint64_t)pack.st_size ||
+        (typed && !player.secondary.size)) goto fail;
 
     error = "The XGBA resource provider could not start.";
     struct XgbaMgbaProviderV1 host = {
-        .abi_version = 1u, .struct_size = sizeof(host), .lookup = lookup, .read = read_grid,
+        .abi_version = 1u, .struct_size = sizeof(host), .lookup = lookup, .read = read_resource,
     };
     memcpy(host.source_id, source_id, sizeof(source_id));
     memcpy(host.source_sha256, header + 16, 32);

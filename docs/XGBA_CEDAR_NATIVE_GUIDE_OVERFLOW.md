@@ -216,3 +216,45 @@ a hidden staging directory, not a published bundle. Use a private output
 parent on a local filesystem; do not create or modify that destination from
 another tool during publication. Concurrent XGBA publishers running as the same
 user are refused, including builds from different projects.
+
+## Optional: Cedar's secondary tile graphics
+
+This is a second supported external resource, separate from the automatic
+grid spill. It is intentionally limited to the Cedar Room fixture and the
+pinned Lab secondary tileset.
+
+1. Keep Cedar on the Lab secondary tileset in Porymap. Edit and save
+   `data/tilesets/secondary/lab/tiles.png` in an indexed PNG editor, using
+   existing palette indices. Keep the original 128 × 256 indexed layout.
+2. Run `python3 tools/xgba_creator.py build ../cedar-project ../cedar-art --external-cedar-tiles`.
+3. Run `python3 tools/xgba_creator.py verify ../cedar-art`, then
+   `python3 tools/xgba_creator.py play ../cedar-art`. If your player predates
+   this option, rebuild it with `setup-player --build-dir PATH` pointing to a
+   fresh directory and pass that player's path to `play --emulator`.
+
+The builder converts the first 500 tiles to one 16,000-byte secondary page.
+It packs the edited pixels outside the ROM. The isolated build restores
+the stock Lab pixels in the ROM: other rooms that use Lab still look stock,
+and the original tileset graphics remain available to the engine fallback.
+Your saved PNG and Porymap project are not rewritten. The flags, map
+collision, metatile definitions, palette selections and scripts still use
+the original source machinery. Only tile pixels are external here, not
+palettes, metatiles, sprites, or animation.
+
+Without the flag, a saved Lab PNG is treated like every other normal ROM
+asset and is not externalised. This opt-in does not make all graphic assets
+spill automatically. The new player still accepts earlier grid-only
+bundles. A missing or corrupt file fails verification before the launcher
+opens the save. If no external resource provider is available, new entry
+to the opted-in room is refused, and Continue with a save inside uses the
+same read-only recovery route as a missing grid.
+
+**Verification:** An indexed pixel edit produced exactly 16,000 bytes at
+`rhh.s.0312.00`. The verified bundle contained real compressed stock Lab
+fallback art, but not the edited 4bpp bytes. The normal 26,760,456-byte
+native link retained its one map grid in the ROM. Pinned SDL mGBA read the
+resource through the compact player when entering Cedar and rendered the
+edited Lab wall and shelf tiles. A changed pack byte was refused before
+creating a save. A separate unchanged grid-only homebrew bundle still
+loaded its two pages in the newer player. No ROM, pack, screenshot, or
+save is included.

@@ -71,7 +71,7 @@ class CreatorBundleTest(unittest.TestCase):
         manifest = json.loads(path.read_text())
         manifest["resources"][1]["logical_offset"] = WINDOW
         path.write_text(json.dumps(manifest))
-        with self.assertRaisesRegex(ValueError, "grid record #2"):
+        with self.assertRaisesRegex(ValueError, "resource record #2"):
             verify_bundle(self.bundle)
 
     def test_links_instead_of_play_files_are_rejected(self):

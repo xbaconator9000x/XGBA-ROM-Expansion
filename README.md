@@ -26,7 +26,9 @@ the sidecar. Run `xgba_creator.py play` to verify its three files and open
 patched mGBA. The one-time Linux build is `xgba_creator.py setup-player`. This is a pinned Linux
 preview, not a general ROM editor or a stock mGBA feature. The [linked-gallery
 stress guide](docs/XGBA_LINKED_GALLERY_STRESS.md) tests a sidecar larger than
-32 MiB with reachable authored-format grids, not padding.
+32 MiB with reachable authored-format grids, not padding. The optional Cedar
+secondary-graphics mode stores one edited tile sheet in the sidecar; it is
+not automatic graphics spilling and does not change other rooms.
 
 ## What XGBA is
 

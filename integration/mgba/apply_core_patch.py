@@ -86,7 +86,7 @@ def apply(checkout: Path):
     patch_once(sdl, 'int main(int argc, char** argv) {\n',
         'int main(int argc, char** argv) {\n#ifdef XGBA_CREATOR_SDL\n'
         '\tif (argc == 2 && !strcmp(argv[1], "--xgba-creator-abi")) {\n'
-        '\t\tputs("XGBA-CREATOR-SDL-1");\n\t\treturn 0;\n\t}\n#endif\n')
+        '\t\tputs("XGBA-CREATOR-SDL-2");\n\t\treturn 0;\n\t}\n#endif\n')
     patch_once(sdl,
         '\tmCoreAutoloadSave(renderer->core);\n\tmArgumentsApplyFileLoads(args, renderer->core);',
         '#ifdef XGBA_CREATOR_SDL\n'

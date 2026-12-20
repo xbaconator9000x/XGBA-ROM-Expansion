@@ -1,0 +1,87 @@
+"""Native bundle metadata and launcher compatibility without a commercial ROM."""
+import json
+import hashlib
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+TOOLS = Path(__file__).resolve().parents[1] / "tools"
+sys.path.insert(0, str(TOOLS))
+from xgba_creator_bundle import CEDAR_MAP, SECONDARY_BYTES, verify_bundle
+from xgba_porymap_auto_spill import Grid, emit
+from xgba_porymap_cedar_tiles import CedarTiles
+
+
+@unittest.skipUnless(sys.platform == "linux", "creator player is Linux only")
+class CedarTilesTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        (self.root/"pokeemerald.gba").write_bytes(b"placeholder ROM")
+        self.bundle = self.root/"bundle"
+        self.rom_len = 15
+        self.tiles = bytes(range(250)) * 64
+        self.grid = Grid(786, CEDAR_MAP, "grid.bin", 2, 2, b"G"*8)
+        emit(self.root, self.bundle, self.rom_len, [], [self.grid], self.rom_len, self.rom_len,
+             CedarTiles(self.grid.index, self.tiles))
+
+    def test_one_typed_tile_resource_and_grid_can_use_the_same_layout(self):
+        info = verify_bundle(self.bundle)
+        self.assertEqual(info.grid_count, 1)
+        self.assertEqual(info.secondary_bytes, SECONDARY_BYTES)
+        self.assertEqual(info.external_rooms, (CEDAR_MAP,))
+        self.assertEqual(info.entries[0][:3], (0, 786, 8))
+        self.assertEqual(info.entries[1][:3], (1, 786, SECONDARY_BYTES))
+        self.assertEqual(info.entries[1][3], hashlib.sha256(self.tiles).digest())
+
+    def test_non_cedar_mismatch_size_duplicates_and_corruption_are_refused(self):
+        manifest = self.bundle/"creator-grid.json"
+        pack = self.bundle/"creator-grid.bin"
+        before = manifest.read_text()
+        for edits in ({"map_id":"MAP_ROUTE101"}, {"id":"rhh.s.0313.00"},
+                      {"id":"rhh.p.0312.00"}, {"id":"rhh.s.0000.00"}, {"length":15968}):
+            with self.subTest(edits=edits):
+                obj = json.loads(before)
+                obj["resources"][1].update(edits)
+                manifest.write_text(json.dumps(obj))
+                with self.assertRaises(ValueError):
+                    verify_bundle(self.bundle)
+        obj = json.loads(before)
+        obj["resources"].append(dict(obj["resources"][1], id="rhh.s.0313.00"))
+        manifest.write_text(json.dumps(obj))
+        with self.assertRaisesRegex(ValueError, "duplicate resource record"):
+            verify_bundle(self.bundle)
+        manifest.write_text(before)
+        pack.write_bytes(b"G"*8 + self.tiles[:-1] + b"!")
+        with self.assertRaisesRegex(ValueError, "differs at MAP_XGBA_CEDAR_ROOM"):
+            verify_bundle(self.bundle)
+
+    def test_legacy_player_needs_upgrade_before_save_and_v2_gets_typed_rows(self):
+        app = self.root/"player"
+        app.write_text("#!/bin/sh\necho XGBA-CREATOR-SDL-1\n")
+        app.chmod(0o700)
+
+        def launch():
+            return subprocess.run([sys.executable, TOOLS/"xgba_creator.py", "play",
+                                   self.bundle, "--emulator", app],
+                                  capture_output=True, text=True, timeout=10)
+        self.assertIn("newer XGBA creator player", launch().stderr)
+        self.assertFalse((self.bundle/"creator.sav").exists())
+        app.write_text(f"""#!{sys.executable}
+import os, struct, sys
+if sys.argv[1:] == ["--xgba-creator-abi"]:
+    print("XGBA-CREATOR-SDL-2")
+    sys.exit()
+magic, pack, save, n, _ = struct.unpack("<4sIII32s", sys.stdin.buffer.read(48))
+assert magic == b"XCP2" and n == 2
+for expect in ((0, 786, 8), (1, 786, 16000)):
+    kind, slot, length, _ = struct.unpack("<BHH32s", sys.stdin.buffer.read(37))
+    assert (kind, slot, length) == expect
+    assert len(os.read(pack, length)) == length
+assert not sys.stdin.buffer.read()
+assert os.fstat(save).st_size == 0
+""")
+        self.assertEqual((run := launch()).returncode, 0, run.stderr)
