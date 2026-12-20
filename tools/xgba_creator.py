@@ -34,7 +34,7 @@ def main(argv=None):
     build_cmd = commands.add_parser("build", help="build a saved Porymap project")
     build_cmd.add_argument("project", type=Path, help="folder opened in Porymap")
     build_cmd.add_argument("bundle", type=Path, help="new output folder outside the project")
-    graphics = build_cmd.add_mutually_exclusive_group()
+    graphics = build_cmd
     graphics.add_argument("--external-cedar-tiles", action="store_true",
                            help="put the edited Lab secondary sheet in Cedar only")
     graphics.add_argument("--external-gallery-tiles", action="store_true",

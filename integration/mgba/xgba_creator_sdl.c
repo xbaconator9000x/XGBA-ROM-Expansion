@@ -29,8 +29,8 @@ struct Entry {
 static struct {
     int pack;
     struct Entry *entries;
-    struct Entry secondary;
-    unsigned secondary_slot;
+    struct Entry secondary[2];
+    unsigned secondary_slot[2];
     struct XgbaGbaDevice device;
 } player;
 
@@ -55,8 +55,11 @@ static const struct Entry *entry(const char *id)
         else return NULL;
         number = (number << 4) | digit;
     }
-    if (id[4] == 's')
-        return player.secondary.size && number == player.secondary_slot ? &player.secondary : NULL;
+    if (id[4] == 's') {
+        for (unsigned i = 0; i < 2u; ++i)
+            if (player.secondary[i].size && number == player.secondary_slot[i]) return &player.secondary[i];
+        return NULL;
+    }
     return player.entries[number].size ? &player.entries[number] : NULL;
 }
 
@@ -98,17 +101,17 @@ bool XgbaCreatorAttach(struct mCore *core)
     uint8_t header[48], digest[32], bytes[XGBA_R7_MAX_GUEST_BYTES];
     struct stat pack, save;
     if (fread(header, 1, sizeof(header), stdin) != sizeof(header) ||
-        (memcmp(header, "XCP1", 4) && memcmp(header, "XCP2", 4)))
+        (memcmp(header, "XCP1", 4) && memcmp(header, "XCP2", 4) && memcmp(header, "XCP3", 4)))
         goto fail;
-    bool typed = header[3] == '2';
+    unsigned sheets = header[3] - '1', seen = 0;
     uint32_t p = le(header + 4, 4), s = le(header + 8, 4), count = le(header + 12, 4);
-    if (p < 3 || s < 3 || p > INT_MAX || s > INT_MAX || p == s || count > CREATOR_SLOTS + (typed ? 1u : 0u) ||
+    if (p < 3 || s < 3 || p > INT_MAX || s > INT_MAX || p == s || count > CREATOR_SLOTS + sheets ||
         fstat((int)p, &pack) || !S_ISREG(pack.st_mode) || fstat((int)s, &save) ||
         !S_ISREG(save.st_mode) || save.st_nlink != 1 || (save.st_size != 0 && save.st_size != 131072 && save.st_size != 131088) ||
         (pack.st_dev == save.st_dev && pack.st_ino == save.st_ino))
         goto fail;
     player.pack = (int)p;
-    player.secondary.size = 0;
+    memset(player.secondary, 0, sizeof(player.secondary));
     error = "The loaded ROM does not match this creator bundle.";
     if (core->platform(core) != mPLATFORM_GBA) goto fail;
     struct GBA *gba = core->board;
@@ -125,14 +128,16 @@ bool XgbaCreatorAttach(struct mCore *core)
     uint64_t offset = 0;
     for (uint32_t i = 0; i < count; ++i) {
         uint8_t row[36];
-        int kind = typed ? getc(stdin) : 0;
+        int kind = sheets ? getc(stdin) : 0;
         if ((kind != 0 && kind != 1) || fread(row, 1, sizeof(row), stdin) != sizeof(row)) goto fail;
         unsigned layout = le(row, 2);
-        struct Entry *r = kind == 1 ? &player.secondary : &player.entries[layout];
+        struct Entry *r = &player.entries[layout];
         uint32_t length = le(row + 2, 2);
         if (kind == 1) {
-            if (layout == 0 || length != SECONDARY_BYTES) goto fail;
-            player.secondary_slot = layout;
+            if (seen >= sheets || layout == 0 || length != SECONDARY_BYTES ||
+                (seen && player.secondary_slot[0] == layout)) goto fail;
+            player.secondary_slot[seen] = layout;
+            r = &player.secondary[seen++];
         }
         if (r->size || !length || length > sizeof(bytes) ||
             offset + length > (uint64_t)pack.st_size || !read_range(bytes, length, offset))
@@ -145,7 +150,7 @@ bool XgbaCreatorAttach(struct mCore *core)
         offset += length;
     }
     if (getc(stdin) != EOF || ferror(stdin) || offset != (uint64_t)pack.st_size ||
-        (typed && !player.secondary.size)) goto fail;
+        seen != sheets) goto fail;
 
     error = "The XGBA resource provider could not start.";
     struct XgbaMgbaProviderV1 host = {

@@ -130,7 +130,7 @@ with creator_snapshot(root, revision=revision) as (snapshot, _):
         built = []
 
         def compile_copy(snapshot, grids, spill, jobs, cold, secondary):
-            self.assertIsNone(secondary)
+            self.assertEqual(secondary, ())
             self.assertNotEqual(snapshot, self.root)
             self.assertEqual((snapshot / self.grid).read_bytes(), b"editor grid")
             self.assertEqual(self.author_files(), original)

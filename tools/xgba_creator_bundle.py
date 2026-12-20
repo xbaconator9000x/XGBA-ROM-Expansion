@@ -25,10 +25,15 @@ class BundleCheck:
     external_bytes: int
     grid_count: int
     secondary_bytes: int
-    secondary_room: str | None
+    secondary_rooms: tuple[str, ...]
     external_rooms: tuple[str, ...]
     rom_sha256: str
     entries: tuple[tuple[int, int, int, bytes], ...]
+
+
+    @property
+    def secondary_room(self):
+        return ", ".join(self.secondary_rooms) or None
 
 
 def _file(bundle, name):
@@ -80,8 +85,7 @@ def verify_bundle(bundle):
     ids = set()
     rooms = {}
     cursor = 0
-    secondary_slot = None
-    secondary_room = None
+    secondary_slots = {}
     entries = []
     size = data.stat().st_size
     with data.open("rb") as handle:
@@ -97,7 +101,7 @@ def verify_bundle(bundle):
                     or type(length) is not int or not 0 < length <= PAGE
                     or type(row["offset"]) is not int or row["offset"] != cursor
                     or type(row["logical_offset"]) is not int or row["logical_offset"] != WINDOW + cursor
-                    or (secondary and (not reviewed_secondary or length != SECONDARY_BYTES or secondary_slot is not None))
+                    or (secondary and (not reviewed_secondary or length != SECONDARY_BYTES or room in secondary_slots))
                     or (grid and room is not None and (not isinstance(room, str) or not MAP_ID.fullmatch(room) or room in rooms))):
                 raise ValueError(f"Invalid or duplicate resource record #{index} in creator-grid.json.")
             slot = int(resource[6:10], 16)
@@ -105,8 +109,7 @@ def verify_bundle(bundle):
             if secondary:
                 if slot == 0:
                     raise ValueError("External secondary tiles need a nonzero layout ID.")
-                secondary_slot = slot
-                secondary_room = room
+                secondary_slots[room] = slot
             elif room is not None:
                 rooms[room] = slot
             if cursor + length > size:
@@ -117,8 +120,8 @@ def verify_bundle(bundle):
             cursor += length
         if cursor != size or handle.read(1):
             raise ValueError("creator-grid.bin contains unlisted bytes. Use files from the same build.")
-    if secondary_slot is not None and secondary_room in rooms and secondary_slot != rooms[secondary_room]:
+    if any(room in rooms and slot != rooms[room] for room, slot in secondary_slots.items()):
         raise ValueError("The external grid and tiles must address the same layout.")
-    return BundleCheck(rom_bytes, cursor, len(resources) - int(secondary_slot is not None),
-                       SECONDARY_BYTES if secondary_slot is not None else 0,
-                       secondary_room, tuple(rooms), identity.sha256, tuple(entries))
+    return BundleCheck(rom_bytes, cursor, len(resources) - len(secondary_slots),
+                       SECONDARY_BYTES * len(secondary_slots),
+                       tuple(secondary_slots), tuple(rooms), identity.sha256, tuple(entries))

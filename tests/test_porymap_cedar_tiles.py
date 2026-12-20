@@ -27,7 +27,7 @@ class CedarTilesTest(unittest.TestCase):
         self.tiles = bytes(range(250)) * 64
         self.grid = Grid(786, CEDAR_MAP, "grid.bin", 2, 2, b"G"*8)
         emit(self.root, self.bundle, self.rom_len, [], [self.grid], self.rom_len, self.rom_len,
-             CedarTiles(self.grid.index, self.tiles))
+             (CedarTiles(self.grid.index, self.tiles),))
 
     def test_one_typed_tile_resource_and_grid_can_use_the_same_layout(self):
         info = verify_bundle(self.bundle)
@@ -96,7 +96,7 @@ class CedarTilesTest(unittest.TestCase):
         gallery = Grid(787, GALLERY_MAP, "grid2.bin", 2, 2, b"L"*8)
         bundle = self.root/"gallery-bundle"
         stats = emit(self.root, bundle, self.rom_len, [], [self.grid, gallery], self.rom_len,
-                     self.rom_len, CedarTiles(gallery.index, self.tiles, GALLERY_MAP))
+                     self.rom_len, (CedarTiles(gallery.index, self.tiles, GALLERY_MAP),))
         self.assertEqual(stats["external_secondary_room"], GALLERY_MAP)
         info = verify_bundle(bundle)
         self.assertEqual(info.secondary_room, GALLERY_MAP)
@@ -107,6 +107,42 @@ class CedarTilesTest(unittest.TestCase):
         manifest.write_text(json.dumps(obj))
         with self.assertRaisesRegex(ValueError, "same layout"):
             verify_bundle(bundle)
+
+    def test_two_independent_sheets_require_v3_without_affecting_single_sheet(self):
+        gallery = Grid(787, GALLERY_MAP, "grid2.bin", 2, 2, b"L"*8)
+        other = self.tiles[::-1]
+        out = self.root/"dual"
+        emit(self.root, out, self.rom_len, [], [self.grid, gallery], self.rom_len,
+             self.rom_len, (CedarTiles(786, self.tiles), CedarTiles(787, other, GALLERY_MAP)))
+        verified = verify_bundle(out)
+        self.assertEqual(verified.secondary_rooms, (CEDAR_MAP, GALLERY_MAP))
+        self.assertEqual(verified.secondary_bytes, 32000)
+        self.assertEqual([row[:3] for row in verified.entries],
+                         [(0, 786, 8), (0, 787, 8), (1, 786, 16000), (1, 787, 16000)])
+        self.assertEqual(verified.entries[3][3], hashlib.sha256(other).digest())
+
+        app = self.root/"player"
+        app.write_text("#!/bin/sh\necho XGBA-CREATOR-SDL-2\n")
+        app.chmod(0o700)
+        argv = [sys.executable, TOOLS/"xgba_creator.py", "play", out, "--emulator", app]
+        old = subprocess.run(argv, capture_output=True, text=True, timeout=10)
+        self.assertIn("newer XGBA creator player", old.stderr)
+        self.assertFalse((out/"creator.sav").exists())
+        app.write_text(f"""#!{sys.executable}
+import hashlib, os, struct, sys
+if sys.argv[1:] == ["--xgba-creator-abi"]:
+    print("XGBA-CREATOR-SDL-3")
+    sys.exit()
+magic, pack, _, rows, _ = struct.unpack("<4sIII32s", sys.stdin.buffer.read(48))
+assert magic == b"XCP3" and rows == 4
+for expect in ((0, 786, 8), (0, 787, 8), (1, 786, 16000), (1, 787, 16000)):
+    kind, slot, length, digest = struct.unpack("<BHH32s", sys.stdin.buffer.read(37))
+    assert (kind, slot, length) == expect
+    assert hashlib.sha256(os.read(pack, length)).digest() == digest
+assert not sys.stdin.buffer.read()
+""")
+        new = subprocess.run(argv, capture_output=True, text=True, timeout=10)
+        self.assertEqual(new.returncode, 0, new.stderr)
 
     def test_legacy_player_needs_upgrade_before_save_and_v2_gets_typed_rows(self):
         app = self.root/"player"

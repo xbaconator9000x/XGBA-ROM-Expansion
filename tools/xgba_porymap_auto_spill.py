@@ -120,7 +120,7 @@ def linked_payload(elf):
     return max(lmas)
 
 
-def native_changes(field,avatar,ids,links,secondary_slot=None):
+def native_changes(field,avatar,ids,links,secondary_slots=()):
     old_copy="    InitBackupMapLayoutData(mapLayout->map, mapLayout->width, mapLayout->height);"
     old_fallback="    InitBackupMapLayoutData(layout->map, layout->width, layout->height);"
     need(field.count(old_copy)==1 and field.count(old_fallback)==1,"pinned XGBA copy checkpoints drifted")
@@ -174,10 +174,11 @@ bool8 XgbaAutoGridAvailable(const struct MapHeader *header)
 }
 
 """.replace("@IDS@",",".join(map(str,ids))).replace("@LINKS@",",".join(links))
-    if secondary_slot:
+    if secondary_slots:
+        layout_matches=" || ".join(f"sXgbaMapLayout == GetMapLayout({slot}u)" for slot in secondary_slots)
         field=_one(field, '#include "constants/maps.h"',
                    '#include "constants/maps.h"\n#include "decompress.h"', "Cedar tiles decompressor")
-        bounded=f"""        if (sXgbaMapLayout == GetMapLayout({secondary_slot}u))
+        bounded=f"""        if ({layout_matches})
         {{
             /* Lab uses the pinned Emerald Smol compression, not a GBA LZ77 header. */
             if (GetDecompressedDataSize(tileset->tiles) != 16000u || total < 16000u)
@@ -194,8 +195,9 @@ bool8 XgbaAutoGridAvailable(const struct MapHeader *header)
         total = size;"""
         field=_one(field,fallback,bounded+"\n".join("    "+line for line in fallback.splitlines())+
                    "\n        }","Cedar tiles Smol reader")
+    header_matches=" || ".join(f"header->mapLayoutId == {slot}u" for slot in secondary_slots)
     secondary_check=r"""
-    if (header->mapLayoutId == @SECONDARY@u)
+    if (@SECONDARY@)
     {
         XgbaExpansionMakeLayoutId(base, 's', header->mapLayoutId);
         if (!XgbaExpansionChunkId(page, base, 0u))
@@ -206,7 +208,7 @@ bool8 XgbaAutoGridAvailable(const struct MapHeader *header)
         if (received != 16000u || length != 16000u)
             return FALSE;
     }
-""".replace("@SECONDARY@",str(secondary_slot)) if secondary_slot else ""
+""".replace("@SECONDARY@",header_matches) if secondary_slots else ""
     body=body.replace("@SECONDARY_CHECK@",secondary_check)
     field=_one(field,"static inline u16 GetBorderBlockAt(int x, int y)",body+
                "static inline u16 GetBorderBlockAt(int x, int y)","auto spill preflight")
@@ -226,14 +228,14 @@ bool8 XgbaAutoGridAvailable(const struct MapHeader *header)
 
 
 @contextmanager
-def stage_build(project,grids,spill,cold_recovery=False,secondary=None):
+def stage_build(project,grids,spill,cold_recovery=False,secondary=()):
     spill_ids={e.index for e in spill}
     paths=[project/"src"/n for n in ("fieldmap.c","field_control_avatar.c")]
     initial=[p.read_text() for p in paths]
-    secondary_slot=secondary.index if secondary else None
-    links=[f"((MAP_GROUP({x.map_id})<<8)|MAP_NUM({x.map_id}))" if x.index in spill_ids or x.index == secondary_slot else "0xFFFFu"
+    secondary_slots=tuple(sheet.index for sheet in secondary)
+    links=[f"((MAP_GROUP({x.map_id})<<8)|MAP_NUM({x.map_id}))" if x.index in spill_ids or x.index in secondary_slots else "0xFFFFu"
             for x in grids if x.map_id] or ["0xFFFFu"]
-    generated=native_changes(*initial,[x.index if x.index in spill_ids else 0 for x in grids],links,secondary_slot)
+    generated=native_changes(*initial,[x.index if x.index in spill_ids else 0 for x in grids],links,secondary_slots)
     if cold_recovery:
         from xgba_porymap_cold_recovery import patch_cold_continue
         paths.append(project/"src"/"overworld.c")
@@ -255,13 +257,13 @@ def stage_build(project,grids,spill,cold_recovery=False,secondary=None):
             (project/grid.path).write_bytes(grid.payload)
 
 
-def compile_cart(project,grids,spill,jobs,cold_recovery=False,secondary=None):
+def compile_cart(project,grids,spill,jobs,cold_recovery=False,secondary=()):
     with patched_source(project,"emerald"),stage_build(project,grids,spill,cold_recovery,secondary):
         subprocess.run(["make","emerald",f"-j{jobs}"],cwd=project,check=True)
     return linked_payload(project/"pokeemerald.elf")
 
 
-def emit(project,output,fixed,resident,spill,final,predicted,secondary=None):
+def emit(project,output,fixed,resident,spill,final,predicted,secondary=()):
     # The output lock is independent of the project lock: two projects can
     # target the same destination. Stage on the destination filesystem.
     output=output.resolve()
@@ -278,7 +280,7 @@ def emit(project,output,fixed,resident,spill,final,predicted,secondary=None):
             return stats
 
 
-def _emit_bundle(project,output,fixed,resident,spill,final,predicted,secondary=None):
+def _emit_bundle(project,output,fixed,resident,spill,final,predicted,secondary=()):
     output.mkdir()
     rom=(project/"pokeemerald.gba").read_bytes()
     need(0<final<=len(rom)<=WINDOW,"invalid linked ROM size")
@@ -291,12 +293,12 @@ def _emit_bundle(project,output,fixed,resident,spill,final,predicted,secondary=N
             f.write(grid.payload)
             entries.append(dict(id=f"rhh.m.{grid.index:04x}.00",offset=at,logical_offset=WINDOW+at,
                                 length=len(grid.payload),sha256=sha(grid.payload),map_id=grid.map_id))
-        if secondary is not None:
-            need(secondary.payload not in rom,"external secondary tile payload still exists in the ROM")
+        for sheet in secondary:
+            need(sheet.payload not in rom,"external secondary tile payload still exists in the ROM")
             at=f.tell()
-            f.write(secondary.payload)
-            entries.append(dict(id=f"rhh.s.{secondary.index:04x}.00",offset=at,logical_offset=WINDOW+at,
-                                length=len(secondary.payload),sha256=sha(secondary.payload),map_id=secondary.map_id))
+            f.write(sheet.payload)
+            entries.append(dict(id=f"rhh.s.{sheet.index:04x}.00",offset=at,logical_offset=WINDOW+at,
+                                length=len(sheet.payload),sha256=sha(sheet.payload),map_id=sheet.map_id))
     metadata=dict(format="xgba-resource-manifest",version=1,
                   source_identity=dict(id="rhh-emerald-expansion-1.17.2",sha256=sha(rom)),
                   data_file="creator-grid.bin",resources=entries)
@@ -307,11 +309,12 @@ def _emit_bundle(project,output,fixed,resident,spill,final,predicted,secondary=N
                retained_grid_count=len(resident),spilled_grid_count=len(spill),
                sidecar_physical_bytes=(output/"creator-grid.bin").stat().st_size,
                spilled_linked_rooms=[r for r in entries if r["id"].startswith("rhh.m.") and r["map_id"]])
-    if secondary is not None:
-        stats["external_secondary_bytes"]=len(secondary.payload)
-        stats["external_secondary_room"]=secondary.map_id
-        if secondary.map_id == "MAP_XGBA_CEDAR_ROOM":
-            stats["cedar_secondary_bytes"]=len(secondary.payload)
+    if secondary:
+        stats["external_secondary_bytes"]=sum(len(sheet.payload) for sheet in secondary)
+        stats["external_secondary_room"]=", ".join(sheet.map_id for sheet in secondary)
+        for sheet in secondary:
+            if sheet.map_id == "MAP_XGBA_CEDAR_ROOM":
+                stats["cedar_secondary_bytes"]=len(sheet.payload)
     (output/"overflow-proof.json").write_text(json.dumps(stats,indent=2)+"\n")
     return stats
 
@@ -340,16 +343,16 @@ def build_bundle(source, output, *, jobs=4, cold_recovery=False, cedar_native_gu
     root=source.resolve()
     out=output.resolve()
     need(not out.exists() and not out.is_relative_to(root),"choose a fresh output outside the source project")
-    need(not (external_cedar_tiles and external_gallery_tiles), "select just one external secondary sheet")
     with build_lock(root), creator_snapshot(root) as (snapshot, check_current):
         grids=discover(snapshot, cedar_native_guide=cedar_native_guide)
         # A real native measuring link with 4-byte source stubs for every candidate.
         # This probe is never booted or published. Full grids remain in authoring files.
-        secondary=None
+        secondary=()
         if external_cedar_tiles or external_gallery_tiles:
             need(cold_recovery,"external graphics require cold Continue recovery")
             from xgba_porymap_cedar_tiles import CEDAR_MAP, GALLERY_MAP, prepare_tiles
-            secondary=prepare_tiles(snapshot,grids,GALLERY_MAP if external_gallery_tiles else CEDAR_MAP)
+            secondary=tuple(prepare_tiles(snapshot,grids,room) for room, enabled in
+                            ((CEDAR_MAP, external_cedar_tiles), (GALLERY_MAP, external_gallery_tiles)) if enabled)
         fixed=compile_cart(snapshot,grids,grids,jobs,cold_recovery,secondary)
         resident,spill,predicted=decide(grids,fixed)
         final=compile_cart(snapshot,grids,spill,jobs,cold_recovery,secondary)

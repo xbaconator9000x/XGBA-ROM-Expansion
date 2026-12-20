@@ -261,8 +261,8 @@ save is included.
 
 ### Separate sheet for the first linked gallery
 
-The builder can select **one** reviewed room per bundle: the existing
-Cedar option, or Gallery 0000. For the gallery option, generate the two
+The builder supports two reviewed rooms: Cedar and Gallery 0000. They
+can be used separately or together. For the gallery option, generate the two
 linked fixture galleries on the supported Emerald Expansion checkout
 with `python3 tools/xgba_porymap_linked_galleries.py PROJECT --galleries 2`.
 Keep the stock shared Lab tileset in the map layout. Save a **separate**
@@ -273,10 +273,27 @@ the first 500 tiles to the one 16,000-byte sidecar page. It does not
 change shared Lab artwork, the palette, or metatile definitions.
 
 Run `python3 tools/xgba_creator.py build PROJECT BUNDLE --external-gallery-tiles`.
-This option is mutually exclusive with `--external-cedar-tiles`. Grid
-overflow stays automatic. The same SDL-2 player can read either bundle;
-the destination needs its own graphics page before the warp or
-cold Continue. This is not arbitrary tileset selection in Porymap.
+For both upgrades together, save Cedar’s edits in the Lab sheet and the
+gallery’s edits in its separate PNG, then run:
+
+```sh
+python3 tools/xgba_creator.py build PROJECT BUNDLE --external-cedar-tiles --external-gallery-tiles
+```
+
+The builder captures Cedar’s art before restoring the stock Lab graphics
+in its private build copy. The original project files are unchanged.
+Each room reads its own keyed page; grid overflow stays automatic.
+A two-sheet bundle requires the Linux SDL-3 creator player. To upgrade an
+existing SDL-2 setup without overwriting it:
+
+```sh
+python3 tools/xgba_creator.py setup-player --build-dir build/creator-player-v3
+python3 tools/xgba_creator.py play BUNDLE --emulator build/creator-player-v3/xgba-creator-player
+```
+
+The new player accepts existing grid-only and one-sheet bundles. The
+destination needs its own graphics page before the warp or cold
+Continue. This is not arbitrary tileset selection in Porymap.
 
 Native check: a two-gallery build on pinned Emerald Expansion linked at
 26,789,108 bytes with no spilled grids. The 16,000 authored graphics bytes
@@ -301,3 +318,23 @@ For the Save witness append `64 60, 0 35` and lines 39–54 of that
 trace. Use the existing [Continue trace](../evidence/cedar-creator-native/continue.keys)
 in a new process. The native witness used an independently generated
 indexed test pattern and stock Lab control, not art included in this repo.
+
+### Native two-sheet check
+
+One project linked with both options at 26,789,140 bytes before cartridge
+padding. It produced a 32,000-byte pack with Cedar at physical offset 0
+and Gallery 0000 at 16,000. Neither authored 16,000-byte payload was in
+the cartridge, and four checked authoring files were unchanged. In
+pinned mGBA using the actual SDL creator adapter with a headless
+framebuffer, ordinary movement through Cedar into the gallery rendered
+two separate sheets. Compared with stock art on the same ROM and
+starting Flash, Cedar differed by 17,811 pixels and Gallery by 16,303.
+
+With only the Gallery page absent, Cedar rendered identically and the
+Gallery warp left the player in Cedar. With only Cedar absent, a fresh
+Continue from a save inside Gallery still restored the exact same
+Gallery frame as the full pack. With Gallery absent, the same save
+instead displayed the recovery message outside the lab. All three
+Continue checks left the Flash contents unchanged. A changed pack byte
+was rejected before creating a save. No ROM, pack, save, or capture is
+included.

@@ -33,10 +33,11 @@ def play(bundle, emulator=None):
         raise ValueError("XGBA creator player not found. Run xgba_creator.py setup-player first or pass --emulator.")
     probe = subprocess.run([emulator, "--xgba-creator-abi"], stdout=subprocess.PIPE,
                            stderr=subprocess.DEVNULL, timeout=5, check=False)
-    v1, v2 = b"XGBA-CREATOR-SDL-1\n", b"XGBA-CREATOR-SDL-2\n"
-    if probe.returncode or probe.stdout not in (v1, v2):
+    v1, v2, v3 = (f"XGBA-CREATOR-SDL-{i}\n".encode() for i in (1, 2, 3))
+    if probe.returncode or probe.stdout not in (v1, v2, v3):
         raise ValueError("this is not the XGBA creator player. Stock mGBA cannot load the sidecar.")
-    if info.secondary_bytes and probe.stdout != v2:
+    sheets = len(info.secondary_rooms)
+    if (sheets == 1 and probe.stdout == v1) or (sheets == 2 and probe.stdout != v3):
         raise ValueError("this bundle needs the newer XGBA creator player for external tiles. Rerun setup-player with a fresh --build-dir.")
 
     with ExitStack() as stack:
@@ -52,8 +53,8 @@ def play(bundle, emulator=None):
         # File descriptors stay open until the child exits. A temporary stream,
         # not arguments in a shell, carries bounded metadata (no ROM/pack copy).
         index = stack.enter_context(tempfile.TemporaryFile())
-        typed = bool(info.secondary_bytes)
-        index.write(struct.pack("<4sIII32s", b"XCP2" if typed else b"XCP1", pack, save, len(info.entries),
+        typed = bool(sheets)
+        index.write(struct.pack("<4sIII32s", (b"XCP1", b"XCP2", b"XCP3")[sheets], pack, save, len(info.entries),
                                 bytes.fromhex(info.rom_sha256)))
         for kind, layout, length, digest in info.entries:
             if typed:
