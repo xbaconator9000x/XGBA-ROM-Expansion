@@ -286,4 +286,18 @@ same position as the stock control, with 19,889 different native pixels.
 Both variants used the same ROM and starting Flash file. With the
 destination page unavailable the warp left the player in Cedar; a corrupt
 pack was rejected by the player launcher before it created a save.
-This check did not save or cold-Continue from inside the gallery.
+A second native replay walked four tiles farther into the gallery and
+used its ordinary Start-menu Save. A fresh mGBA process received only
+that Flash file and the bundle. Continue produced the exact same native
+frame as after saving. With the gallery page unavailable, Continue
+instead placed the player outside the lab and displayed “Map pack
+unavailable. Your save is unchanged.” Both Continue runs left the
+original post-save Flash content unchanged.
+
+The gallery entry input is the first 23 lines of the [Cedar input
+trace](../evidence/cedar-creator-native/save.keys), followed by
+`64 16, 0 26, 32 75, 0 24, 128 30, 0 180` (button mask and frames).
+For the Save witness append `64 60, 0 35` and lines 39–54 of that
+trace. Use the existing [Continue trace](../evidence/cedar-creator-native/continue.keys)
+in a new process. The native witness used an independently generated
+indexed test pattern and stock Lab control, not art included in this repo.
