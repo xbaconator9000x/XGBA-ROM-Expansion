@@ -235,6 +235,8 @@ def emit(project,output,fixed,resident,spill,final,predicted):
         with tempfile.TemporaryDirectory(prefix=".xgba-publish-",dir=output.parent) as tmp:
             staged=Path(tmp)/"bundle"
             stats=_emit_bundle(project,staged,fixed,resident,spill,final,predicted)
+            from xgba_creator_bundle import verify_bundle
+            verify_bundle(staged)
             need(not output.exists(),"output appeared during publication")
             staged.rename(output)
             return stats

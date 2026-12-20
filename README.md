@@ -17,6 +17,15 @@ My longer-term aim is to make this usable for ROM hacking: not just custom-built
 - **R84 Flash safety remains in force:** foreign-world saving is refused before Flash writes rather than claiming a successful shared save. Normal Emerald-only saving remains available. This is not multiworld persistence.
 - **Still unverified:** original-ROM Emerald → Rocket → Heart & Soul → Emerald playable Fly, original foreign NPC script execution, original Heart & Soul rendering in Emerald gameplay, and shared Flash save with cold restart. No public original ROM bytes, saves or proprietary provider packs are included.
 
+## Try the Porymap creator preview
+
+On the creator draft branch, the [Cedar Room walkthrough](docs/XGBA_CEDAR_NATIVE_GUIDE_OVERFLOW.md)
+shows how to edit one supported Emerald project in stock Porymap, save, and run
+`xgba_creator.py build`. The builder decides which eligible map grids go into
+the sidecar. Run `xgba_creator.py verify` on the finished bundle to check its
+three play files before running with patched mGBA. This is a pinned Linux
+preview, not a general ROM editor or a stock mGBA feature.
+
 ## What XGBA is
 
 A GBA cartridge ROM has a limited CPU-visible address range. XGBA separates **where resources are stored** from **where a running game needs them in memory**.

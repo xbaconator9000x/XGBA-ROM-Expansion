@@ -32,7 +32,22 @@ def main(argv=None):
     build_cmd = commands.add_parser("build", help="build a saved Porymap project")
     build_cmd.add_argument("project", type=Path, help="folder opened in Porymap")
     build_cmd.add_argument("bundle", type=Path, help="new output folder outside the project")
+    verify_cmd = commands.add_parser("verify", help="check a built bundle before play")
+    verify_cmd.add_argument("bundle", type=Path, help="folder with creator.gba and its sidecar")
     args = parser.parse_args(argv)
+    if args.command == "verify":
+        from xgba_creator_bundle import verify_bundle
+        try:
+            info = verify_bundle(args.bundle)
+        except (OSError, ValueError, RecursionError) as exc:
+            print(f"XGBA: {exc}", file=sys.stderr)
+            return 1
+        print(f"Bundle verified: {args.bundle.resolve()}")
+        print(f"{info.rom_bytes:,} ROM bytes; {info.grid_count} external grids ({info.external_bytes:,} bytes).")
+        for room in info.external_rooms:
+            print(f"External room: {room}")
+        print("Files match. This check does not run the game; use patched mGBA for play.")
+        return 0
     try:
         project, bundle = args.project.resolve(), args.bundle.resolve()
         preflight(project, bundle)

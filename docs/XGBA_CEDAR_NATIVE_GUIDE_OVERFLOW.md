@@ -19,7 +19,8 @@ git -C ../cedar-project checkout --detach 79dd436920845ebc145577649de624f65298c2
 python3 tools/xgba_porymap_overflow_fixture.py ../cedar-project --native-guide
 ```
 
-Open `../cedar-project` in Porymap. Edit Cedar Room and save your changes.
+Open `../cedar-project` in Porymap. If the editor asks for a game version,
+choose `pokeemerald`. Filter for `XgbaCedarRoom`, edit the room and save.
 From the same XGBA checkout, build:
 
 ```sh
@@ -30,8 +31,18 @@ Choose a new bundle folder for each successful build. The command enables safe
 Continue recovery and automatically places eligible grids in the sidecar;
 you don't select rooms to spill or edit the ROM. Keep `creator.gba`,
 `creator-grid.bin` and `creator-grid.json` together. This creates the preview
-bundle, not an emulator installation. The pinned headless replay procedure is
-below; running the bundle in stock mGBA is not supported.
+bundle, not an emulator installation. After moving or sharing it, check all
+three files from the same build:
+
+```sh
+python3 tools/xgba_creator.py verify ../cedar-build
+```
+
+The check is read-only. It reports the external room names and catches a
+missing, mismatched, truncated or corrupted file before you launch. The same
+check runs before a new build is published. The optional overflow proof
+report is not needed to verify the play files. This does not test gameplay:
+use the patched mGBA procedure below, not stock mGBA.
 
 Porymap 6.3.1 [script actions](https://github.com/huderlem/porymap/blob/139eda9/docsrc/manual/scripting-capabilities.rst#L1915)
 run JavaScript callbacks inside the editor. The
