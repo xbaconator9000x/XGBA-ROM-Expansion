@@ -112,6 +112,30 @@ The included key sequence has 34,106 frames. Its western approach to the lab
 avoids the wandering NPC that can block the eastern walk.
 
 
+## Stock Porymap save to live game
+
+Using unmodified Porymap 6.3.1 (`139eda9`) on Linux, open the fixture and
+paint the potted plant at zero-based Cedar Room tile (1, 10), replacing
+metatile 0x202 with 0x22e. Save in the editor. The map block changes from
+0x3202 to 0x322e, preserving its collision and elevation bits. In this
+test Porymap also rewrote some shared JSON on save; review the project diff
+before committing those incidental changes.
+
+Run the same creator command on the saved project. The actual build linked at
+33,554,292 bytes (140 bytes below 32 MiB; the output is padded to 32 MiB),
+spilled 30 grids and passed the bundle check. The 338-byte Cedar sidecar
+entry matched the Porymap-saved grid byte for byte. The pinned mGBA
+replay started from blank Flash, loaded that exact grid into the live room,
+granted one Nest Ball and saved. A fresh Continue loaded the edited grid and
+did not grant a duplicate. Missing and corrupted packs returned safely to
+Littleroot without altering Flash. The command-line verifier also identified
+the missing pack and the corrupted Cedar entry before play.
+
+This proves one saved Porymap edit round-trips through automatic overflow into
+patched mGBA. It does not make unrelated project layouts spillable, launch
+mGBA from inside Porymap or add a graphical creator launcher.
+
+
 A completed bundle appears at the requested path only after every file is
 written and checked. An ordinary validation or I/O failure cleans temporary
 files and leaves the requested path free for retry. A killed process may leave
