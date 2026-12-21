@@ -62,6 +62,8 @@ jobs:
             exit 1
           fi
           python3 -m compileall -q tools tests
+      - name: Check creator build, bundle and player setup contracts
+        run: python3 -m unittest discover -s tests -p 'test_porymap*.py'
       - name: Enforce 26 deterministic fail-closed memory budget assertions
         shell: bash
         run: |

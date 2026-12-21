@@ -17,6 +17,21 @@ My longer-term aim is to make this usable for ROM hacking: not just custom-built
 - **R84 Flash safety remains in force:** foreign-world saving is refused before Flash writes rather than claiming a successful shared save. Normal Emerald-only saving remains available. This is not multiworld persistence.
 - **Still unverified:** original-ROM Emerald → Rocket → Heart & Soul → Emerald playable Fly, original foreign NPC script execution, original Heart & Soul rendering in Emerald gameplay, and shared Flash save with cold restart. No public original ROM bytes, saves or proprietary provider packs are included.
 
+## Try the Porymap creator preview
+
+On the creator draft branch, the [Cedar Room walkthrough](docs/XGBA_CEDAR_NATIVE_GUIDE_OVERFLOW.md)
+shows how to edit one supported Emerald project in stock Porymap, save, and run
+`xgba_creator.py build`. The builder decides which eligible map grids go into
+the sidecar. Run `xgba_creator.py play` to verify its three files and open
+patched mGBA. The one-time Linux build is `xgba_creator.py setup-player`. This is a pinned Linux
+preview, not a general ROM editor or a stock mGBA feature. The [linked-gallery
+stress guide](docs/XGBA_LINKED_GALLERY_STRESS.md) tests a sidecar larger than
+32 MiB with reachable authored-format grids, not padding. With the optional
+[room art setup](docs/XGBA_CEDAR_NATIVE_GUIDE_OVERFLOW.md#choose-your-own-room),
+one eligible creator-named room can have separate secondary tiles in the
+sidecar and [one stationary dialogue NPC](docs/XGBA_CEDAR_NATIVE_GUIDE_OVERFLOW.md#add-a-guide-to-the-chosen-room).
+Other rooms keep their own art. Graphics are not automatically spilled.
+
 ## What XGBA is
 
 A GBA cartridge ROM has a limited CPU-visible address range. XGBA separates **where resources are stored** from **where a running game needs them in memory**.
