@@ -402,7 +402,8 @@ setup. In stock Porymap, create and save an appended indoor room with a unique
 Lab-based layout and reciprocal door warps to another map. Use an ID such as
 `MAP_XGBA_MAPLE_OBSERVATORY`: the prefix is required, and the suffix starts with
 a capital letter and may contain up to 40 uppercase letters, digits and underscores.
-No NPCs, scripts, coordinate events or connections in the chosen room yet.
+Start with no NPCs, scripts, coordinate events or connections in the room.
+After setup you can add the dialogue guide below.
 This is for the same single-page layout geometry as other supported rooms,
 not an arbitrary tileset importer.
 
@@ -436,4 +437,51 @@ walked from Cedar (1:5) to Maple (75:0) and back. The in-game plant was visible.
 Replacing just the exported tiles in an isolated control build changed 5,283
 Maple LCD pixels and zero Cedar pixels, using the same ROM, starting Flash and
 inputs. Removing Maple's art record left the player in Cedar on the same
-entrance attempt. This tests one room, not general event or tileset support.
+entrance attempt. This tests one room, not general tileset support.
+
+### Add a guide to the chosen room
+
+After `setup-room-art --room`, open the room's **Events** tab in Porymap and
+add one object. Choose an existing NPC graphic and one of the four fixed
+facing directions. Set elevation to 3, both movement ranges to 0, trainer type
+to None, trainer sight to 0 and flag to 0. Put it on an open elevation-3 tile
+next to another open tile, not on a door. For a map named
+`XgbaMapleObservatory`, set its script to `XgbaMapleObservatory_EventScript_Guide`
+and save the map. If you use a different room name, change the label prefix
+throughout.
+
+Replace that room's empty `scripts.inc` with this small native script. The
+room's script file should already be included once in `data/event_scripts.s`
+as part of ordinary room setup.
+
+```asm
+XgbaMapleObservatory_MapScripts::
+    .byte 0
+
+XgbaMapleObservatory_EventScript_Guide::
+    lock
+    faceplayer
+    msgbox XgbaMapleObservatory_Text_Guide, MSGBOX_DEFAULT
+    release
+    end
+
+XgbaMapleObservatory_Text_Guide:
+    .string "Welcome to Maple Observatory$"
+```
+
+Change the words, not the commands: use one or two lines of at most 28
+characters each, with basic English letters, digits and punctuation. Use
+`\n` between lines and put `$` at the end. Build and play as before. The
+object and script stay in the ROM; the room's edited graphics can still load
+from the pack. Nothing is added to the save format. Trainers, gifts, flags,
+multiple NPCs, entry scripts and other event types are not supported in this
+room. Cedar's separate one-time gift is unchanged.
+
+In the Maple Observatory check, Porymap 6.3.1's Events editor created and
+saved the guide at (39, 76). Its generated map header, warps and events were
+byte-for-byte identical to the inputs used for the cartridge build. The
+cartridge retained the guide and loaded 16,000 bytes of Maple graphics from
+the sidecar. In patched mGBA, ordinary controller inputs entered from Cedar,
+displayed “Welcome to Maple Observatory” after talking to the guide, dismissed
+the dialogue and returned through the same door. Adding a give-item command
+to the script caused the normal builder to reject the project before linking.

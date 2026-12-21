@@ -90,7 +90,44 @@ def read_registry(source):
     return entries, by_layout, inbound, connections, layout_use, paths
 
 
-def read_plan(source, map_id, layout_slot, expected_address, *, quest=False, registry=None):
+FACING = {"MOVEMENT_TYPE_FACE_DOWN", "MOVEMENT_TYPE_FACE_UP",
+          "MOVEMENT_TYPE_FACE_LEFT", "MOVEMENT_TYPE_FACE_RIGHT"}
+DIALOGUE_TEXT = re.compile(r'\.string "[A-Za-z0-9 ,.!?\x27-]{1,28}(?:\\n[A-Za-z0-9 ,.!?\x27-]{1,28})?\$"')
+
+
+def validate_room_dialogue(name, obj, lines, width, height, grid):
+    fields = {"graphics_id", "x", "y", "elevation", "movement_type",
+              "movement_range_x", "movement_range_y", "trainer_type",
+              "trainer_sight_or_berry_tree_id", "script", "flag"}
+    need(isinstance(obj, dict) and fields == obj.keys()
+         and obj["trainer_type"] == "TRAINER_TYPE_NONE"
+         and obj["flag"] == "0" and type(obj["elevation"]) is int and obj["elevation"] == 3
+         and all(type(obj[key]) is int and obj[key] == 0
+                 for key in ("movement_range_x", "movement_range_y"))
+         and type(obj["trainer_sight_or_berry_tree_id"]) in (int, str)
+         and obj["trainer_sight_or_berry_tree_id"] in (0, "0")
+         and isinstance(obj["movement_type"], str) and obj["movement_type"] in FACING
+         and isinstance(obj["graphics_id"], str)
+         and re.fullmatch(r"OBJ_EVENT_GFX_[A-Z0-9_]+", obj["graphics_id"]),
+         "use one stationary non-trainer NPC with elevation 3, no movement range and no flag")
+    x, y = obj["x"], obj["y"]
+    def open_tile(x, y):
+        offset = 2 * (y * width + x)
+        return (int.from_bytes(grid[offset:offset+2], "little") & 0xfc00) == 0x3000
+    need(type(x) is int and type(y) is int and 0 < x < width-1 and 0 < y < height-1
+         and open_tile(x, y) and any(open_tile(x+dx, y+dy)
+                                     for dx, dy in ((1,0),(-1,0),(0,1),(0,-1))),
+         "NPC needs an open elevation-3 tile with an accessible adjacent tile")
+    label, body = name + "_EventScript_Guide", name + "_Text_Guide"
+    need(obj["script"] == label and lines[:-1] == [
+        name + "_MapScripts::", ".byte 0", label + "::", "lock", "faceplayer",
+        f"msgbox {body}, MSGBOX_DEFAULT", "release", "end", body + ":"]
+        and DIALOGUE_TEXT.fullmatch(lines[-1]),
+        "guide script must use the documented single dialogue template (one or two lines, 28 characters each)")
+    return x, y
+
+
+def read_plan(source, map_id, layout_slot, expected_address, *, quest=False, dialogue=False, registry=None):
     need(MAP.fullmatch(map_id) and map_id != "MAP_DYNAMIC", "invalid authored map ID")
     entries, by_layout, reverse_warps, connections, layout_use, paths = (
         read_registry(source) if registry is None else registry)
@@ -117,6 +154,7 @@ def read_plan(source, map_id, layout_slot, expected_address, *, quest=False, reg
     script_lines = [line.strip() for line in script.splitlines() if line.strip()]
     objects = row.get("object_events") or []
     empty_script = [f'{row["name"]}_MapScripts::', '.byte 0']
+    npc_position = None
     if quest:
         need(map_id == "MAP_XGBA_CEDAR_ROOM", "quest support is Cedar Room only")
         need(len(objects) == 1 and script_lines[:2] == empty_script,
@@ -135,17 +173,24 @@ def read_plan(source, map_id, layout_slot, expected_address, *, quest=False, reg
         symbol = obj["script"]
         need(NAME.fullmatch(symbol) and script_lines.count(f"{symbol}::") == 1,
              "guide event requires exactly one global attached script label")
+    elif dialogue and (objects or script_lines != empty_script):
+        need(isinstance(objects, list) and len(objects) == 1,
+             "this room supports one stationary dialogue NPC and no map-entry scripts")
+        npc_position = validate_room_dialogue(row["name"], objects[0], script_lines, w, h, data)
+        includes = safe_source_path(source, "data/event_scripts.s").read_text().splitlines()
+        need(sum(line.strip() == f'.include "{script_rel}"' for line in includes) == 1,
+             "register the guide once in data/event_scripts.s")
     else:
         need(not objects and script_lines == empty_script, "only an empty native event and script table is accepted")
     authored_files = tuple((name, safe_source_path(source, name).read_bytes())
-                           for name in (map_rel, script_rel)) if quest else ()
+                           for name in (map_rel, script_rel)) if quest or npc_position else ()
     out = row.get("warp_events") or []
     need(1 <= len(out) <= 127, "expected one or more return warps")
     expected, seen = {}, set()
     for n, warp in enumerate(out):
         x,y,z = (warp[k] for k in ("x","y","elevation"))
         need(all(type(v) is int for v in (x,y,z)) and 0 <= x < w and 0 <= y < h and 0 <= z <= 15
-             and (x,y) not in seen, "invalid authored warp position")
+             and (x,y) not in seen and (x,y) != npc_position, "invalid authored warp position")
         seen.add((x,y))
         dest,i = warp["dest_map"],index(warp["dest_warp_id"])
         need(dest != map_id and dest in entries and (dest,i) not in expected, "unknown or duplicate return warp")

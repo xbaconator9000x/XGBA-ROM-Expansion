@@ -29,7 +29,8 @@ stress guide](docs/XGBA_LINKED_GALLERY_STRESS.md) tests a sidecar larger than
 32 MiB with reachable authored-format grids, not padding. With the optional
 [room art setup](docs/XGBA_CEDAR_NATIVE_GUIDE_OVERFLOW.md#choose-your-own-room),
 one eligible creator-named room can have separate secondary tiles in the
-sidecar. Other rooms keep their own art. Graphics are not automatically spilled.
+sidecar and [one stationary dialogue NPC](docs/XGBA_CEDAR_NATIVE_GUIDE_OVERFLOW.md#add-a-guide-to-the-chosen-room).
+Other rooms keep their own art. Graphics are not automatically spilled.
 
 ## What XGBA is
 

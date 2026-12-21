@@ -76,10 +76,17 @@ def discover(project, *, cedar_native_guide=False):
             g,n,record=records[0]
             if record.get("map_type")!="MAP_TYPE_INDOOR":
                 continue
+            dialogue = row.get("secondary_tileset") == (
+                "gTileset_XgbaArt_" + record["id"].removeprefix("MAP_XGBA_"))
             try:
                 read_plan(project,record["id"],i,(g,n), quest=(
-                    cedar_native_guide and record["id"] == "MAP_XGBA_CEDAR_ROOM"), registry=registry)
-            except ValueError:
+                    cedar_native_guide and record["id"] == "MAP_XGBA_CEDAR_ROOM"),
+                    dialogue=dialogue, registry=registry)
+            except (ValueError, TypeError, KeyError) as exc:
+                if dialogue:
+                    raise ValueError(f'{record["id"]}: {exc}') from exc
+                if not isinstance(exc, ValueError):
+                    raise
                 continue
             map_id=record["id"]
         payload=safe_source_path(project,path).read_bytes()
