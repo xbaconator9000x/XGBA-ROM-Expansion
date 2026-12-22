@@ -270,7 +270,7 @@ def compile_cart(project,grids,spill,jobs,cold_recovery=False,secondary=()):
     return linked_payload(project/"pokeemerald.elf")
 
 
-def emit(project,output,fixed,resident,spill,final,predicted,secondary=()):
+def emit(project,output,fixed,resident,spill,final,predicted,secondary=(), *, placement=None, actual_resident=None):
     # The output lock is independent of the project lock: two projects can
     # target the same destination. Stage on the destination filesystem.
     output=output.resolve()
@@ -279,7 +279,8 @@ def emit(project,output,fixed,resident,spill,final,predicted,secondary=()):
         output.parent.mkdir(parents=True,exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".xgba-publish-",dir=output.parent) as tmp:
             staged=Path(tmp)/"bundle"
-            stats=_emit_bundle(project,staged,fixed,resident,spill,final,predicted,secondary)
+            stats=_emit_bundle(project,staged,fixed,resident,spill,final,predicted,secondary,
+                               placement=placement,actual_resident=actual_resident)
             from xgba_creator_bundle import verify_bundle
             verify_bundle(staged)
             need(not output.exists(),"output appeared during publication")
@@ -287,7 +288,7 @@ def emit(project,output,fixed,resident,spill,final,predicted,secondary=()):
             return stats
 
 
-def _emit_bundle(project,output,fixed,resident,spill,final,predicted,secondary=()):
+def _emit_bundle(project,output,fixed,resident,spill,final,predicted,secondary=(), *, placement=None, actual_resident=None):
     output.mkdir()
     rom=(project/"pokeemerald.gba").read_bytes()
     need(0<final<=len(rom)<=WINDOW,"invalid linked ROM size")
@@ -316,6 +317,15 @@ def _emit_bundle(project,output,fixed,resident,spill,final,predicted,secondary=(
                retained_grid_count=len(resident),spilled_grid_count=len(spill),
                sidecar_physical_bytes=(output/"creator-grid.bin").stat().st_size,
                spilled_linked_rooms=[r for r in entries if r["id"].startswith("rhh.m.") and r["map_id"]])
+    if placement is not None:
+        stats["grid_placement"]=placement
+    if actual_resident is not None:
+        need(0<actual_resident<=WINDOW, "baseline all-resident ROM does not fit")
+        stats.update(measured_all_resident_linked_bytes=actual_resident,
+                     measured_all_resident_free_bytes=WINDOW-actual_resident,
+                     measured_external_free_bytes=WINDOW-final,
+                     measured_free_space_gain_bytes=actual_resident-final)
+        stats["would_be_linked_bytes_without_any_spill"]=actual_resident
     if secondary:
         stats["external_secondary_bytes"]=sum(len(sheet.payload) for sheet in secondary)
         stats["external_secondary_room"]=", ".join(sheet.map_id for sheet in secondary)
@@ -345,14 +355,60 @@ def build_lock(root, *, kind="source"):
             raise ValueError(message) from exc
         yield
 
-def build_bundle(source, output, *, jobs=4, cold_recovery=False, cedar_native_guide=False, external_cedar_tiles=False, external_gallery_tiles=False):
+def reviewed_preexternalize(project, grids):
+    """Strict first template gate: linked, append-owned indoor rooms only.
+
+    Original retail layouts and engine source remain resident. No empty
+    storage galleries, shared/dynamic layouts, or new direct-pointer callers.
+    The normal discovery gate has already checked every candidate's reciprocal
+    warps, event template, unique source grid and bounded dimensions.
+    """
+    need(bool(grids) and all(
+        x.map_id is not None and re.fullmatch(r"MAP_XGBA_[A-Z][A-Z0-9_]*", x.map_id)
+        for x in grids), "pre-externalized template supports only reviewed linked MAP_XGBA rooms")
+    selected = read(project, "data/layouts/layouts.json")["layouts"]
+    old = json.loads(subprocess.check_output(
+        ["git", "-C", str(project), "show", "HEAD:data/layouts/layouts.json"]))["layouts"]
+    need(len(selected)-len(old)==len(grids),
+         "pre-externalized template has an unsupported appended layout; keep it resident with normal build")
+    registry=read_registry(project)[0]
+    authored_scripts={f'data/maps/{registry[g.map_id][2]["name"]}/scripts.inc' for g in grids}
+    for path in changed_paths(project):
+        first=path.split("/",1)[0]
+        is_code=(first in {"src","include","asm","tools"} or
+                 path.startswith("ld_script") or path == "Makefile" or path.endswith(".mk"))
+        is_script=path.startswith("data/") and path.endswith((".s",".inc",".c",".h"))
+        need(not is_code and (not is_script or path in authored_scripts or path=="data/event_scripts.s"),
+             "pre-externalized template refuses unreviewed code/script change: "+path)
+    # New map scripts may be included, but do not modify any base script
+    # assembly or introduce a novel route to an authored layout.
+    old_events=subprocess.check_output(
+        ["git","-C",str(project),"show","HEAD:data/event_scripts.s"],text=True)
+    present=safe_source_path(project,"data/event_scripts.s").read_text()
+    includes={f'.include "{path}"' for path in authored_scripts}
+    lines=[line.strip() for line in present.splitlines() if line.strip()]
+    need(all(lines.count(line)==1 for line in includes), "authored map scripts must be registered exactly once")
+    base=[line.strip() for line in old_events.splitlines() if line.strip()]
+    need([line for line in lines if line not in includes]==base,
+         "pre-externalized template refuses changes to original event script assembly")
+
+
+def build_bundle(source, output, *, jobs=4, cold_recovery=False, cedar_native_guide=False,
+                 external_cedar_tiles=False, external_gallery_tiles=False,
+                 preexternalize_grids=False, measure_resident=False):
     """Build a saved project without modifying its authoring tree."""
+    need(not measure_resident or preexternalize_grids,
+         "resident measurement requires pre-externalized grid placement")
+    need(not preexternalize_grids or cold_recovery,
+         "pre-externalized grids require cold Continue recovery")
     root=source.resolve()
     out=output.resolve()
     need(not out.exists() and not out.is_relative_to(root),"choose a fresh output outside the source project")
     with build_lock(root), creator_snapshot(root) as (snapshot, check_current):
         from xgba_porymap_room_art import lower
         grids=discover(snapshot, cedar_native_guide=cedar_native_guide)
+        if preexternalize_grids:
+            reviewed_preexternalize(snapshot, grids)
         editor_sheets=lower(snapshot, grids)
         # A real native measuring link with 4-byte source stubs for every candidate.
         # This probe is never booted or published. Full grids remain in authoring files.
@@ -368,6 +424,21 @@ def build_bundle(source, output, *, jobs=4, cold_recovery=False, cedar_native_gu
             need(len(requested) <= MAX_SECONDARY_ROOMS, "a bundle can contain at most two room art sheets")
             secondary=tuple(sheet for room, editor_sheet in requested.items()
                             if (sheet := prepare_tiles(snapshot,grids,room,editor_sheet=editor_sheet)) is not None)
+        if preexternalize_grids:
+            # The baseline is an actual normal link, not padded ROM length.
+            # Do not require the baseline in later enlarged projects; only use
+            # it when measuring an initially all-resident starter template.
+            actual_resident=(compile_cart(snapshot,grids,[],jobs,cold_recovery,secondary)
+                             if measure_resident else None)
+            if actual_resident is not None:
+                need(0<actual_resident<=WINDOW,"all-resident baseline exceeds the 32 MiB window")
+            # Native source guards are installed by stage_build before its
+            # temporary incbin stubs. This first link is the real output.
+            fixed=compile_cart(snapshot,grids,grids,jobs,cold_recovery,secondary)
+            need(0<fixed<=WINDOW,"nonspillable ROM payload alone exceeds 32 MiB")
+            check_current()
+            return emit(snapshot,out,fixed,[],grids,fixed,fixed,secondary,
+                        placement="pre-externalized-reviewed-grids", actual_resident=actual_resident)
         fixed=compile_cart(snapshot,grids,grids,jobs,cold_recovery,secondary)
         resident,spill,predicted=decide(grids,fixed)
         final=compile_cart(snapshot,grids,spill,jobs,cold_recovery,secondary)

@@ -22,10 +22,13 @@ def preflight(project, bundle):
         raise ValueError("install these tools and try again: " + ", ".join(missing))
 
 
-def build(project, bundle, *, external_cedar_tiles=False, external_gallery_tiles=False, jobs=4):
+def build(project, bundle, *, external_cedar_tiles=False, external_gallery_tiles=False, jobs=4,
+          preexternalize_grids=False, measure_resident=False):
     from xgba_porymap_auto_spill import build_bundle
     return build_bundle(project, bundle, cold_recovery=True, cedar_native_guide=True,
-                        external_cedar_tiles=external_cedar_tiles, external_gallery_tiles=external_gallery_tiles, jobs=jobs)
+                        external_cedar_tiles=external_cedar_tiles, external_gallery_tiles=external_gallery_tiles, jobs=jobs,
+                        **({"preexternalize_grids": preexternalize_grids, "measure_resident": measure_resident}
+                           if preexternalize_grids or measure_resident else {}))
 
 
 def main(argv=None):
@@ -39,6 +42,10 @@ def main(argv=None):
                            help="put the edited Lab secondary sheet in Cedar only")
     graphics.add_argument("--external-gallery-tiles", action="store_true",
                           help="use a separate indexed sheet in Gallery 0000 only")
+    build_cmd.add_argument("--pre-externalize-grids", action="store_true",
+                           help="place every reviewed linked authored room grid in the pack immediately")
+    build_cmd.add_argument("--measure-resident", action="store_true",
+                           help="also link an all-resident baseline to measure actual space saved")
     build_cmd.add_argument("--jobs", type=int, default=4, choices=range(1,65), metavar="1–64")
     art_cmd = commands.add_parser("setup-room-art", help="give the reviewed rooms separate tilesets in Porymap")
     art_cmd.add_argument("project", type=Path, help="pinned Emerald checkout with linked rooms")
@@ -101,9 +108,11 @@ def main(argv=None):
     try:
         project, bundle = args.project.resolve(), args.bundle.resolve()
         preflight(project, bundle)
-        print("Building saved Porymap files. XGBA will choose which grids to spill.", file=sys.stderr, flush=True)
+        print("Building saved Porymap files. XGBA will externalize reviewed linked grids." if args.pre_externalize_grids
+              else "Building saved Porymap files. XGBA will choose which grids to spill.", file=sys.stderr, flush=True)
         stats = build(project, bundle, external_cedar_tiles=args.external_cedar_tiles,
-                      external_gallery_tiles=args.external_gallery_tiles, jobs=args.jobs)
+                      external_gallery_tiles=args.external_gallery_tiles, jobs=args.jobs,
+                      preexternalize_grids=args.pre_externalize_grids, measure_resident=args.measure_resident)
     except subprocess.CalledProcessError as exc:
         cmd = Path(exc.cmd[0]).name if isinstance(exc.cmd, (tuple, list)) else "subprocess"
         if cmd == "git":
@@ -122,6 +131,9 @@ def main(argv=None):
 
     print(f"Bundle ready: {bundle}")
     print(f"{stats['spilled_grid_count']} external grids; {stats['measured_post_spill_bytes']:,} linked ROM bytes.")
+    if "measured_free_space_gain_bytes" in stats:
+        print(f"Measured ROM space gained: {stats['measured_free_space_gain_bytes']:,} bytes "
+              f"({stats['measured_external_free_bytes']:,} bytes free).")
     if stats.get("external_secondary_bytes"):
         print(f"{stats['external_secondary_bytes']:,} external secondary graphics bytes for {stats['external_secondary_room']}.")
     print("Keep creator.gba, creator-grid.bin, and creator-grid.json together.")

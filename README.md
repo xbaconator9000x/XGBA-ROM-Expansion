@@ -156,3 +156,7 @@ PYTHONPATH=tools:tests python3 -m unittest test_xgba_r62_private_original_provid
 This test uses authored fixtures; it does not require or include copyrighted game ROMs.
 
 **AI disclosure:** I use AI assistance for implementation, testing, research and documentation. The work is evaluated through source inspection and reproducible tests. I distinguish between verified native game execution, authored test data, source-data imports and functionality that has not yet been implemented.
+
+## Pre-externalized starter template (experimental)
+
+See [reviewed linked-grid starter template](docs/XGBA_PREEXTERNALIZED_TEMPLATE.md) for the pinned editable workflow, compatibility boundary and retained native resources.

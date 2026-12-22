@@ -1,0 +1,60 @@
+{
+  "source_pin": "79dd436920845ebc145577649de624f65298c209",
+  "base_xgba_draft": "0fe7140c07bfed587f8b8019ea910411d6d38ded",
+  "mgba_pin": "fd9dc5c2cbf234365068855851107e762fc6211b",
+  "window_bytes": 33554432,
+  "linked_baseline_bytes": 27214716,
+  "linked_external_bytes": 26763948,
+  "baseline_free_bytes": 6339716,
+  "external_free_bytes": 6790484,
+  "measured_gain_bytes": 450768,
+  "sidecar_bytes": 450898,
+  "linked_rooms": 33,
+  "authoring_grid_byte_matches": 33,
+  "native_cedar_grid_bytes": 338,
+  "native_replay": {
+    "guide_save": {
+      "matches": 1,
+      "reads": 2,
+      "fails": 15,
+      "blank_flash": true,
+      "gift_count": 1,
+      "claim_flag": true
+    },
+    "cold_valid": {
+      "matches": 1,
+      "reads": 2,
+      "fails": 2,
+      "flash_unchanged": true
+    },
+    "cold_missing": {
+      "matches": 0,
+      "reads": 0,
+      "fails": 4,
+      "flash_unchanged": true,
+      "recovery_notice_inspected": true
+    },
+    "cold_corrupt": {
+      "matches": 0,
+      "reads": 0,
+      "fails": 4,
+      "flash_unchanged": true,
+      "recovery_notice_inspected": true
+    }
+  },
+  "bundle_verifier": {
+    "valid": true,
+    "missing_refused": true,
+    "corrupt_cedar_refused": true
+  },
+  "scope": {
+    "visited_room": "Cedar",
+    "all_galleries_visited": false,
+    "porymap_gui_retested": false,
+    "graphical_player_retested": false
+  },
+  "tests": {
+    "porymap": 62,
+    "repository_privacy": 10
+  }
+}

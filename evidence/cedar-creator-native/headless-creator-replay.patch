@@ -1,5 +1,5 @@
 diff --git a/integration/mgba/xgba_mgba_headless.c b/integration/mgba/xgba_mgba_headless.c
-index 0d986d4..43b6e01 100644
+index 0d986d4..20d4e6f 100644
 --- a/integration/mgba/xgba_mgba_headless.c
 +++ b/integration/mgba/xgba_mgba_headless.c
 @@ -722,7 +722,7 @@ int main(int argc, char **argv)
@@ -20,7 +20,7 @@ index 0d986d4..43b6e01 100644
             !e->length || e->length>XGBA_R7_MAX_GUEST_BYTES ||
             e->offset>UINT64_MAX-e->length ||
             !strcmp(e->id,argv[5]) || (second_id && !strcmp(e->id,second_id)))
-@@ -820,10 +820,82 @@ int main(int argc, char **argv)
+@@ -820,10 +820,112 @@ int main(int argc, char **argv)
          if (!mCoreLoadSaveFile(core,expansion_flash_save,false))
              fail("RHH could not attach the on-disk native Flash file");
      }
@@ -93,6 +93,36 @@ index 0d986d4..43b6e01 100644
 +        }
 +        if (!keys || !feof(keys)) fail("creator replay invalid");
 +        fclose(keys);
++        if (getenv("XGBA_CREATOR_SCAN_GRID")) {
++            /* Optional source-only witness. No guessed linker address:
++             * look for a native 28x27 backup-layout record in RAM, then
++             * authenticate its exact 13x13 interior against Cedar's digest.
++             * Does not change guest RAM or invoke game code. */
++            unsigned matches=0u;
++            uint32_t seen_map=0u;
++            for (unsigned bank=0; bank<2; bank++) {
++                uint32_t start=bank ? 0x03000000u : 0x02000000u;
++                uint32_t end=bank ? 0x03008000u : 0x02040000u;
++                for(uint32_t addr=start;addr<=end-12u;addr+=4u) {
++                    if(core->busRead32(core,addr)!=28u ||
++                       core->busRead32(core,addr+4u)!=27u) continue;
++                    uint32_t map=core->busRead32(core,addr+8u);
++                    if((map&1u) || map<0x02000000u || map>0x02040000u-2u*28u*27u)
++                        continue;
++                    uint8_t bytes[338],digest[32];
++                    for(unsigned i=0;i<169u;i++) {
++                        const uint16_t word=core->busRead16(core,map+2u*((i/13u+7u)*28u+i%13u+7u));
++                        bytes[2u*i]=word&255u; bytes[2u*i+1u]=word>>8;
++                    }
++                    XgbaProviderSha256(bytes,sizeof(bytes),digest);
++                    if(!memcmp(resource.digest,digest,32)) {
++                        if(!seen_map || seen_map!=map) {matches++;seen_map=map;}
++                    }
++                }
++            }
++            printf("CEDAR_SCAN matches=%u bytes=338 reads=%u fails=%u\n",
++                   matches,device.successful_reads,device.failed_reads);
++        }
 +        if (screenshot) save_native_frame(core,screenshot);
 +        gba->xgbaDevice=NULL;
 +        mCoreConfigDeinit(&core->config);
