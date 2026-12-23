@@ -59,3 +59,13 @@ target_include_directories(xgba-tardis-native-request-probe PRIVATE
     "${XGBA_ROOT}/integration/mgba"
     "${XGBA_MGBA_CHECKOUT}/include"
     "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# Real guest-triggered local FireRed mount with suspended H&S source.
+# Developer acceptance only; not a production shared-save coordinator.
+add_executable(xgba-tardis-first-trip "${XGBA_ROOT}/integration/mgba/xgba_tardis_first_trip.c")
+target_link_libraries(xgba-tardis-first-trip PRIVATE mgba)
+target_compile_definitions(xgba-tardis-first-trip PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-first-trip PRIVATE
+    "${XGBA_ROOT}/integration/mgba"
+    "${XGBA_MGBA_CHECKOUT}/include"
+    "${CMAKE_BINARY_DIR}/upstream-mgba/include")

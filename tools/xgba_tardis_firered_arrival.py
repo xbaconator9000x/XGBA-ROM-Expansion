@@ -12,7 +12,7 @@ FIXTURE='ed9c651aa19139495d3f629177f7f1077df2541bb539354f8cf8db59c23fdc83'
 PALLET_STATIC_LCD='3d9ce52953cc6a78f2a0ad57fff24426c3fec23b0921efecfd658e0890c46a6b'
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('hns',type=Path);p.add_argument('firered',type=Path);p.add_argument('core',type=Path);p.add_argument('fixture',type=Path);args=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('hns',type=Path);p.add_argument('firered',type=Path);p.add_argument('core',type=Path);p.add_argument('fixture',type=Path);p.add_argument('--destination-fixture',type=Path,help='Optional newly produced local fictional FireRed Flash, never overwrite');args=p.parse_args()
     originals=[args.hns.read_bytes(),args.firered.read_bytes()]
     if [hashlib.sha256(b).hexdigest() for b in originals]!=[HNS,FR]:raise ValueError('Unreviewed cartridge pair')
     saved=args.fixture.read_bytes()
@@ -100,9 +100,12 @@ def main():
         mount(0,before);restore(pause);again=drive(route)
         if oracle!=again or flash()!=before:raise ValueError('Host return altered native H&S LCD trace or Flash')
         if [hashlib.sha256(path.read_bytes()).hexdigest() for path in paths]!=[HNS,FR] or args.fixture.read_bytes()!=saved:raise ValueError('Local source input changed')
+        if args.destination_fixture:
+            with args.destination_fixture.open('xb') as f:f.write(saved_fr)
         print(json.dumps(dict(host_same_process=True,cartridge_switches=3,firered_new_game=True,firered_native_save_bytes=len(saved_fr),firered_landing_static_lcd=landing,firered_cold_static_lcd=cold,firered_landing_full_lcd=native_landing,firered_flash_unchanged=True,hns_exact_return=True,hns_flash_unchanged=True,guest_transfer=False,player_migration=False)))
     finally:
         if active is not None:g.retro_unload_game()
         g.retro_deinit()
 if __name__=='__main__':main()
+
 
