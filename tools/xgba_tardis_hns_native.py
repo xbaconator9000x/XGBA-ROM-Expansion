@@ -9,6 +9,7 @@ import argparse, ctypes as C, hashlib, json, struct
 from pathlib import Path
 
 ROM_SHA='225c82e8b23776920347d774d8a696cb95bbb1723df9f5aeb490892a97409e40'
+USER_ART_ROM_SHA='2943c31b8ae129bf757a1ceb416bc8f661ed0740bcee0327f8c7afa0c7210fd5'
 EWRAM=0x21000  # pinned core serialization layout, verify the actual map pointer
 MAP_EVENTS=0x091a4154
 OBJ_EVENTS=0x17f4
@@ -18,7 +19,7 @@ RESULT_VAR=0x176a
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('rom',type=Path);p.add_argument('core',type=Path);p.add_argument('fixture',type=Path);p.add_argument('--captures',type=Path);a=p.parse_args()
     rom=a.rom.read_bytes();saved=a.fixture.read_bytes()
-    if hashlib.sha256(rom).hexdigest()!=ROM_SHA or len(saved)!=131072:raise ValueError('Expected exact reviewed local build and native 128 KiB test Flash')
+    if hashlib.sha256(rom).hexdigest() not in (ROM_SHA,USER_ART_ROM_SHA) or len(saved)!=131072:raise ValueError('Expected exact reviewed local build and native 128 KiB test Flash')
     if a.captures:a.captures.mkdir(parents=True,exist_ok=False)
     # Link-time check: the H&S graphics table contains the exact custom pointer,
     # not an entry accidentally compiled only for a different game configuration.
@@ -94,3 +95,4 @@ def main():
     finally:g.retro_unload_game();g.retro_deinit()
 
 if __name__=='__main__':main()
+

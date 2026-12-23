@@ -18,7 +18,7 @@ static unsigned nibble(char c){if(c>='0'&&c<='9')return c-'0';if(c>='a'&&c<='f')
 static void run(struct mCore *c,unsigned keys,unsigned frames){c->setKeys(c,keys);while(frames--)c->runFrame(c);c->setKeys(c,0);}
 int main(int argc,char **argv){
  require(argc==4,"usage: rom copy-of-fixture exact-reviewed-sha256");
- require(strlen(argv[3])==64&&!strcmp(argv[3],"225c82e8b23776920347d774d8a696cb95bbb1723df9f5aeb490892a97409e40"),"Expected reviewed source-built H&S digest");
+ require(strlen(argv[3])==64&&(!strcmp(argv[3],"225c82e8b23776920347d774d8a696cb95bbb1723df9f5aeb490892a97409e40")||!strcmp(argv[3],"2943c31b8ae129bf757a1ceb416bc8f661ed0740bcee0327f8c7afa0c7210fd5")),"Expected reviewed source-built H&S digest");
  FILE *fp=fopen(argv[1],"rb");require(fp!=NULL,"Open local ROM");
  uint8_t *rom=malloc(32u<<20);require(rom!=NULL,"ROM buffer");
  require(fread(rom,1,32u<<20,fp)==(32u<<20)&&fgetc(fp)==EOF,"Exact ROM size");fclose(fp);
@@ -48,3 +48,4 @@ int main(int argc,char **argv){
  puts("PASS_NATIVE_TARDIS_GUEST_MMIO route=1 identity_verified=1 take_once=1 cartridge_transfer=0");
  XgbaTardisDisarm(&device);gba->xgbaDevice=NULL;c->deinit(c);free(video);free(rom);return 0;
 }
+

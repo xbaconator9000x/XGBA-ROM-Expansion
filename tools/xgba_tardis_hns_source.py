@@ -82,6 +82,42 @@ def native_art(root):
     img.info['transparency']=0
     return img,pal
 
+
+def supplied_art(path):
+    """Import a local user-authored 32x32 sprite exactly, without bundling it.
+
+    Reject semitransparency or excess colours rather than rescaling, smoothing,
+    or quantizing the user's artwork. Native conversion uses the game's 4bpp
+    tile and BGR555 palette tools.
+    """
+    from PIL import Image
+    with Image.open(path) as source:
+        if source.format != 'PNG' or source.size != (32,32):
+            raise ValueError('Supply one native-size 32x32 PNG')
+        rgba=source.convert('RGBA')
+    palette=[(0,0,0)]
+    pixels=[]
+    for r,g,b,a in rgba.getdata():
+        if a==0:
+            pixels.append(0)
+            continue
+        if a!=255:raise ValueError('Use fully transparent or fully opaque pixels')
+        c=(r,g,b)
+        if c not in palette:palette.append(c)
+        # Index zero is reserved: opaque black must occupy its own palette entry.
+        if c==(0,0,0):
+            cindex=next((i for i in range(1,len(palette)) if palette[i]==c),None)
+            if cindex is None:palette.append(c);cindex=len(palette)-1
+            pixels.append(cindex)
+        else:pixels.append(palette.index(c))
+        if len(palette)>16:raise ValueError('Use at most 15 visible colours plus transparency')
+    if not any(pixels) or 0 not in pixels:raise ValueError('Sprite must contain artwork and transparency')
+    palette.extend([(0,0,0)]*(16-len(palette)))
+    im=Image.new('P',(32,32),0)
+    im.putpalette([n for c in palette for n in c]+[0]*720)
+    im.putdata(pixels);im.info['transparency']=0
+    return im,palette
+
 HANDSHAKE_C='''#include "global.h"
 #include "event_data.h"
 
@@ -149,7 +185,7 @@ XgbaTardis_Text_Cancel:
     for n,label in zip(ROUTE_IDS,LABELS):s+=f'XgbaTardis_Text_Route{n}:\n\t.string "{label}$"\n'
     return s
 
-def apply(root):
+def apply(root,sprite=None):
     from PIL import Image
     root=Path(root).resolve()
     if subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()!=PIN:raise ValueError('Wrong H&S source revision')
@@ -187,7 +223,7 @@ def apply(root):
     replace(p,'extern const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_GymSign;','extern const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_GymSign;\nextern const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_XgbaTardis;')
     replace(p,'    [OBJ_EVENT_GFX_ALOLA_OAK_HNS] =         &gObjectEventGraphicsInfo_AlolaOak_hns,','    [OBJ_EVENT_GFX_ALOLA_OAK_HNS] =         &gObjectEventGraphicsInfo_AlolaOak_hns,\n    [OBJ_EVENT_GFX_XGBA_TARDIS] = &gObjectEventGraphicsInfo_XgbaTardis,')
     changes['src/xgba_tardis.c']=HANDSHAKE_C
-    img,pal=native_art(root)
+    img,pal=native_art(root) if sprite is None else supplied_art(sprite)
     changes['graphics/object_events/palettes/xgba_tardis.pal']='JASC-PAL\n0100\n16\n'+''.join(' '.join(map(str,c))+'\n' for c in pal)
     asset=root/'graphics/object_events/pics/misc/xgba_tardis.png'
     if asset.exists() or (root/'src/xgba_tardis.c').exists():raise ValueError('Unexpected prior TARDIS assets')
@@ -196,4 +232,5 @@ def apply(root):
     return len(changes)+1
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('source',type=Path);print('Applied',apply(p.parse_args().source),'local source paths; no travel armed')
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('source',type=Path);p.add_argument('--sprite',type=Path,help='Optional local 32x32 transparent PNG');a=p.parse_args();print('Applied',apply(a.source,a.sprite),'local source paths; no travel armed')
+
