@@ -78,3 +78,12 @@ target_include_directories(xgba-tardis-return-probe PRIVATE
     "${XGBA_ROOT}/integration/mgba"
     "${XGBA_MGBA_CHECKOUT}/include"
     "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# Native shadow visual regression on a fixed-time exact local fixture.
+add_executable(xgba-tardis-shadow-probe "${XGBA_ROOT}/integration/mgba/xgba_tardis_shadow_probe.c")
+target_link_libraries(xgba-tardis-shadow-probe PRIVATE mgba)
+target_compile_definitions(xgba-tardis-shadow-probe PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-shadow-probe PRIVATE
+    "${XGBA_ROOT}/integration/mgba"
+    "${XGBA_MGBA_CHECKOUT}/include"
+    "${CMAKE_BINARY_DIR}/upstream-mgba/include")
