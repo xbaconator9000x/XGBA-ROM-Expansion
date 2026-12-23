@@ -56,16 +56,7 @@ jobs:
           "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify "$APK"
           "${ANDROID_HOME}/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='org.xgba.tardisprivate'"
           unzip -l "$APK" | grep 'lib/arm64-v8a/libxgba_tardis.so'
-          ! unzip -l "$APK" | grep -E 'assets/.*(gba|sav)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: xgba-tardis-private-arm64-not-release
-          path: |
-            android/tardis-private/app/build/outputs/apk/debug/app-debug.apk
-            build/tardis-private-host/native.log
-          if-no-files-found: error
-          retention-days: 14
-
+          if unzip -l "$APK" | grep -E 'assets/.*[.](gba|sav)$'; then exit 1; fi
           echo PASS_DISTINCT_PRIVATE_JOURNEY_ANDROID_ARM64_BUILD_ONLY
       - uses: actions/upload-artifact@v4
         with:
@@ -73,7 +64,5 @@ jobs:
           path: |
             android/tardis-private/app/build/outputs/apk/debug/app-debug.apk
             build/tardis-private-host/native.log
-            build/tardis-diagnostic-host/source.ppm
-            build/tardis-diagnostic-host/dest.ppm
           if-no-files-found: error
           retention-days: 14
