@@ -1,0 +1,79 @@
+name: XGBA Android private journey diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches: [draft/seven-campaign-tardis]
+    paths:
+      - android/tardis-private/**
+      - tests/xgba_android_private_host.c
+      - .github/workflows/xgba-android-tardis-private.yml
+permissions:
+  contents: read
+jobs:
+  native-and-arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ARM7 guest compiler and host CMake
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi binutils-arm-none-eabi cmake
+      - name: Generate authored ARM7 cartridges (no game assets)
+        run: python3 android/tardis-diagnostic/probe/build.py android/tardis-diagnostic/generated
+      - name: Checkout exact mGBA and patch native MMIO
+        run: |
+          mkdir -p upstream
+          git clone --quiet --filter=blob:none https://github.com/mgba-emu/mgba.git upstream/mgba
+          git -C upstream/mgba checkout --quiet --detach fd9dc5c2cbf234365068855851107e762fc6211b
+          python3 integration/mgba/apply_core_patch.py upstream/mgba
+      - name: Build and execute shared native diagnostic on Linux host
+        run: |
+          set -euo pipefail
+          cmake -S android/tardis-private/app/src/main/cpp -B build/tardis-private-host -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/tardis-private-host --target xgba_tardis --parallel 2
+          build/tardis-private-host/xgba_tardis android/tardis-diagnostic/generated/assets/route-a.gba android/tardis-diagnostic/generated/assets/route-b.gba | tee build/tardis-private-host/native.log
+          grep -q PASS_PRIVATE_HOST_TWO_NATIVE_ROUNDTRIPS_WRONG_ROM_REFUSED build/tardis-private-host/native.log
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Resolve supported SDK/NDK/CMake
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -d "$SDK"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build isolated debug ARM64 APK
+        run: |
+          gradle --no-daemon -p android/tardis-private :app:assembleDebug
+          APK=android/tardis-private/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify "$APK"
+          "${ANDROID_HOME}/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='org.xgba.tardisprivate'"
+          unzip -l "$APK" | grep 'lib/arm64-v8a/libxgba_tardis.so'
+          ! unzip -l "$APK" | grep -E 'assets/.*(gba|sav)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xgba-tardis-private-arm64-not-release
+          path: |
+            android/tardis-private/app/build/outputs/apk/debug/app-debug.apk
+            build/tardis-private-host/native.log
+          if-no-files-found: error
+          retention-days: 14
+
+          echo PASS_DISTINCT_PRIVATE_JOURNEY_ANDROID_ARM64_BUILD_ONLY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xgba-tardis-private-arm64-not-release
+          path: |
+            android/tardis-private/app/build/outputs/apk/debug/app-debug.apk
+            build/tardis-private-host/native.log
+            build/tardis-diagnostic-host/source.ppm
+            build/tardis-diagnostic-host/dest.ppm
+          if-no-files-found: error
+          retention-days: 14
