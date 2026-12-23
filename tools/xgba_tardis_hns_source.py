@@ -11,17 +11,42 @@ from pathlib import Path
 PIN='167aa6d537b109bb229c231ddce4616974c4da71'
 LABELS=('Past: Kanto','Past: Hoenn','Future: Kanto','Dimension: Borrius','Dimension: Talrega','Dimension: Kanto')
 ROUTE_IDS=(1,2,3,4,5,6)
-# 16x32 original pixel design: use existing local H&S NPC palette indices only.
+# 32x32 native object canvas; 20x28 visible art with a shaded side and roof.
 PIXELS=(
-'......55........','......55........','.....1551.......','.....t55t.......',
-'....ttttttt.....','...t888888tt....','..t89999998tt...','..ttttttttttt...',
-'..tcccccccc9t...','..tcccccccc9t...','..ttttttttttt...','..t8eee8eee9t...',
-'..t8e8e8e8e9t...','..t8eee8eee9t...','..t999999999t...','..t8ttt8ttt9t...',
-'..t8t9t8t9t9t...','..t8ttt8ttt9t...','..t999999999t...','..t8ttt8ttt9t...',
-'..t8t9t8t9t9t...','..t8t9t8t9t9t...','..t8ttt8ttt9t...','..t999999999t...',
-'..t8ttt8ttt9t...','..t8t9t8t9t9t...','..t8t9t8t9t9t...','..t8ttt8ttt9t...',
-'..t999999999t...','..ttttttttttt...','.t99999999999t..','.ttttttttttttt..')
-PIXEL_INDEX={'.':0,'1':1,'5':14,'8':8,'9':9,'c':10,'t':15,'e':14}
+    '................................',
+    '................................',
+    '................................',
+    '................................',
+    '..............eg................',
+    '.............cggc...............',
+    '.............cggc...............',
+    '..........ccc8888cccc...........',
+    '.........cc8888888888cc.........',
+    '.......cc888888888888888cc......',
+    '......c888888888888888cc9c......',
+    '......c999999999999999999c......',
+    '......c999999999999999cccc......',
+    '......ccccccccccccccccccc.......',
+    '........cccccccccccccc9cc.......',
+    '........c99999c999999c9cc.......',
+    '........cce8c9c9ce8c9c9cc.......',
+    '........cc88c9c9c88c9c9cc.......',
+    '........cc88c9c9c88c9c9cc.......',
+    '........ccccc9c9cccc9c9cc.......',
+    '........c99999c999999c9cc.......',
+    '........cc99c9c9c99c9c9cc.......',
+    '........cc99cgc9c99c9c9cc.......',
+    '........cc99c9c9c99c9c9cc.......',
+    '........ccccc9c9cccc9c9cc.......',
+    '........cc99c9c9c99c9c9cc.......',
+    '........cc99c9c9c99c9c9cc.......',
+    '........ccccc9c9cccc9cccc.......',
+    '........c99999c999999cc9c.......',
+    '.......ccccccccccccccc9c........',
+    '.......c999999999999999c........',
+    '.......cccccccccccccccc.........',
+)
+PIXEL_INDEX={'.':0,'8':8,'9':9,'c':10,'g':11,'e':14}
 HANDSHAKE_C='''#include "global.h"
 #include "event_data.h"
 
@@ -111,14 +136,14 @@ def apply(root):
     p='data/maps/NewBarkTown_hns/scripts.inc';changes[p]=read(p)+event_script()
     replace('include/constants/event_objects.h','#define NUM_OBJ_EVENT_GFX                        548','#define OBJ_EVENT_GFX_XGBA_TARDIS               548\n#define NUM_OBJ_EVENT_GFX                        549')
     p='src/data/object_events/object_event_graphics.h';changes[p]=read(p)+'\nconst u16 gObjectEventPic_XgbaTardis[] = INCBIN_U16("graphics/object_events/pics/misc/xgba_tardis.4bpp");\n'
-    p='src/data/object_events/object_event_pic_tables.h';changes[p]=read(p)+'\nstatic const struct SpriteFrameImage sPicTable_XgbaTardis[] = {\n    overworld_frame(gObjectEventPic_XgbaTardis, 2, 4, 0),\n};\n'
+    p='src/data/object_events/object_event_pic_tables.h';changes[p]=read(p)+'\nstatic const struct SpriteFrameImage sPicTable_XgbaTardis[] = {\n    overworld_frame(gObjectEventPic_XgbaTardis, 4, 4, 0),\n};\n'
     p='src/data/object_events/object_event_graphics_info.h';changes[p]=read(p)+'''\nconst struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_XgbaTardis = {
     .tileTag = TAG_NONE, .paletteTag = OBJ_EVENT_PAL_TAG_NPC_1,
-    .reflectionPaletteTag = OBJ_EVENT_PAL_TAG_NONE, .size = 256,
-    .width = 16, .height = 32, .paletteSlot = PALSLOT_NPC_1,
+    .reflectionPaletteTag = OBJ_EVENT_PAL_TAG_NONE, .size = 512,
+    .width = 32, .height = 32, .paletteSlot = PALSLOT_NPC_1,
     .shadowSize = SHADOW_SIZE_S, .inanimate = TRUE, .compressed = FALSE,
-    .tracks = TRACKS_NONE, .oam = &gObjectEventBaseOam_16x32,
-    .subspriteTables = sOamTables_16x32, .anims = sAnimTable_Inanimate,
+    .tracks = TRACKS_NONE, .oam = &gObjectEventBaseOam_32x32,
+    .subspriteTables = sOamTables_32x32, .anims = sAnimTable_Inanimate,
     .images = sPicTable_XgbaTardis, .affineAnims = gDummySpriteAffineAnimTable,
 };\n'''
     p='src/data/object_events/object_event_graphics_info_pointers.h'
@@ -126,8 +151,8 @@ def apply(root):
     replace(p,'    [OBJ_EVENT_GFX_ALOLA_OAK_HNS] =         &gObjectEventGraphicsInfo_AlolaOak_hns,','    [OBJ_EVENT_GFX_ALOLA_OAK_HNS] =         &gObjectEventGraphicsInfo_AlolaOak_hns,\n    [OBJ_EVENT_GFX_XGBA_TARDIS] = &gObjectEventGraphicsInfo_XgbaTardis,')
     changes['src/xgba_tardis.c']=HANDSHAKE_C
     pal=[int(v) for line in read('graphics/object_events/palettes/npc_1.pal').splitlines()[3:] for v in line.split()]
-    assert len(pal)==48 and len(PIXELS)==32 and all(len(row)==16 for row in PIXELS)
-    img=Image.new('P',(16,32));img.putpalette(pal+[0]*(768-len(pal)));img.putdata([PIXEL_INDEX[c] for row in PIXELS for c in row]);img.info['transparency']=0
+    assert len(pal)==48 and len(PIXELS)==32 and all(len(row)==32 for row in PIXELS)
+    img=Image.new('P',(32,32));img.putpalette(pal+[0]*(768-len(pal)));img.putdata([PIXEL_INDEX[c] for row in PIXELS for c in row]);img.info['transparency']=0
     asset=root/'graphics/object_events/pics/misc/xgba_tardis.png'
     if asset.exists() or (root/'src/xgba_tardis.c').exists():raise ValueError('Unexpected prior TARDIS assets')
     for f,v in changes.items():(root/f).write_text(v)

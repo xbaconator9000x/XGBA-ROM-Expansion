@@ -16,7 +16,7 @@ class Tests(unittest.TestCase):
         for base,ups in ((b'xxx',p),(a,p[:-1]+b'0'),(a,b'UPS1')):
             with self.assertRaises(ValueError):decode(base,ups)
     def test_sprite_and_menu_consistency(self):
-        self.assertEqual(len(PIXELS),32);self.assertTrue(all(len(row)==16 for row in PIXELS));self.assertLessEqual(len(PIXEL_INDEX),16)
+        self.assertEqual(len(PIXELS),32);self.assertTrue(all(len(row)==32 for row in PIXELS));self.assertLessEqual(len(PIXEL_INDEX),16)
         for n,label in zip(ROUTE_IDS,LABELS):
             self.assertIn(f'XgbaTardis_Choose{n}',event_script());self.assertIn(label,event_script())
         self.assertIn('TARDIS_REG(8) & (1u << target)',HANDSHAKE_C);self.assertIn('gSpecialVar_Result = 0',HANDSHAKE_C)
