@@ -6,7 +6,7 @@ from xgba_tardis_direct_routes import choices
 B=0x08000000
 class DirectGuest(unittest.TestCase):
     def test_no_current_campaign_and_other_ids_once(self):
-        for current in (3,6):
+        for current in (3,5,6):
             self.assertEqual([i for i,_ in choices(current)], [i for i in range(1,8) if i!=current])
     def test_fails_closed_unpinned_inputs(self):
         for game in PROFILES:
@@ -28,3 +28,18 @@ class DirectGuest(unittest.TestCase):
             e=u(s,0x35061c);obj=u(s,e+4)+(s[e]-1)*24+16
             for a,z in sorted([(0,min(PTRS)),(PTRS[0]+4,PTRS[1]),(PTRS[1]+4,obj),(obj+4,FREE)]):
                 self.assertEqual(s[a:z],out[a:z])
+
+    @unittest.skipUnless(os.environ.get('ODYSSEY_FIXTURE') and os.environ.get('ARM_BIN'),'local private Odyssey fixture required')
+    def test_exact_odyssey_menu_delta_preserves_stock_rows(self):
+        current,_,table,rows,_=PROFILES['odyssey']
+        s=Path(os.environ['ODYSSEY_FIXTURE']).read_bytes()
+        out=build(s,'odyssey',request(Path(os.environ['ARM_BIN']),current))
+        self.assertEqual(hashlib.sha256(out).hexdigest(),'cf763fdf82055ff01fa78176fa2574e0eb3c3b919cef39e6d61da73fa096aad4')
+        u=lambda x,a:struct.unpack_from('<I',x,a)[0]-B
+        remap=u(out,PTRS[0])
+        self.assertEqual(u(out,PTRS[1]),remap)
+        self.assertEqual(s[table:table+rows*8],out[remap:remap+rows*8])
+        self.assertEqual(out[remap+rows*8+4],7)
+        e=u(s,0x3506e0);obj=u(s,e+4)+(s[e]-1)*24+16
+        for a,z in sorted([(0,min(PTRS)),(PTRS[0]+4,PTRS[1]),(PTRS[1]+4,obj),(obj+4,FREE)]):
+            self.assertEqual(s[a:z],out[a:z])
