@@ -10,7 +10,7 @@ PINS={
  "ee":"a8f3ed0efc1919fefec81477857ada52a9f84c024c64fcdebcd3fa449f79c40e",
  "fr":"886e909b2f88566cd0f6a84ef3723267d8ca7b97439de4b7f9f810ef15d3792f",
 }
-PLACEMENTS={"hns":(23,11),"ee":(2,2),"fr":(20,13)}
+PLACEMENTS={"hns":(23,11),"ee":(2,16),"fr":(20,13)}
 def digest(b):return hashlib.sha256(b).hexdigest()
 def move(raw,mode):
  if mode not in PINS or digest(raw)!=PINS[mode]:raise ValueError("Wrong exact private source ROM")

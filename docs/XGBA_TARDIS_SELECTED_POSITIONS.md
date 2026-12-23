@@ -3,7 +3,7 @@
 Wade’s zero-based source-map coordinates:
 
 * New Bark Town (Heart & Soul): **(23,11)**; player door approach (23,12); Professor stands (24,12).
-* Littleroot Town (Emerald Expansion): **(2,2)**; south approach (2,3).
+* Littleroot Town (Emerald Expansion): **(2,16)**; south approach (2,17).
 * Pallet Town (FireRed): **(20,13)**; south approach (20,14).
 
 The source installers use these coordinates and reject blocked/occupied positions. No map metatiles, art, palette, native route menu options, or shared avatar/party logic were changed. H&S Professor now walks right twice, faces the player, and remains at (24,12); player walks from the house-side approach to (23,12) and faces north. The one-time intro and cold reopen are tested below.
@@ -12,7 +12,7 @@ For local exact existing builds, `tools/xgba_tardis_selected_positions.py` suppl
 
 Native binary outputs SHA-256:
 * H&S `d200cc8f9bb25b9872a8af789d913673a6b909178a8ab2c8bd770d961731514c`
-* EE `2caca4d1311f81157a9e5d00d4a9680e9f2b7e0d4679d0cc93902ae5110ce18f`
+* EE `4353e1a9795d4dd871386ae6131c11178232d1a45da9569865c0cbc4a7bd2e39`
 * FR `48c1875729bc41f70581ea609e3dacd97822c6a077867e740777d79605f9357c`
 
 Four Python tests pass with the exact local source and ROM paths. Target coordinates and south approach are passable in the native map data and conflict with no original object/warp/coord/background event. Actual native movement below is stronger than the static map check.
@@ -27,6 +27,8 @@ The native harness `integration/mgba/xgba_tardis_positions_probe.c` builds in th
 
 FR D-pad route from reviewed Pallet arrival: `64,17 0,180 128,17 0,180 16,64 0,12 128,96 0,12 16,160 0,12 64,1 0,15 1,1 0,120 1,1 0,120 1,1 0,120 1,1 0,120 1,1 0,120`.
 
-EE D-pad route from reviewed Littleroot arrival: `64,17 0,180 128,17 0,180 32,64 0,15 64,80 0,15 16,32 0,15 64,16 0,15 32,16 0,15 64,1 0,15 1,1 0,120 1,1 0,120 1,1 0,120 1,1 0,120 1,1 0,120`.
+EE D-pad route from reviewed Littleroot arrival: `64,17 0,180 128,17 0,180 32,64 0,15 128,112 0,15 128,16 0,15 16,16 0,15 64,1 0,15 1,1 0,120 1,1 0,120 1,1 0,120 1,1 0,120 1,1 0,120`.
 
 All three locations: actual native phonebox visible at selected spot, actual walk to unobstructed door approach, actual A interaction, native route menu. No altered screenshots or overlay art used. Full end-to-end cross-game transfer (including avatar/roster) remains separate.
+
+The final revised EE selection (2,16) supersedes the earlier tested (2,2). Actual mGBA D-pad walk around the south face and authenticated destination request were replayed after the revision; raw native Flash remains unchanged.

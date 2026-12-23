@@ -1,0 +1,230 @@
+{
+  "schema": 1,
+  "coordinates": "zero-based map cells; facing north to interact from the tile immediately south",
+  "check_scope": "Terrain and registered native event occupancy only. Story flags, map connections, movement script side effects, live object routes and engine-to-engine travel require native benchmarks. H&S and EE source pins identify authored terrain; SHA values name local build references.",
+  "placements": [
+    {
+      "campaign": "hs",
+      "native_map": "MAP_NEW_BARK_TOWN_HNS",
+      "tile": [
+        23,
+        11
+      ],
+      "approach": [
+        23,
+        12
+      ],
+      "donor_sha256": "89f9b26c57bfa20efb5c739aa4fcc5ee9e1a12a5b99af97224ea7e12937ca1ed",
+      "width": 30,
+      "height": 39,
+      "native_collision_clear": true,
+      "native_event_tiles_clear": true,
+      "static_path_check": {
+        "from": [
+          23,
+          14
+        ],
+        "steps": 2
+      },
+      "runtime_arrival_verified": false,
+      "map_source_pin": "167aa6d537b109bb229c231ddce4616974c4da71",
+      "donor_sha256_note": "local build reference",
+      "group": 0,
+      "map_number": 0
+    },
+    {
+      "campaign": "ee",
+      "native_map": "MAP_LITTLEROOT_TOWN",
+      "tile": [
+        2,
+        16
+      ],
+      "approach": [
+        2,
+        17
+      ],
+      "donor_sha256": "3ffb4c299ee30996c2e7fac47310e3c01cea3e18c532ce5e193504a0bf4c60fd",
+      "width": 20,
+      "height": 20,
+      "native_collision_clear": true,
+      "native_event_tiles_clear": true,
+      "static_path_check": {
+        "from": [
+          9,
+          10
+        ],
+        "steps": 16
+      },
+      "runtime_arrival_verified": false,
+      "map_source_pin": "79dd436920845ebc145577649de624f65298c209",
+      "donor_sha256_note": "local build reference",
+      "group": 0,
+      "map_number": 9
+    },
+    {
+      "campaign": "fr",
+      "native_map": "MAP_PALLET_TOWN",
+      "tile": [
+        20,
+        13
+      ],
+      "approach": [
+        20,
+        14
+      ],
+      "donor_sha256": "3d0c79f1627022e18765766f6cb5ea067f6b5bf7dca115552189ad65a5c3a8ac",
+      "width": 24,
+      "height": 20,
+      "native_collision_clear": true,
+      "native_event_tiles_clear": true,
+      "static_path_check": {
+        "from": [
+          10,
+          10
+        ],
+        "steps": 14
+      },
+      "runtime_arrival_verified": false,
+      "map_source_pin": "ce6406d8c2eaf46d543c8a2606de0c3cb1951982",
+      "donor_sha256_note": "retail donor",
+      "group": 3,
+      "map_number": 0
+    },
+    {
+      "campaign": "unbound-shadow-base",
+      "native_map": "group 4 / map 10",
+      "tile": [
+        3,
+        3
+      ],
+      "approach": [
+        3,
+        4
+      ],
+      "donor_sha256": "7aa25bbf568f7cfcf6ee1cf2e9e6ff637350b3d0705c2375cabb6baa7d9739f7",
+      "width": 33,
+      "height": 25,
+      "native_collision_clear": true,
+      "native_event_tiles_clear": true,
+      "static_path_check": {
+        "from": [
+          1,
+          2
+        ],
+        "steps": 4
+      },
+      "runtime_arrival_verified": false,
+      "group": 4,
+      "map_number": 10
+    },
+    {
+      "campaign": "unbound-frozen-heights",
+      "native_map": "group 3 / map 66",
+      "tile": [
+        25,
+        11
+      ],
+      "approach": [
+        25,
+        12
+      ],
+      "donor_sha256": "7aa25bbf568f7cfcf6ee1cf2e9e6ff637350b3d0705c2375cabb6baa7d9739f7",
+      "width": 59,
+      "height": 50,
+      "native_collision_clear": true,
+      "native_event_tiles_clear": true,
+      "static_path_check": {
+        "from": [
+          21,
+          29
+        ],
+        "steps": 31
+      },
+      "runtime_arrival_verified": false,
+      "group": 3,
+      "map_number": 66
+    },
+    {
+      "campaign": "ghost-grey",
+      "native_map": "group 3 / map 0",
+      "tile": [
+        25,
+        13
+      ],
+      "approach": [
+        25,
+        14
+      ],
+      "donor_sha256": "2acb9cfc6e31400a6fe254cb2f0f061e9e997849a647c39a77cd0e897b2e965c",
+      "width": 32,
+      "height": 20,
+      "native_collision_clear": true,
+      "native_event_tiles_clear": true,
+      "static_path_check": {
+        "from": [
+          16,
+          8
+        ],
+        "steps": 15
+      },
+      "runtime_arrival_verified": false,
+      "group": 3,
+      "map_number": 0
+    },
+    {
+      "campaign": "odyssey",
+      "native_map": "group 3 / map 7",
+      "tile": [
+        14,
+        14
+      ],
+      "approach": [
+        14,
+        15
+      ],
+      "donor_sha256": "44c7e3eafab19c39df7c39d54bafb78a1d9caf7c371244b6f5efb12cfd98d0d0",
+      "width": 54,
+      "height": 40,
+      "native_collision_clear": true,
+      "native_event_tiles_clear": true,
+      "static_path_check": {
+        "from": [
+          24,
+          10
+        ],
+        "steps": 17
+      },
+      "runtime_arrival_verified": false,
+      "group": 3,
+      "map_number": 7
+    },
+    {
+      "campaign": "radical-red",
+      "native_map": "group 3 / map 0",
+      "tile": [
+        20,
+        13
+      ],
+      "approach": [
+        20,
+        14
+      ],
+      "donor_sha256": "679d112cdfe699c2793d82c7e7999ac9dfca9e222ad5a85d4f8f1e457cd0283f",
+      "width": 24,
+      "height": 20,
+      "native_collision_clear": true,
+      "native_event_tiles_clear": true,
+      "static_path_check": {
+        "from": [
+          16,
+          14
+        ],
+        "steps": 4
+      },
+      "runtime_arrival_verified": false,
+      "group": 3,
+      "map_number": 0,
+      "native_phonebox_fixture_verified": true
+    }
+  ]
+}

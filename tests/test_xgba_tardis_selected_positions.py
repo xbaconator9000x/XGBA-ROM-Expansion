@@ -7,13 +7,13 @@ class PlacementTests(unittest.TestCase):
     def test_unknown_rom(self):
         with self.assertRaises(ValueError):move(b"bad","ee")
     def test_selected_coords(self):
-        self.assertEqual(PLACEMENTS,{"hns":(23,11),"ee":(2,2),"fr":(20,13)})
+        self.assertEqual(PLACEMENTS,{"hns":(23,11),"ee":(2,16),"fr":(20,13)})
     def test_actual_source_cells(self):
         roots={mode:os.getenv("XGBA_PLACE_"+mode.upper()+"_SOURCE") for mode in PINS}
         if not all(roots.values()):self.skipTest("local exact source required")
         maps={"hns":"NewBarkTown_hns","ee":"LittlerootTown","fr":"PalletTown"}
         checks={"hns":{(23,11):0x3000,(23,12):0x3008,(24,12):0x3009},
-                "ee":{(2,2):0x3001,(2,3):0x3001,(3,3):0x3001},
+                "ee":{(2,16):0x3001,(2,17):0x3001,(2,18):0x3001,(1,16):0x3001},
                 "fr":{(20,13):0x32ae,(20,14):0x328c,(20,15):0x3296}}
         for mode,m in maps.items():
             p=Path(roots[mode])
