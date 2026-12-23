@@ -51,7 +51,7 @@ def check_manifest(data):
     return resolved
 
 
-def boot(name, rom, core, checkpoint_file, restore=False):
+def boot(name, rom, core, checkpoint_file, restore=False, *, warmup=500, replay_frames=90, held_input=False):
     rom = Path(rom).resolve()
     verify(name, rom)
     gba = C.CDLL(str(Path(core).resolve()))
@@ -115,7 +115,7 @@ def boot(name, rom, core, checkpoint_file, restore=False):
         gba.retro_serialize_size.restype = S
         gba.retro_serialize.restype = C.c_bool
         gba.retro_unserialize.restype = C.c_bool
-        for _ in range(500):
+        for _ in range(warmup):
             gba.retro_run()
         checkpoint = C.create_string_buffer(gba.retro_serialize_size())
         if restore:
@@ -133,11 +133,11 @@ def boot(name, rom, core, checkpoint_file, restore=False):
 
         def replay():
             start = len(frames)
-            for i in range(90):
+            for i in range(replay_frames):
                 pressed.clear()
-                if i in (4, 45):
+                if (4<=i<16 or 45<=i<56) if held_input else i in (4, 45):
                     pressed.add(3)
-                if i in (25, 62):
+                if (25<=i<35 or 62<=i<73) if held_input else i in (25, 62):
                     pressed.add(8)
                 gba.retro_run()
             pressed.clear()
@@ -147,7 +147,7 @@ def boot(name, rom, core, checkpoint_file, restore=False):
         if not gba.retro_unserialize(checkpoint, len(checkpoint)):
             raise RuntimeError(f"{name}: native replay state refused")
         second = replay()
-        if len(first) != 90 or len(set(first)) < 2 or first != second:
+        if len(first) != replay_frames or len(set(first)) < 2 or first != second:
             raise RuntimeError(f"{name}: native LCD replay was not deterministic")
         return {"frames": len(first), "distinct_lcd": len(set(first)),
                 "lcd_trace_sha256": hashlib.sha256("".join(first).encode()).hexdigest(),
