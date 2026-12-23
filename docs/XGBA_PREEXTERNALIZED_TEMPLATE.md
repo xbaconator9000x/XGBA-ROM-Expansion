@@ -171,3 +171,47 @@ proof. This new native replay exercises Cedar only; it does not visit every one
 of the 32 galleries or test a new custom sprite/asset class. The separate
 graphical SDL player was not rebuilt in this check. No binary or save output
 is distributed.
+
+### Experimental shared Lab tile page
+
+The opt-in `--pre-externalize-grids --pre-externalize-lab --measure-resident`
+build routes the pinned Lab secondary tile pixels through a single 16,000-byte
+page keyed to the original Birch Lab layout ID 58. All five pinned base Lab
+layouts and reviewed authored maps using that tileset share the page. The
+original indexed `data/tilesets/secondary/lab/tiles.png` remains editable
+in Porymap; palettes, metatiles, attributes, scripts and map IDs remain native.
+This pilot cannot be combined with individual-room art. It requires the
+reviewed pinned source and refuses changed tileset declarations or unsupported
+layout bindings.
+
+The measuring mode links the same saved snapshot three times: all resident,
+grids external, and grids plus Lab external. Only the last is published.
+Normal entry and Continue preflight request the same shared page; invalid
+bundles should be refused by the launcher. The native fallback is a valid
+full-sized blank indexed sheet rather than an unsafe truncated decompressor
+input. This is not a substitute for a verified map-transition policy.
+
+### Shared Lab native link and replay
+Rebuilt the exact recovered source on the pinned Emerald Expansion checkout
+using GCC 14.2.1, binutils 2.44 and newlib 4.5.0.20241231.
+All 66 focused tests passed. With the same 33-room fixture, actual linked
+sizes were 27,214,716 bytes fully resident, 26,763,948 grids external,
+and 26,760,100 grids plus shared Lab external. The new class gained 3,848
+bytes beyond the prior grid template, for a combined 454,616 bytes reclaimed
+and 6,794,332 free. The compact pack was 466,898 bytes.
+
+Pinned mGBA controller replay from blank Flash reached Cedar, claimed one
+Nest Ball, saved and cold continued. Native grid and the complete 16,000-byte
+Lab VRAM digest matched. Missing pack, corrupt Cedar page, and independently
+corrupt Lab page recovered to Littleroot without changing Flash.
+A second disposable authoring fixture kept the original Birch Lab doorway,
+gave Cedar a separate adjacent doorway, and changed exactly four palette
+indices in the shared stock PNG. A normal bundle build preserved the edited
+source; the edited page differed by two packed bytes. Native controller
+entry into stock Birch Lab matched the entire edited 16,000-byte VRAM digest.
+This verifies that one original-game room and the authored Cedar room load
+the shared page. Walking out to Littleroot removed the Lab VRAM digest; walking back in
+restored the exact edited digest, with cumulative Lab reads increasing from
+2 to 4. Other original Lab layouts, script-directed transitions, Porymap GUI,
+and SDL remain untested in this recovered checkpoint.
+No ROM, art, sidecar or save files are distributed.

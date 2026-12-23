@@ -23,12 +23,13 @@ def preflight(project, bundle):
 
 
 def build(project, bundle, *, external_cedar_tiles=False, external_gallery_tiles=False, jobs=4,
-          preexternalize_grids=False, measure_resident=False):
+          preexternalize_grids=False, measure_resident=False, preexternalize_lab=False):
     from xgba_porymap_auto_spill import build_bundle
     return build_bundle(project, bundle, cold_recovery=True, cedar_native_guide=True,
                         external_cedar_tiles=external_cedar_tiles, external_gallery_tiles=external_gallery_tiles, jobs=jobs,
                         **({"preexternalize_grids": preexternalize_grids, "measure_resident": measure_resident}
-                           if preexternalize_grids or measure_resident else {}))
+                           if preexternalize_grids or measure_resident else {}),
+                        **({"preexternalize_lab": True} if preexternalize_lab else {}))
 
 
 def main(argv=None):
@@ -44,6 +45,8 @@ def main(argv=None):
                           help="use a separate indexed sheet in Gallery 0000 only")
     build_cmd.add_argument("--pre-externalize-grids", action="store_true",
                            help="place every reviewed linked authored room grid in the pack immediately")
+    build_cmd.add_argument("--pre-externalize-lab", action="store_true",
+                           help="also externalize the reviewed shared Lab secondary art")
     build_cmd.add_argument("--measure-resident", action="store_true",
                            help="also link an all-resident baseline to measure actual space saved")
     build_cmd.add_argument("--jobs", type=int, default=4, choices=range(1,65), metavar="1–64")
@@ -112,7 +115,8 @@ def main(argv=None):
               else "Building saved Porymap files. XGBA will choose which grids to spill.", file=sys.stderr, flush=True)
         stats = build(project, bundle, external_cedar_tiles=args.external_cedar_tiles,
                       external_gallery_tiles=args.external_gallery_tiles, jobs=args.jobs,
-                      preexternalize_grids=args.pre_externalize_grids, measure_resident=args.measure_resident)
+                      preexternalize_grids=args.pre_externalize_grids, measure_resident=args.measure_resident,
+                      **({"preexternalize_lab": True} if args.pre_externalize_lab else {}))
     except subprocess.CalledProcessError as exc:
         cmd = Path(exc.cmd[0]).name if isinstance(exc.cmd, (tuple, list)) else "subprocess"
         if cmd == "git":

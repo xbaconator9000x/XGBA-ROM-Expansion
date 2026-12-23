@@ -127,7 +127,7 @@ def linked_payload(elf):
     return max(lmas)
 
 
-def native_changes(field,avatar,ids,links,secondary_slots=()):
+def native_changes(field,avatar,ids,links,secondary_slots=(),shared_lab=None):
     old_copy="    InitBackupMapLayoutData(mapLayout->map, mapLayout->width, mapLayout->height);"
     old_fallback="    InitBackupMapLayoutData(layout->map, layout->width, layout->height);"
     need(field.count(old_copy)==1 and field.count(old_fallback)==1,"pinned XGBA copy checkpoints drifted")
@@ -181,8 +181,12 @@ bool8 XgbaAutoGridAvailable(const struct MapHeader *header)
 }
 
 """.replace("@IDS@",",".join(map(str,ids))).replace("@LINKS@",",".join(links))
-    if secondary_slots:
-        layout_matches=" || ".join(f"sXgbaMapLayout == GetMapLayout({slot}u)" for slot in secondary_slots)
+    if shared_lab:
+        need(not secondary_slots, "cannot mix shared Lab and room art")
+        marker="    XgbaExpansionMakeLayoutId(sXgbaAutoSecondaryId, 's', id);"
+        field=_one(field,marker,marker+f"\n    if (header->mapLayout->secondaryTileset == GetMapLayout({shared_lab.index}u)->secondaryTileset)\n        XgbaExpansionMakeLayoutId(sXgbaAutoSecondaryId, 's', {shared_lab.index}u);","shared Lab route")
+    if secondary_slots or shared_lab:
+        layout_matches=" || ".join(f"sXgbaMapLayout == GetMapLayout({slot}u)" for slot in secondary_slots) if not shared_lab else f"tileset == GetMapLayout({shared_lab.index}u)->secondaryTileset"
         field=_one(field, '#include "constants/maps.h"',
                    '#include "constants/maps.h"\n#include "decompress.h"', "Cedar tiles decompressor")
         bounded=f"""        if ({layout_matches})
@@ -203,10 +207,12 @@ bool8 XgbaAutoGridAvailable(const struct MapHeader *header)
         field=_one(field,fallback,bounded+"\n".join("    "+line for line in fallback.splitlines())+
                    "\n        }","Cedar tiles Smol reader")
     header_matches=" || ".join(f"header->mapLayoutId == {slot}u" for slot in secondary_slots)
+    if shared_lab:
+        header_matches=f"layout->secondaryTileset == GetMapLayout({shared_lab.index}u)->secondaryTileset"
     secondary_check=r"""
     if (@SECONDARY@)
     {
-        XgbaExpansionMakeLayoutId(base, 's', header->mapLayoutId);
+        XgbaExpansionMakeLayoutId(base, 's', @SECONDARY_SLOT@);
         if (!XgbaExpansionChunkId(page, base, 0u))
             return FALSE;
         received = XgbaExpansionPageAcquire(page, 16000u);
@@ -215,7 +221,7 @@ bool8 XgbaAutoGridAvailable(const struct MapHeader *header)
         if (received != 16000u || length != 16000u)
             return FALSE;
     }
-""".replace("@SECONDARY@",header_matches) if secondary_slots else ""
+""".replace("@SECONDARY@",header_matches).replace("@SECONDARY_SLOT@",str(shared_lab.index)+"u" if shared_lab else "header->mapLayoutId") if secondary_slots or shared_lab else ""
     body=body.replace("@SECONDARY_CHECK@",secondary_check)
     field=_one(field,"static inline u16 GetBorderBlockAt(int x, int y)",body+
                "static inline u16 GetBorderBlockAt(int x, int y)","auto spill preflight")
@@ -235,14 +241,17 @@ bool8 XgbaAutoGridAvailable(const struct MapHeader *header)
 
 
 @contextmanager
-def stage_build(project,grids,spill,cold_recovery=False,secondary=()):
+def stage_build(project,grids,spill,cold_recovery=False,secondary=(),shared_lab=None):
     spill_ids={e.index for e in spill}
     paths=[project/"src"/n for n in ("fieldmap.c","field_control_avatar.c")]
     initial=[p.read_text() for p in paths]
     secondary_slots=tuple(sheet.index for sheet in secondary)
     links=[f"((MAP_GROUP({x.map_id})<<8)|MAP_NUM({x.map_id}))" if x.index in spill_ids or x.index in secondary_slots else "0xFFFFu"
             for x in grids if x.map_id] or ["0xFFFFu"]
-    generated=native_changes(*initial,[x.index if x.index in spill_ids else 0 for x in grids],links,secondary_slots)
+    if shared_lab:
+        links += [f"((MAP_GROUP({ident})<<8)|MAP_NUM({ident}))" for ident in shared_lab.links]
+    generated=native_changes(*initial,[x.index if x.index in spill_ids else 0 for x in grids],links,secondary_slots,
+                             **({"shared_lab":shared_lab} if shared_lab else {}))
     if cold_recovery:
         from xgba_porymap_cold_recovery import patch_cold_continue
         paths.append(project/"src"/"overworld.c")
@@ -256,7 +265,12 @@ def stage_build(project,grids,spill,cold_recovery=False,secondary=()):
             p=project/grid.path
             need(p.read_bytes()==grid.payload,"source grid changed during build")
             p.write_bytes(STUB)
-        yield
+        if shared_lab:
+            from xgba_porymap_shared_lab import blank_for_link
+            with blank_for_link(project):
+                yield
+        else:
+            yield
     finally:
         for p,s in zip(paths,initial):
             p.write_text(s)
@@ -264,13 +278,14 @@ def stage_build(project,grids,spill,cold_recovery=False,secondary=()):
             (project/grid.path).write_bytes(grid.payload)
 
 
-def compile_cart(project,grids,spill,jobs,cold_recovery=False,secondary=()):
-    with patched_source(project,"emerald"),stage_build(project,grids,spill,cold_recovery,secondary):
+def compile_cart(project,grids,spill,jobs,cold_recovery=False,secondary=(),shared_lab=None):
+    with patched_source(project,"emerald"),stage_build(project,grids,spill,cold_recovery,secondary,
+            **({"shared_lab":shared_lab} if shared_lab else {})):
         subprocess.run(["make","emerald",f"-j{jobs}"],cwd=project,check=True)
     return linked_payload(project/"pokeemerald.elf")
 
 
-def emit(project,output,fixed,resident,spill,final,predicted,secondary=(), *, placement=None, actual_resident=None):
+def emit(project,output,fixed,resident,spill,final,predicted,secondary=(), *, placement=None, actual_resident=None, grids_only=None):
     # The output lock is independent of the project lock: two projects can
     # target the same destination. Stage on the destination filesystem.
     output=output.resolve()
@@ -280,7 +295,7 @@ def emit(project,output,fixed,resident,spill,final,predicted,secondary=(), *, pl
         with tempfile.TemporaryDirectory(prefix=".xgba-publish-",dir=output.parent) as tmp:
             staged=Path(tmp)/"bundle"
             stats=_emit_bundle(project,staged,fixed,resident,spill,final,predicted,secondary,
-                               placement=placement,actual_resident=actual_resident)
+                               placement=placement,actual_resident=actual_resident,grids_only=grids_only)
             from xgba_creator_bundle import verify_bundle
             verify_bundle(staged)
             need(not output.exists(),"output appeared during publication")
@@ -288,7 +303,7 @@ def emit(project,output,fixed,resident,spill,final,predicted,secondary=(), *, pl
             return stats
 
 
-def _emit_bundle(project,output,fixed,resident,spill,final,predicted,secondary=(), *, placement=None, actual_resident=None):
+def _emit_bundle(project,output,fixed,resident,spill,final,predicted,secondary=(), *, placement=None, actual_resident=None, grids_only=None):
     output.mkdir()
     rom=(project/"pokeemerald.gba").read_bytes()
     need(0<final<=len(rom)<=WINDOW,"invalid linked ROM size")
@@ -326,6 +341,10 @@ def _emit_bundle(project,output,fixed,resident,spill,final,predicted,secondary=(
                      measured_external_free_bytes=WINDOW-final,
                      measured_free_space_gain_bytes=actual_resident-final)
         stats["would_be_linked_bytes_without_any_spill"]=actual_resident
+    if grids_only is not None:
+        need(0<grids_only<=WINDOW and actual_resident is not None, "invalid grids-only baseline")
+        stats.update(measured_grids_only_linked_bytes=grids_only,
+                     measured_lab_additional_gain_bytes=grids_only-final)
     if secondary:
         stats["external_secondary_bytes"]=sum(len(sheet.payload) for sheet in secondary)
         stats["external_secondary_room"]=", ".join(sheet.map_id for sheet in secondary)
@@ -395,8 +414,9 @@ def reviewed_preexternalize(project, grids):
 
 def build_bundle(source, output, *, jobs=4, cold_recovery=False, cedar_native_guide=False,
                  external_cedar_tiles=False, external_gallery_tiles=False,
-                 preexternalize_grids=False, measure_resident=False):
+                 preexternalize_grids=False, measure_resident=False, preexternalize_lab=False):
     """Build a saved project without modifying its authoring tree."""
+    need(not preexternalize_lab or preexternalize_grids, "shared Lab requires pre-externalized grids")
     need(not measure_resident or preexternalize_grids,
          "resident measurement requires pre-externalized grid placement")
     need(not preexternalize_grids or cold_recovery,
@@ -424,6 +444,12 @@ def build_bundle(source, output, *, jobs=4, cold_recovery=False, cedar_native_gu
             need(len(requested) <= MAX_SECONDARY_ROOMS, "a bundle can contain at most two room art sheets")
             secondary=tuple(sheet for room, editor_sheet in requested.items()
                             if (sheet := prepare_tiles(snapshot,grids,room,editor_sheet=editor_sheet)) is not None)
+        lab = None
+        if preexternalize_lab:
+            need(not editor_sheets and not external_cedar_tiles and not external_gallery_tiles,
+                 "shared Lab cannot be mixed with individual room art")
+            from xgba_porymap_shared_lab import prepare
+            lab = prepare(snapshot,grids)
         if preexternalize_grids:
             # The baseline is an actual normal link, not padded ROM length.
             # Do not require the baseline in later enlarged projects; only use
@@ -434,11 +460,16 @@ def build_bundle(source, output, *, jobs=4, cold_recovery=False, cedar_native_gu
                 need(0<actual_resident<=WINDOW,"all-resident baseline exceeds the 32 MiB window")
             # Native source guards are installed by stage_build before its
             # temporary incbin stubs. This first link is the real output.
-            fixed=compile_cart(snapshot,grids,grids,jobs,cold_recovery,secondary)
+            grids_only=(compile_cart(snapshot,grids,grids,jobs,cold_recovery,secondary)
+                        if lab and measure_resident else None)
+            fixed=compile_cart(snapshot,grids,grids,jobs,cold_recovery,secondary,
+                               **({"shared_lab":lab} if lab else {}))
             need(0<fixed<=WINDOW,"nonspillable ROM payload alone exceeds 32 MiB")
             check_current()
-            return emit(snapshot,out,fixed,[],grids,fixed,fixed,secondary,
-                        placement="pre-externalized-reviewed-grids", actual_resident=actual_resident)
+            return emit(snapshot,out,fixed,[],grids,fixed,fixed,secondary+((lab,) if lab else ()),
+                        placement="pre-externalized-reviewed-grids-and-lab" if lab else "pre-externalized-reviewed-grids",
+                        actual_resident=actual_resident,
+                        **({"grids_only":grids_only} if grids_only is not None else {}))
         fixed=compile_cart(snapshot,grids,grids,jobs,cold_recovery,secondary)
         resident,spill,predicted=decide(grids,fixed)
         final=compile_cart(snapshot,grids,spill,jobs,cold_recovery,secondary)

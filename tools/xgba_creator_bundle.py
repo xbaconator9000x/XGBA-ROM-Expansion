@@ -13,7 +13,9 @@ SOURCE_ID = "rhh-emerald-expansion-1.17.2"
 GRID_ID = re.compile(r"rhh\.m\.[0-9a-f]{4}\.00")
 CEDAR_MAP = "MAP_XGBA_CEDAR_ROOM"
 GALLERY_MAP = "MAP_XGBA_GALLERY_0000"
-SECONDARY_MAPS = frozenset((CEDAR_MAP, GALLERY_MAP))
+LAB_MAP = "MAP_LITTLEROOT_TOWN_PROFESSOR_BIRCHS_LAB"
+LAB_SLOT = 58
+SECONDARY_MAPS = frozenset((CEDAR_MAP, GALLERY_MAP, LAB_MAP))
 CREATOR_ROOM = re.compile(r"MAP_XGBA_[A-Z][A-Z0-9_]{0,39}")
 MAX_SECONDARY_ROOMS = 2
 SECONDARY_BYTES = 500 * 32
@@ -115,6 +117,8 @@ def verify_bundle(bundle):
             slot = int(resource[6:10], 16)
             ids.add(resource)
             if secondary:
+                if room == LAB_MAP and slot != LAB_SLOT:
+                    raise ValueError("Shared Lab tiles need their pinned layout ID.")
                 if slot == 0:
                     raise ValueError("External secondary tiles need a nonzero layout ID.")
                 secondary_slots[room] = slot
@@ -129,6 +133,8 @@ def verify_bundle(bundle):
             cursor += length
         if cursor != size or handle.read(1):
             raise ValueError("creator-grid.bin contains unlisted bytes. Use files from the same build.")
+    if LAB_MAP in secondary_slots and len(secondary_slots) != 1:
+        raise ValueError("Shared Lab and individual room art cannot be mixed.")
     grid_by_slot = {slot: room for room, slot in rooms.items()}
     if any((room in rooms and slot != rooms[room])
            or (slot in grid_by_slot and grid_by_slot[slot] != room)
