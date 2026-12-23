@@ -171,6 +171,77 @@ void XgbaDeviceReset(struct XgbaGbaDevice *device)
     device->provider_not_found = 0;
     device->provider_other_failures = 0;
     device->rejected_dma_aliases = 0;
+    XgbaTardisDisarm(device);
+}
+
+void XgbaTardisDisarm(struct XgbaGbaDevice *d)
+{
+    if (!d) return;
+    d->tardis_state = XGBA_TARDIS_DISABLED;
+    d->tardis_ready = d->tardis_target = d->tardis_status = 0;
+    /* Retain the consumed generation across resets to reject stale re-arm. */
+}
+
+int XgbaTardisArm(struct XgbaGbaDevice *d, const uint8_t source_sha256[32],
+                   uint32_t ready_mask, uint64_t generation)
+{
+    if (!d || !source_sha256 || !d->provider.enabled || !ready_mask ||
+        (ready_mask & ~XGBA_TARDIS_READY_MASK) || !generation ||
+        generation <= d->tardis_generation ||
+        d->tardis_state == XGBA_TARDIS_PENDING ||
+        memcmp(source_sha256, d->provider.host.source_sha256, 32)) return 0;
+    d->tardis_generation = generation;
+    d->tardis_target = d->tardis_status = 0;
+    d->tardis_ready = ready_mask;
+    d->tardis_state = XGBA_TARDIS_ARMED;
+    return 1;
+}
+
+int XgbaTardisTake(struct XgbaGbaDevice *d, struct XgbaTardisRequest *out)
+{
+    if (!d || !out || !d->provider.enabled || d->tardis_state != XGBA_TARDIS_PENDING)
+        return 0;
+    out->target = d->tardis_target;
+    out->generation = d->tardis_generation;
+    memcpy(out->source_sha256, d->provider.host.source_sha256, 32);
+    d->tardis_state = XGBA_TARDIS_CONSUMED;
+    d->tardis_ready = 0;
+    return 1;
+}
+
+static int tardis_load(struct XgbaGbaDevice *d, uint32_t address, uint32_t *value)
+{
+    if (d->tardis_state == XGBA_TARDIS_DISABLED) return 0;
+    uint32_t v;
+    switch (address) {
+    case XGBA_TARDIS_REG_MAGIC: v = XGBA_TARDIS_MAGIC; break;
+    case XGBA_TARDIS_REG_VERSION: v = XGBA_TARDIS_VERSION; break;
+    case XGBA_TARDIS_REG_READY: v = d->tardis_state == XGBA_TARDIS_ARMED ? d->tardis_ready : 0; break;
+    case XGBA_TARDIS_REG_TARGET: v = d->tardis_target; break;
+    case XGBA_TARDIS_REG_STATUS: v = d->tardis_status; break;
+    default: return 0;
+    }
+    if(value) *value = v;
+    return 1;
+}
+
+static int tardis_store(struct XgbaGbaDevice *d, uint32_t address, uint32_t value)
+{
+    if (d->tardis_state == XGBA_TARDIS_DISABLED) return 0;
+    if (address != XGBA_TARDIS_REG_TARGET && address != XGBA_TARDIS_REG_COMMAND) return 0;
+    if (d->tardis_state != XGBA_TARDIS_ARMED) return 1; /* duplicate rejected, status unchanged */
+    if (address == XGBA_TARDIS_REG_TARGET) {
+        d->tardis_target = value;
+        d->tardis_status = 0;
+    } else if (value == 1 && d->tardis_target >= 1 && d->tardis_target <= 6 &&
+               (d->tardis_ready & (1u << d->tardis_target))) {
+        d->tardis_state = XGBA_TARDIS_PENDING;
+        d->tardis_status = 1;
+    } else {
+        d->tardis_status = 0;
+        d->tardis_target = 0;
+    }
+    return 1;
 }
 
 static void execute_request(struct GBA *gba, struct XgbaGbaDevice *device)
@@ -247,6 +318,7 @@ int XgbaDeviceLoad32(struct GBA *gba, uint32_t address, uint32_t *value)
     if (!gba || !gba->xgbaDevice || !gba->xgbaDevice->provider.enabled)
         return 0;
     struct XgbaGbaDevice *d = gba->xgbaDevice;
+    if (tardis_load(d, address, value)) return 1;
     uint32_t result;
     switch (address) {
     case XGBA_R7_REG_MAGIC: result = XGBA_R7_MMIO_MAGIC; break;
@@ -268,6 +340,7 @@ int XgbaDeviceStore32(struct GBA *gba, uint32_t address, uint32_t value)
     if (!gba || !gba->xgbaDevice || !gba->xgbaDevice->provider.enabled)
         return 0;
     struct XgbaGbaDevice *d = gba->xgbaDevice;
+    if (tardis_store(d, address, value)) return 1;
     switch (address) {
     case XGBA_R7_REG_ID_ADDR:
         d->id_addr = value;

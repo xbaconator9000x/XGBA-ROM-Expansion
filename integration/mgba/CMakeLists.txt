@@ -50,3 +50,12 @@ target_include_directories(xgba-mgba-headless PRIVATE
     "${XGBA_MGBA_CHECKOUT}/include"
     "${CMAKE_BINARY_DIR}/upstream-mgba/include")
 install(TARGETS xgba-mgba-headless RUNTIME DESTINATION bin)
+
+# Opt-in native request-only acceptance, not the release frontend or transfer coordinator.
+add_executable(xgba-tardis-native-request-probe "${XGBA_ROOT}/integration/mgba/xgba_tardis_native_request_probe.c")
+target_link_libraries(xgba-tardis-native-request-probe PRIVATE mgba)
+target_compile_definitions(xgba-tardis-native-request-probe PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-native-request-probe PRIVATE
+    "${XGBA_ROOT}/integration/mgba"
+    "${XGBA_MGBA_CHECKOUT}/include"
+    "${CMAKE_BINARY_DIR}/upstream-mgba/include")

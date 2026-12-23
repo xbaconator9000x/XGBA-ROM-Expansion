@@ -8,9 +8,9 @@ files modified, no preseeded savestate; private captures are optional.
 import argparse, ctypes as C, hashlib, json, struct
 from pathlib import Path
 
-ROM_SHA='8b8163b25730164009ae7623e6b36d8f07e9c6ab41e1a1c7414688ae3bd50ffe'
+ROM_SHA='ea239737bf54ca2836c87fa5a8de2b9a95376e7399da11f779034f7cb46b12ee'
 EWRAM=0x21000  # pinned core serialization layout, verify the actual map pointer
-MAP_EVENTS=0x091a412c
+MAP_EVENTS=0x091a4154
 OBJ_EVENTS=0x17f4
 ROUTE_VAR=0x1782
 RESULT_VAR=0x176a
@@ -22,7 +22,7 @@ def main():
     if a.captures:a.captures.mkdir(parents=True,exist_ok=False)
     # Link-time check: the H&S graphics table contains the exact custom pointer,
     # not an entry accidentally compiled only for a different game configuration.
-    if struct.unpack_from('<I',rom,0x850ca50-0x8000000+548*4)[0]!=0x8504164:raise ValueError('Phonebox graphics not linked for H&S')
+    if struct.unpack_from('<I',rom,0x850ca58-0x8000000+548*4)[0]!=0x850416c:raise ValueError('Phonebox graphics not linked for H&S')
     g=C.CDLL(str(a.core.resolve())); U,V,S=C.c_uint,C.c_void_p,C.c_size_t;keys=set();fmt=0;last=None
     @C.CFUNCTYPE(C.c_bool,U,V)
     def env(op,ptr):

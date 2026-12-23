@@ -28,6 +28,28 @@
 #define XGBA_R7_REG_STATUS    (XGBA_R7_MMIO_BASE + 0x18u) /* R */
 #define XGBA_R7_REG_LENGTH    (XGBA_R7_MMIO_BASE + 0x1Cu) /* R */
 
+/* Independent TARDIS request lane. A guest can only request a host-reviewed
+ * destination. Actual cartridge/Flash handoff must occur outside CPU callbacks
+ * under the host's atomic save coordinator. */
+#define XGBA_TARDIS_MMIO_BASE 0x04FF8040u
+#define XGBA_TARDIS_MAGIC 0x54415244u
+#define XGBA_TARDIS_VERSION 1u
+#define XGBA_TARDIS_REG_MAGIC (XGBA_TARDIS_MMIO_BASE + 0u)
+#define XGBA_TARDIS_REG_VERSION (XGBA_TARDIS_MMIO_BASE + 4u)
+#define XGBA_TARDIS_REG_READY (XGBA_TARDIS_MMIO_BASE + 8u)
+#define XGBA_TARDIS_REG_TARGET (XGBA_TARDIS_MMIO_BASE + 12u)
+#define XGBA_TARDIS_REG_COMMAND (XGBA_TARDIS_MMIO_BASE + 16u)
+#define XGBA_TARDIS_REG_STATUS (XGBA_TARDIS_MMIO_BASE + 20u)
+#define XGBA_TARDIS_READY_MASK 0x7Eu /* route ids 1..6 from H&S */
+
+enum XgbaTardisState { XGBA_TARDIS_DISABLED=0, XGBA_TARDIS_ARMED=1,
+    XGBA_TARDIS_PENDING=2, XGBA_TARDIS_CONSUMED=3 };
+struct XgbaTardisRequest {
+    uint32_t target;
+    uint64_t generation;
+    uint8_t source_sha256[32];
+};
+
 #define XGBA_R7_MAX_GUEST_BYTES 16384u
 #define XGBA_R7_MAX_RESOURCE_ID 128u
 
@@ -83,6 +105,10 @@ struct XgbaGbaDevice {
     uint32_t provider_other_failures;
     /* R25: host refused a write into any pending DMA source footprint. */
     uint32_t rejected_dma_aliases;
+    /* Append-only host lane; no serialized guest save data. */
+    uint32_t tardis_state, tardis_ready, tardis_target, tardis_status;
+    uint64_t tardis_generation;
+
 };
 
 /* Returns 0 on successful opt-in / opt-out, nonzero on ABI or identity error. */
@@ -90,6 +116,14 @@ int XgbaDeviceInit(struct XgbaGbaDevice *device,
                    const struct XgbaMgbaProviderV1 *host, int enabled,
                    const char *source_id, const uint8_t game_sha256[32]);
 void XgbaDeviceReset(struct XgbaGbaDevice *device);
+/* Arm only an identity-checked enabled provider, using a strictly increasing
+ * host transaction generation. Ready bits are granted only after external
+ * destination validation. Return 0 on refusal. Request is take-once. */
+int XgbaTardisArm(struct XgbaGbaDevice *device, const uint8_t source_sha256[32],
+                   uint32_t ready_mask, uint64_t generation);
+int XgbaTardisTake(struct XgbaGbaDevice *device, struct XgbaTardisRequest *request);
+void XgbaTardisDisarm(struct XgbaGbaDevice *device);
+
 int XgbaDeviceLoad32(struct GBA *gba, uint32_t address, uint32_t *value);
 int XgbaDeviceStore32(struct GBA *gba, uint32_t address, uint32_t value);
 

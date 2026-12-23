@@ -11,42 +11,75 @@ from pathlib import Path
 PIN='167aa6d537b109bb229c231ddce4616974c4da71'
 LABELS=('Past: Kanto','Past: Hoenn','Future: Kanto','Dimension: Borrius','Dimension: Talrega','Dimension: Kanto')
 ROUTE_IDS=(1,2,3,4,5,6)
-# 32x32 native object canvas; 20x28 visible art with a shaded side and roof.
-PIXELS=(
-    '................................',
-    '................................',
-    '................................',
-    '................................',
-    '..............eg................',
-    '.............cggc...............',
-    '.............cggc...............',
-    '..........ccc8888cccc...........',
-    '.........cc8888888888cc.........',
-    '.......cc888888888888888cc......',
-    '......c888888888888888cc9c......',
-    '......c999999999999999999c......',
-    '......c999999999999999cccc......',
-    '......ccccccccccccccccccc.......',
-    '........cccccccccccccc9cc.......',
-    '........c99999c999999c9cc.......',
-    '........cce8c9c9ce8c9c9cc.......',
-    '........cc88c9c9c88c9c9cc.......',
-    '........cc88c9c9c88c9c9cc.......',
-    '........ccccc9c9cccc9c9cc.......',
-    '........c99999c999999c9cc.......',
-    '........cc99c9c9c99c9c9cc.......',
-    '........cc99cgc9c99c9c9cc.......',
-    '........cc99c9c9c99c9c9cc.......',
-    '........ccccc9c9cccc9c9cc.......',
-    '........cc99c9c9c99c9c9cc.......',
-    '........cc99c9c9c99c9c9cc.......',
-    '........ccccc9c9cccc9cccc.......',
-    '........c99999c999999cc9c.......',
-    '.......ccccccccccccccc9c........',
-    '.......c999999999999999c........',
-    '.......cccccccccccccccc.........',
-)
-PIXEL_INDEX={'.':0,'8':8,'9':9,'c':10,'g':11,'e':14}
+def native_art(root):
+    """Compose locally from actual New Bark tiles; no donor pixels in this source.
+
+    Use the lab's blue glazed door (metatile 0x2cb) as the native base and the actual roof
+    shingle texture (0x283) recoloured to the native door palette. New authored
+    roof silhouette, sign and lamp are tiny, matching the adjacent building.
+    """
+    from PIL import Image, ImageDraw
+    primary=root/'data/tilesets/primary/johto_general_hns'
+    secondary=root/'data/tilesets/secondary/new_bark_town_hns'
+    tiles=[Image.open(p/'tiles.png') for p in (primary,secondary)]
+    meta=[(p/'metatiles.bin').read_bytes() for p in (primary,secondary)]
+    def palette(i):
+        p=(primary if i<7 else secondary)/'palettes'/f'{i:02}.pal'
+        colors=[tuple(int(v) for v in line.split()) for line in p.read_text().splitlines()[3:]]
+        if len(colors)!=16:raise ValueError('Unexpected local palette size')
+        return colors
+    def render(mid):
+        idx=int(mid>=640);m=mid-640*idx
+        vals=struct.unpack_from('<8H',meta[idx],m*16);result=Image.new('RGBA',(16,16))
+        for j,v in enumerate(vals):
+            tid=v&1023;idx=int(tid>=640);tid-=640*idx;src=tiles[idx]
+            x,y=tid%16*8,tid//16*8;tile=src.crop((x,y,x+8,y+8));pal=palette(v>>12)
+            im=Image.new('RGBA',(8,8));im.putdata([(*pal[k],255 if k or j<4 else 0) for k in tile.getdata()])
+            if v&1024:im=im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            if v&2048:im=im.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+            result.alpha_composite(im,((j%2)*8,((j%4)//2)*8))
+        return result
+    pal=palette(11)[:12]+[palette(8)[i] for i in (9,10,8,6)]
+    lookup={c:i for i,c in enumerate(pal[1:],1)}
+    img=Image.new('P',(32,32),0);img.putpalette([n for c in pal for n in c]+[0]*720)
+    d=ImageDraw.Draw(img)
+    # Use the exact existing lab door tile as a native frame/shading reference.
+    door=render(0x2cb);src=Image.new('P',(16,16));src.putdata([lookup[c[:3]] for c in door.getdata()]);img.paste(src,(8,15))
+    # Adapt the native lab door to the police-box texture: two doors, two glazed
+    # windows, two large inset panels. Native dark edge, top/left highlights,
+    # muted middle planes; no solid black outlines or excessive thin lines.
+    d.rectangle((9,15,22,29),fill=9)
+    d.line((9,15,22,15),fill=6);d.line((9,15,9,28),fill=6)
+    d.line((15,15,15,29),fill=2);d.line((22,15,22,29),fill=11)
+    for x in (10,17):
+        # Same simple depth cues as the native building window: dark frame,
+        # one light glass plane and a single lighter upper-left highlight.
+        d.rectangle((x,16,x+4,20),fill=2)
+        d.rectangle((x+1,17,x+3,19),fill=10)
+        d.point((x+1,17),fill=8)
+        d.line((x+2,17,x+2,19),fill=6)
+        d.rectangle((x,22,x+4,27),fill=11)
+        d.rectangle((x+1,23,x+3,26),fill=9)
+        d.line((x+1,23,x+3,23),fill=6)
+    # The exact native lab handle uses a cream/white glint; at this scale two
+    # pixels are enough. Keep it on the inner edge of the right-hand door.
+    d.point((16,22),fill=7);d.point((16,21),fill=3)
+    d.line((9,29,22,29),fill=2)
+    d.rectangle((8,12,23,14),fill=2);d.line((9,12,22,12),fill=1)
+    for x in (10,12,14,17,19,21):d.point((x,13),fill=10)
+    # Exact native shingle texels with a local palette remap, shaped to roof depth.
+    roof=render(0x283);green=palette(10);remap={green[10]:6,green[7]:9,green[4]:10,green[15]:1}
+    mask=Image.new('1',(32,32));md=ImageDraw.Draw(mask);md.polygon([(8,10),(11,5),(20,5),(24,10)],fill=1)
+    for y in range(5,11):
+        for x in range(8,25):
+            if mask.getpixel((x,y)):img.putpixel((x,y),remap[roof.getpixel(((x-8)%16,(y-4)%16))[:3]])
+    d.line([(8,10),(11,5),(20,5),(24,10)],fill=2,width=1)
+    d.rectangle((7,10,24,12),fill=2);d.line((8,10,23,10),fill=10);d.line((8,11,23,11),fill=6)
+    d.rectangle((14,3,17,5),fill=2);d.rectangle((15,3,16,4),fill=8);d.point((15,3),fill=3)
+    if img.size!=(32,32) or len(set(img.getdata()))>16:raise ValueError('Object art exceeds native limits')
+    img.info['transparency']=0
+    return img,pal
+
 HANDSHAKE_C='''#include "global.h"
 #include "event_data.h"
 
@@ -135,10 +168,12 @@ def apply(root):
     changes[map_path]=json.dumps(m,indent=2)+'\n'
     p='data/maps/NewBarkTown_hns/scripts.inc';changes[p]=read(p)+event_script()
     replace('include/constants/event_objects.h','#define NUM_OBJ_EVENT_GFX                        548','#define OBJ_EVENT_GFX_XGBA_TARDIS               548\n#define NUM_OBJ_EVENT_GFX                        549')
-    p='src/data/object_events/object_event_graphics.h';changes[p]=read(p)+'\nconst u16 gObjectEventPic_XgbaTardis[] = INCBIN_U16("graphics/object_events/pics/misc/xgba_tardis.4bpp");\n'
+    replace('include/constants/event_objects.h','#define OBJ_EVENT_PAL_TAG_BALL_STRANGE            0x116A','#define OBJ_EVENT_PAL_TAG_BALL_STRANGE            0x116A\n#define OBJ_EVENT_PAL_TAG_XGBA_TARDIS             0x116B')
+    p='src/data/object_events/object_event_graphics.h';changes[p]=read(p)+'\nconst u16 gObjectEventPic_XgbaTardis[] = INCBIN_U16("graphics/object_events/pics/misc/xgba_tardis.4bpp");\nconst u16 gObjectEventPal_XgbaTardis[] = INCBIN_U16("graphics/object_events/palettes/xgba_tardis.gbapal");\n'
+    replace('src/event_object_movement.c','    {gObjectEventPal_AlolaOak_hns, OBJ_EVENT_PAL_TAG_ALOLA_OAK_HNS},','    {gObjectEventPal_AlolaOak_hns, OBJ_EVENT_PAL_TAG_ALOLA_OAK_HNS},\n    {gObjectEventPal_XgbaTardis, OBJ_EVENT_PAL_TAG_XGBA_TARDIS},')
     p='src/data/object_events/object_event_pic_tables.h';changes[p]=read(p)+'\nstatic const struct SpriteFrameImage sPicTable_XgbaTardis[] = {\n    overworld_frame(gObjectEventPic_XgbaTardis, 4, 4, 0),\n};\n'
     p='src/data/object_events/object_event_graphics_info.h';changes[p]=read(p)+'''\nconst struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_XgbaTardis = {
-    .tileTag = TAG_NONE, .paletteTag = OBJ_EVENT_PAL_TAG_NPC_1,
+    .tileTag = TAG_NONE, .paletteTag = OBJ_EVENT_PAL_TAG_XGBA_TARDIS,
     .reflectionPaletteTag = OBJ_EVENT_PAL_TAG_NONE, .size = 512,
     .width = 32, .height = 32, .paletteSlot = PALSLOT_NPC_1,
     .shadowSize = SHADOW_SIZE_S, .inanimate = TRUE, .compressed = FALSE,
@@ -150,9 +185,8 @@ def apply(root):
     replace(p,'extern const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_GymSign;','extern const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_GymSign;\nextern const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_XgbaTardis;')
     replace(p,'    [OBJ_EVENT_GFX_ALOLA_OAK_HNS] =         &gObjectEventGraphicsInfo_AlolaOak_hns,','    [OBJ_EVENT_GFX_ALOLA_OAK_HNS] =         &gObjectEventGraphicsInfo_AlolaOak_hns,\n    [OBJ_EVENT_GFX_XGBA_TARDIS] = &gObjectEventGraphicsInfo_XgbaTardis,')
     changes['src/xgba_tardis.c']=HANDSHAKE_C
-    pal=[int(v) for line in read('graphics/object_events/palettes/npc_1.pal').splitlines()[3:] for v in line.split()]
-    assert len(pal)==48 and len(PIXELS)==32 and all(len(row)==32 for row in PIXELS)
-    img=Image.new('P',(32,32));img.putpalette(pal+[0]*(768-len(pal)));img.putdata([PIXEL_INDEX[c] for row in PIXELS for c in row]);img.info['transparency']=0
+    img,pal=native_art(root)
+    changes['graphics/object_events/palettes/xgba_tardis.pal']='JASC-PAL\n0100\n16\n'+''.join(' '.join(map(str,c))+'\n' for c in pal)
     asset=root/'graphics/object_events/pics/misc/xgba_tardis.png'
     if asset.exists() or (root/'src/xgba_tardis.c').exists():raise ValueError('Unexpected prior TARDIS assets')
     for f,v in changes.items():(root/f).write_text(v)
