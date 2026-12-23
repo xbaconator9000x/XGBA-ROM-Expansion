@@ -6,7 +6,7 @@ change its palette. Four new metatiles use existing palette 2 index 5; the
 shadow sits on covered ground below actors, not floating on the object.
 """
 from pathlib import Path
-import argparse,hashlib,json,struct,subprocess
+import argparse,hashlib,json,struct,subprocess,re
 from PIL import Image
 from xgba_tardis_hns_source import PIN
 PRIMARY='data/tilesets/primary/johto_general_hns';SECONDARY='data/tilesets/secondary/new_bark_town_hns';MAP='data/layouts/NewBarkTown_hns/map.bin';MAPJSON='data/maps/NewBarkTown_hns/map.json'
@@ -16,11 +16,26 @@ BASE=640;SHADOW_PAL=2;GRAY_IDX=5;ORIGINAL_MIDS=144;ORIGINAL_TILES=384;LAYER_COVE
 # with a discreet two-pixel bias right and two rows on the ground below.
 RUNS={12:(2,15),13:(1,16),14:(0,17),15:(1,17),16:(2,16),17:(3,14)}
 
+def without_automatic_shadow(source):
+    """Disable only the TARDIS's blended OBJ shadow, now painted in the ground."""
+    pattern=r'(const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_XgbaTardis = \{[\s\S]*?\n\};)'
+    matches=list(re.finditer(pattern,source))
+    if len(matches)!=1:
+        raise ValueError('Reviewed TARDIS graphics record missing or ambiguous')
+    record=matches[0].group(1)
+    old='.shadowSize = SHADOW_SIZE_S, .inanimate = TRUE'
+    new='.shadowSize = SHADOW_SIZE_NONE, .inanimate = TRUE'
+    if record.count(old)!=1:
+        raise ValueError('Reviewed automatic TARDIS shadow setting changed')
+    return source[:matches[0].start()]+record.replace(old,new,1)+source[matches[0].end():]
+
 def apply(root):
     root=Path(root).resolve()
     if subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()!=PIN:raise ValueError('Wrong H&S source pin')
     m=json.loads((root/MAPJSON).read_text());objs=[o for o in m['object_events'] if o['graphics_id']=='OBJ_EVENT_GFX_XGBA_TARDIS']
     if len(objs)!=1 or (objs[0]['x'],objs[0]['y'])!=(23,13):raise ValueError('Apply the reviewed TARDIS object first, at (23,13)')
+    graphics=root/'src/data/object_events/object_event_graphics_info.h'
+    shadowless_graphics=without_automatic_shadow(graphics.read_text())
     p=root/PRIMARY;s=root/SECONDARY;mp=root/MAP
     srcmap=mp.read_bytes();cells=list(x for x, in struct.iter_unpack('<H',srcmap));
     if len(cells)!=30*39:raise ValueError('New Bark geometry drift')
@@ -71,7 +86,7 @@ def apply(root):
         new_id=BASE+ORIGINAL_MIDS+len(newmetas);cells[my*30+mx]=(orig&~1023)|new_id
         newmetas.append(struct.pack('<8H',*lower[:4],*overlay));newattrs.append(struct.pack('<H',LAYER_COVERED))
     newmap=struct.pack('<'+'H'*len(cells),*cells)
-    scratch.save(s/'tiles.png');(s/'metatiles.bin').write_bytes(msecondary+b''.join(newmetas));(s/'metatile_attributes.bin').write_bytes(attrs+b''.join(newattrs));mp.write_bytes(newmap)
-    return {'mailbox_gray_rgb555':(15,15,16),'palette':2,'index':5,'new_metatiles':len(newmetas),'new_tiles':list(added.values()),'collision_unchanged':True,'object_png_unchanged':True,'peer_maps_unchanged':True}
+    scratch.save(s/'tiles.png');(s/'metatiles.bin').write_bytes(msecondary+b''.join(newmetas));(s/'metatile_attributes.bin').write_bytes(attrs+b''.join(newattrs));mp.write_bytes(newmap);graphics.write_text(shadowless_graphics)
+    return {'mailbox_gray_rgb555':(15,15,16),'palette':2,'index':5,'new_metatiles':len(newmetas),'new_tiles':list(added.values()),'collision_unchanged':True,'object_png_unchanged':True,'peer_maps_unchanged':True,'automatic_tardis_shadow_disabled':True}
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__);p.add_argument('source',type=Path);a=p.parse_args();print(json.dumps(apply(a.source)))
