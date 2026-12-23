@@ -87,3 +87,12 @@ target_include_directories(xgba-tardis-shadow-probe PRIVATE
     "${XGBA_ROOT}/integration/mgba"
     "${XGBA_MGBA_CHECKOUT}/include"
     "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# Real third-campaign guest-directed native Emerald Expansion return.
+add_executable(xgba-tardis-emerald-probe "${XGBA_ROOT}/integration/mgba/xgba_tardis_emerald_probe.c")
+target_link_libraries(xgba-tardis-emerald-probe PRIVATE mgba)
+target_compile_definitions(xgba-tardis-emerald-probe PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-emerald-probe PRIVATE
+    "${XGBA_ROOT}/integration/mgba"
+    "${XGBA_MGBA_CHECKOUT}/include"
+    "${CMAKE_BINARY_DIR}/upstream-mgba/include")
