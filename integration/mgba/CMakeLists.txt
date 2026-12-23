@@ -69,3 +69,12 @@ target_include_directories(xgba-tardis-first-trip PRIVATE
     "${XGBA_ROOT}/integration/mgba"
     "${XGBA_MGBA_CHECKOUT}/include"
     "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# Real native return guest request from a reviewed local FireRed source build.
+add_executable(xgba-tardis-return-probe "${XGBA_ROOT}/integration/mgba/xgba_tardis_return_probe.c")
+target_link_libraries(xgba-tardis-return-probe PRIVATE mgba)
+target_compile_definitions(xgba-tardis-return-probe PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-return-probe PRIVATE
+    "${XGBA_ROOT}/integration/mgba"
+    "${XGBA_MGBA_CHECKOUT}/include"
+    "${CMAKE_BINARY_DIR}/upstream-mgba/include")

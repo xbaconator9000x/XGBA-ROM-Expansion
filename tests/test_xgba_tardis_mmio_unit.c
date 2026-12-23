@@ -19,7 +19,7 @@ int main(void)
     uint8_t wrong[32]={0};
     assert(!XgbaTardisArm(&d,wrong,2,1));
     assert(!XgbaTardisArm(&d,id,1,1));
-    assert(!XgbaTardisArm(&d,id,0x80,1));
+    assert(!XgbaTardisArm(&d,id,0x100,1));
     assert(!XgbaTardisArm(&d,id,2,0));
     assert(XgbaTardisArm(&d,id,2,1));
     assert(read_reg(&gba,XGBA_TARDIS_REG_MAGIC)==XGBA_TARDIS_MAGIC);
@@ -54,6 +54,14 @@ int main(void)
     require_write(&gba,XGBA_TARDIS_REG_COMMAND,1);
     assert(XgbaTardisTake(&d,&req) && req.target==6 && req.generation==2);
     assert(read_reg(&gba,XGBA_R7_REG_MAGIC)==XGBA_R7_MMIO_MAGIC);
+    assert(!XgbaTardisTake(&d,&req));
+    assert(XgbaTardisArm(&d,id,0x80,3));
+    require_write(&gba,XGBA_TARDIS_REG_TARGET,1);
+    require_write(&gba,XGBA_TARDIS_REG_COMMAND,1);
+    assert(read_reg(&gba,XGBA_TARDIS_REG_STATUS)==0);
+    require_write(&gba,XGBA_TARDIS_REG_TARGET,7);
+    require_write(&gba,XGBA_TARDIS_REG_COMMAND,1);
+    assert(XgbaTardisTake(&d,&req) && req.target==7 && req.generation==3);
     assert(!XgbaTardisTake(&d,&req));
     puts("TARDIS MMIO PASS: unarmed, wrong identity, bounds, not-ready, duplicate, take-once, reset and stale generation");
     return 0;

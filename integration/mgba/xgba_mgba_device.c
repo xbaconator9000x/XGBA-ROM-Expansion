@@ -233,7 +233,7 @@ static int tardis_store(struct XgbaGbaDevice *d, uint32_t address, uint32_t valu
     if (address == XGBA_TARDIS_REG_TARGET) {
         d->tardis_target = value;
         d->tardis_status = 0;
-    } else if (value == 1 && d->tardis_target >= 1 && d->tardis_target <= 6 &&
+    } else if (value == 1 && d->tardis_target >= 1 && d->tardis_target <= 7 &&
                (d->tardis_ready & (1u << d->tardis_target))) {
         d->tardis_state = XGBA_TARDIS_PENDING;
         d->tardis_status = 1;
