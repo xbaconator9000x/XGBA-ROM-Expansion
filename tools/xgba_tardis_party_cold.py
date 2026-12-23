@@ -5,10 +5,11 @@ from PIL import Image
 from xgba_tardis_party import digest
 from xgba_tardis_shared_native import CORE,HNS_ART,HNS_REVIEWED_ART
 FR_RETURN='22cafed80823645aff907faa14ec98dfed4f0cdda3c387277286c89a5a8aab87'
+FR_REVIEWED_RETURN=(FR_RETURN,'a4c63532c555e9d1549de948fd673860f6d5483af9500bfba1cee4633f3330c2')
 ORACLES={'hns':{'party':'1e6b40b7fbdafc1e414e469e0824451ef9cb64cd04743c8b1609f41ab519ef87','medicine':'739b9f8fd2c67f096a0da3aad7928d460f8b4eede48a23189e5061e47964ce6e'},'fr':{'party':'dad317fe3a41bdc2bee940ddcbdbfb5585d76785fd7bd277aa815bdf5a247b85','medicine':'8ab94d6a93de8568ffc8e587602783a8d9d54c5a3cbd301838a6fc49f51d80b5'}}
 def run(rom,core,sav,out,mode):
     data=rom.read_bytes();flash=sav.read_bytes()
-    expected=HNS_REVIEWED_ART if mode=='hns' else (FR_RETURN,)
+    expected=HNS_REVIEWED_ART if mode=='hns' else FR_REVIEWED_RETURN
     if digest(data) not in expected or digest(core.read_bytes())!=CORE or len(flash)!=131072:raise ValueError('Wrong cold profile')
     out.mkdir(exist_ok=False)
     g=C.CDLL(str(core.resolve()));U,V,S=C.c_uint,C.c_void_p,C.c_size_t;keys=set();fmt=0;last=None

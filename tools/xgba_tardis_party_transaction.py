@@ -9,7 +9,7 @@ from pathlib import Path
 from xgba_tardis_party_shared_stage import stage_joined,reconcile
 from xgba_tardis_party import fr_party,decode,digest,common_equal
 from xgba_tardis_shared_potion import durable_write,flush_directory
-from xgba_tardis_party_cold import FR_RETURN,HNS_ART,HNS_REVIEWED_ART,CORE
+from xgba_tardis_party_cold import FR_RETURN,FR_REVIEWED_RETURN,HNS_ART,HNS_REVIEWED_ART,CORE
 
 def split_native_save(native_container):
     """Keep exact Flash and optional pinned mGBA 16-byte RTC as separate bytes."""
@@ -20,10 +20,10 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('hns_original','hns_art','fr_original','fr_return','stock_core','native_probe','new_bark','rival','fr_pallet','output'):p.add_argument(k,type=Path)
     a=p.parse_args();inputs=[a.new_bark,a.rival,a.fr_pallet];originals=[x.read_bytes() for x in inputs]
-    if digest(a.hns_art.read_bytes()) not in HNS_REVIEWED_ART or digest(a.fr_return.read_bytes())!=FR_RETURN or digest(a.stock_core.read_bytes())!=CORE:raise ValueError('Unreviewed local cartridge/core')
+    if digest(a.hns_art.read_bytes()) not in HNS_REVIEWED_ART or digest(a.fr_return.read_bytes()) not in FR_REVIEWED_RETURN or digest(a.stock_core.read_bytes())!=CORE:raise ValueError('Unreviewed local cartridge/core')
     hs,fs=stage_joined(a.hns_original,a.fr_original,*originals);a.output.mkdir(exist_ok=False);pending=a.output/'generation-01';pending.mkdir()
     hf=pending/'hns-seeded.private.sav';ff=pending/'fr-native-session.private.sav';durable_write(hf,hs);durable_write(ff,fs)
-    cmd=[str(a.native_probe.resolve()),str(a.hns_art),str(hf),str(a.fr_return),str(ff),FR_RETURN,str(16<<20)]+[str(pending/(k+'.ppm')) for k in ('pallet','phonebox','prompt','paused')]+['--party-potion',str(pending/'bag.ppm'),str(pending/'healed.ppm')]
+    cmd=[str(a.native_probe.resolve()),str(a.hns_art),str(hf),str(a.fr_return),str(ff),digest(a.fr_return.read_bytes()),str(16<<20)]+[str(pending/(k+'.ppm')) for k in ('pallet','phonebox','prompt','paused')]+['--party-potion',str(pending/'bag.ppm'),str(pending/'healed.ppm')]
     r=subprocess.run(cmd,check=True,capture_output=True,text=True,timeout=180);print(r.stdout,flush=True)
     if 'PASS_NATIVE_TARDIS_PARTY_HEAL_RETURN' not in r.stdout or hf.read_bytes()!=hs:raise ValueError('Native guest request or suspended source mismatch')
     native_container=ff.read_bytes()

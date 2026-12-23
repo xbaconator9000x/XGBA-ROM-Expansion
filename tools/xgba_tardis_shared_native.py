@@ -9,7 +9,7 @@ from pathlib import Path
 from xgba_tardis_shared_potion import (stage_forward,stage_return,hns_read,fr_read,
     digest,HNS_FIXTURE,FR_FIXTURE,FR_SHA,durable_write,flush_directory)
 HNS_ART='2943c31b8ae129bf757a1ceb416bc8f661ed0740bcee0327f8c7afa0c7210fd5'
-HNS_REVIEWED_ART=(HNS_ART,'8ab9caf771a6d44972b182726c15cbc83e89b6d41847789e2daf4b390cd88b11')
+HNS_REVIEWED_ART=(HNS_ART,'8ab9caf771a6d44972b182726c15cbc83e89b6d41847789e2daf4b390cd88b11','b81f9eeb990bf6152d80807012c1fd73b68dba687485969712147005befba4cc')
 CORE='1ebfd9fe60ead75a5f949b617775a38febffd0cc13ac4f0eef14ab9cc1b6602f'
 HNS_FULL='947bbe2cded8cbc87e1a6273cbc65c379a1a7e9df96e183b8371fb912b5c2255'
 HNS_EMPTY='cb6d7a0deff4a84dc4fd1e9ae9b2276ba893f1aa9e6628ec2b80e4203d4512f9'

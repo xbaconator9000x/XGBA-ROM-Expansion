@@ -19,14 +19,14 @@ static uint8_t *checked_hns_art(const char *path,const char *old,int shared){
  FILE *f=fopen(path,"rb");require(f!=NULL,"local H&S input missing");uint8_t *b=malloc(32u<<20);
  require(b&&fread(b,1,32u<<20,f)==(32u<<20)&&fgetc(f)==EOF,"H&S size mismatch");fclose(f);
  uint8_t digest[32];XgbaProviderSha256(b,32u<<20,digest);const char *next="8ab9caf771a6d44972b182726c15cbc83e89b6d41847789e2daf4b390cd88b11";
- int ov=1,nv=1;for(int i=0;i<32;i++){ov&=digest[i]==((nib(old[2*i])<<4)|nib(old[2*i+1]));nv&=digest[i]==((nib(next[2*i])<<4)|nib(next[2*i+1]));}
- require(ov||nv,"Unreviewed H&S art build");return b;
+ const char *tall="b81f9eeb990bf6152d80807012c1fd73b68dba687485969712147005befba4cc";int ov=1,nv=1,tv=1;for(int i=0;i<32;i++){ov&=digest[i]==((nib(old[2*i])<<4)|nib(old[2*i+1]));nv&=digest[i]==((nib(next[2*i])<<4)|nib(next[2*i+1]));tv&=digest[i]==((nib(tall[2*i])<<4)|nib(tall[2*i+1]));}
+ require(ov||nv||tv,"Unreviewed H&S art build");return b;
 }
 int main(int argc,char **argv){
  /* The caller supplies exact SHA and byte count from a reviewed local source
   * build, never arbitrary runtime acceptance. Native request is required. */
  const int shared=argc==14&&!strcmp(argv[11],"--party-potion");require(argc==11 || shared,"HNS.gba HNS.sav FR-return.gba FR.sav FR-sha FR-size pallet.ppm phonebox.ppm prompt.ppm return.ppm [--party-potion bag.ppm healed.ppm]");
- mLogSetDefaultLogger(&trip_logger);size_t fsize=strtoul(argv[6],NULL,10);require(fsize==(16u<<20) && !strcmp(argv[5],"22cafed80823645aff907faa14ec98dfed4f0cdda3c387277286c89a5a8aab87"),"exact reviewed FireRed source build identity");
+ mLogSetDefaultLogger(&trip_logger);size_t fsize=strtoul(argv[6],NULL,10);require(fsize==(16u<<20) && (!strcmp(argv[5],"22cafed80823645aff907faa14ec98dfed4f0cdda3c387277286c89a5a8aab87")||(shared&&!strcmp(argv[5],"a4c63532c555e9d1549de948fd673860f6d5483af9500bfba1cee4633f3330c2"))),"exact reviewed FireRed source build identity");
  for(size_t i=0;i<64;i++)require((argv[5][i]>='0'&&argv[5][i]<='9')||(argv[5][i]>='a'&&argv[5][i]<='f'),"valid digest hex");
  const char *hsha="2943c31b8ae129bf757a1ceb416bc8f661ed0740bcee0327f8c7afa0c7210fd5";
  const char *hfsha=shared?"a048cfd086e5dcbfab32ce2f57a9a3cb7d12bad4a364fd8316b8428451ea44ea":"ed9c651aa19139495d3f629177f7f1077df2541bb539354f8cf8db59c23fdc83",*ffsha=shared?"1e682d91c681b2dac8a9e84f984a938d7d4c5e85222c0f0a7b88e23766ed7eea":"38b4c9587f5953ebd9dd857ebc839771ba7ec9a3efd1dfa91a273dacbce1f487";
