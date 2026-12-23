@@ -7,6 +7,7 @@ from xgba_tardis_shared_native import CORE
 from xgba_tardis_hoenn_party import EE_ROM
 HNS='cdfb9e1f83f72c05cb47af40fdf5635567b1973bcb759e070ad0971f67a49191'
 ORACLES={'party-hns':{'party':'5be0f0f199ddfeab9673bb61100b6a97f2c90d955fba3d627f1f4ebd974b397c'},'party-ee':{'party':'d516d6e70e66da07700268c12f709466753355a7ce2db5473d7d7ad650d85a60'},'hns-pc-move':{'box1':'0545b19d77cd0d635e3ee0e9e8ed7d6c6cc0f2c5c96e0e3f6c33967607ad1a4f','placed':'e0539303f5d66a806b308e704a80e2abd36113c79d2738c7f91a0531d8629b0a'},'hns-pc-cold':{'moved-slot':'1cea8d3ae8ceb949bcce986bfec2f3d3df4194d740f293f6af3af98e1b156282','box14':'1e21e2117667d5e888f00a49658e8440f54cfdd3fddd3e8fabae093107a3c863'},'ee-pc-cold':{'moved-slot':'798fe45cb4d5d44ec9821e4cde2e14027b84b96c434396f56aa27a1e1f9ac892','box14':'1e21e2117667d5e888f00a49658e8440f54cfdd3fddd3e8fabae093107a3c863','box2':'6a96387d085e96808406f492bcf6add52971e3892a60213e9fad80a8ce8e0993'}}
+ORACLES.update({'mixed-hns':{'party':'42c30bf3a0d213e5a371bc15d2f893818a444b555493035d52d3329c9738d486','second-summary':'618f4b2c4425cb6a71ba30cf09bfbf17bcc46b70c2b7bfcc1b0c09c462e9c75d','second-moves':'ba29224e7bef3aec484490246d1e40a0bc861f9d6b5e9989ce9ca6b7ae1d9ec2','third-moves':'6193016df5282b48123cc967c49470a87463dfd3562a88481a7cdbec8868e958'},'mixed-ee':{'party':'24493b4b6ac943039e753ccc58696b777b564bb91f3fa420fae84cbb3c19c7b3','second-summary':'a14b5bf9b1dbfc38a0017895c7dc60084619dff0d1d43dcc40102fd21014308a','second-moves':'b75bff514b3076ffd4b9e16ab0f9ad162acc9153d4bc9d70ced7f98944dcd747','third-moves':'3b766f3fe7777e1a175751117eb2c710897c64ba202da8b250355828d7953338'}})
 def run(rom,core,sav,out,scenario):
     mode="hns" if "hns" in scenario else "ee"
     data=rom.read_bytes();flash=sav.read_bytes()
@@ -59,9 +60,9 @@ def run(rom,core,sav,out,scenario):
         addr,n=g.retro_get_memory_data(0),g.retro_get_memory_size(0)
         if not addr or n!=len(flash):raise ValueError('Wrong native Flash geometry')
         C.memmove(addr,flash,n)
-        if scenario=='party-hns':
+        if scenario in ('party-hns','mixed-hns'):
             drive('idle=1500 start=8 idle=90 a=8 idle=180 start=8 idle=90 a=8 idle=110');snap('party')
-        elif scenario=='party-ee':
+        elif scenario in ('party-ee','mixed-ee'):
             drive('idle=1000 start=1 idle=100 a=1 idle=150 a=1 idle=150 a=1 idle=300 idle=300 start=1 idle=100 a=1 idle=180');snap('party')
         elif scenario.startswith('hns-pc-'):
             drive('idle=1500 start=8 idle=90 a=8 idle=180')
@@ -81,6 +82,10 @@ def run(rom,core,sav,out,scenario):
             drive('right=1 idle=30');snap('moved-slot');drive('up=1 idle=20 left=1 idle=120');snap('box14')
             drive('right=1 idle=120 right=1 idle=120');snap('box2')
         else:raise ValueError('Unknown native witness scenario')
+        if scenario in ('mixed-hns','mixed-ee'):
+            drive('down=1 idle=30 a=1 idle=120 a=1 idle=180');snap('second-summary')
+            drive('right=1 idle=120 right=1 idle=120');snap('second-moves')
+            drive('down=1 idle=120');snap('third-moves')
         if scenario!='hns-pc-move' and C.string_at(addr,n)!=flash:raise ValueError('Cold witness modified Flash')
     finally:g.retro_unload_game();g.retro_deinit()
 

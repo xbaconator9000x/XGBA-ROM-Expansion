@@ -2,7 +2,7 @@
 import argparse,json,os,subprocess,sys
 from pathlib import Path
 from xgba_tardis_hoenn_roster import (stage_violet,project_fixture,fictional_roster,read_roster,
-    reconcile_native_box_move,ee_pc_witness_fixture,digest,validate_roster)
+    reconcile_native_box_move,ee_pc_witness_fixture,digest,validate_roster,restore_johto_origins)
 from xgba_tardis_shared_potion import durable_write,flush_directory
 
 def main():
@@ -28,7 +28,7 @@ def main():
     run('ee-pc-cold',a.ee_rom,write('ee-diagnostic-warp.private.sav',diagnostic))
     if tuple(f.read_bytes() for f in inputs)!=original or hs.read_bytes()!=vh or es.read_bytes()!=ve or hr.read_bytes()!=native or er.read_bytes()!=reconciled:raise ValueError('Native input/projection changed')
     r=read_roster(native,'hns')
-    if read_roster(reconciled,'ee')!=r or validate_roster(r)!=9:raise ValueError('Ownership conservation failure')
+    if restore_johto_origins(r,read_roster(reconciled,'ee'))!=r or validate_roster(r)!=9:raise ValueError('Ownership conservation failure')
     receipt={'scope':'fictional exact same-species roster with six party, three boxed Pokémon','originals_unchanged':True,'native_hns_box_move':{'from':0,'to':1},'owned_identities':9,'both_native_party':True,'both_native_cold_pc':True,'ee_pc_diagnostic_continue_warp':True,'joined_live_TARDIS_roster_trip':False,'production_ownership_ledger_verified':False,'hns_native_sha':digest(native),'ee_reconciled_sha':digest(reconciled)}
     durable_write(pending/'accepted.json',(json.dumps(receipt,sort_keys=True)+'\n').encode());flush_directory(pending)
     ready=a.output/'.CURRENT-ready';durable_write(ready,b'generation-01\n');os.replace(ready,a.output/'CURRENT');flush_directory(a.output)

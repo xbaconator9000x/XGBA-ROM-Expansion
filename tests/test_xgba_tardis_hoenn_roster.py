@@ -5,7 +5,7 @@ from xgba_tardis_hoenn_roster import *
 from xgba_tardis_shared_potion import checksum
 def mkmon():
     header=bytearray(32);struct.pack_into('<II',header,0,25,73);header[8:18]=b'\xbd\xff'+bytes(8);header[18:20]=b'\x02\x02';header[20:27]=b'\xbb\xff'+bytes(5)
-    blocks={'G':struct.pack('<HHIBBH',155,0,100,0,50,1),'A':struct.pack('<4H4B',33,43,0,0,30,30,0,0),'E':bytes(12),'M':bytes(12)}
+    blocks={'G':struct.pack('<HHIBBH',155|(11<<11),0,100,0,50,1),'A':struct.pack('<4H4B',33,43,0,0,30,30,0,0),'E':bytes(12),'M':b'\x00\x3f'+bytes(10)}
     tail=struct.pack('<IBB7H',0,7,255,24,24,10,10,10,10,10)
     return pack_record(header,blocks,tail)
 def fixture(mode,mon):
@@ -38,4 +38,11 @@ class RosterTest(unittest.TestCase):
         with self.assertRaises(ValueError):read_roster(f,'ee')
         mon=mkmon();_,_,blocks=unpack_record(mon);a=bytearray(blocks['A']);put16(a,0,999);blocks['A']=bytes(a)
         with self.assertRaises(ValueError):validate_mon(pack_record(mon[:32],blocks,mon[80:]))
+    def test_semantic_location_not_false_meteor_falls(self):
+        original=fictional_roster(read_roster(fixture('hns',mkmon()),'hns'))
+        dest=project_ee(original)
+        self.assertTrue(all(met_location(m)==EE_FOREIGN_MET for m in (*dest.party,*dest.boxes) if m!=bytes(80)))
+        self.assertEqual(restore_johto_origins(original,dest),original)
+        with self.assertRaises(ValueError):restore_johto_origins(original,original)
+        with self.assertRaises(ValueError):project_ee(dest)
 if __name__=='__main__':unittest.main()

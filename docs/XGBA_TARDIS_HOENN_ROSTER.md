@@ -57,3 +57,41 @@ Expected acceptance marker:
 This is not yet a live TARDIS trip with a generalized ownership
 ledger, cross-species conversion or Android release. No arbitrary
 player-save conversion is exposed.
+
+## Three real starter records and provenance correction
+
+The expanded narrow semantic profile covers real Johto native starter
+records, not just test clones: Cyndaquil, Chikorita and Totodile. The
+additional donors were acquired through the **actual original H&S Elm
+starter selection**, declined nickname, and native Start Save from
+separate copies of the exact pre-choice fictional trainer save. The
+three records are staged together explicitly; they were not obtained
+in a single playthrough. Both pinned source definitions agree on all
+three species IDs, base stats, types, normal ability slots, growth
+rates and the reviewed move names/IDs. The two new actual donor moves
+are Chikorita Tackle/Growl and Totodile Scratch/Leer.
+
+A real native summary revealed another cross-game ID collision: H&S
+met location 63 is New Bark Town, but EE location 63 is Meteor Falls.
+Identical raw bytes do **not** preserve the interpretation. The prior
+single-Cyndaquil TM proof did not check that summary field. The revised
+roster adapter keeps the exact original New Bark provenance in the
+canonical H&S record, uses EE's explicit MAPSEC_NONE 209 (native
+“met somewhere”) while visiting Hoenn, and restores the exact original
+location on the reverse projection. Unknown or mutated location and/or
+unmatched identities refuse. It does not claim that native EE has the
+missing Johto map name; that would require a deliberate summary UI
+extension. All the updated nine-member PC checks are repeated with
+the semantic projection instead of raw location IDs.
+
+```sh
+python tools/xgba_tardis_hoenn_mixed_transaction.py HNS_ORIGINAL.gba EE_TARDIS.gba mgba_libretro.so HNS_ACCEPTED.sav EE_ACCEPTED.sav CHIKORITA_NATIVE_DONOR.sav TOTODILE_NATIVE_DONOR.sav NEW_OUTPUT_DIR
+```
+
+Actual cold Continue displays all three starters with the original
+level/HP/identity; native Chikorita and Totodile move summaries match
+the reviewed records. Chikorita's native H&S summary says New Bark
+Town; native EE now truthfully shows met somewhere instead of Meteor
+Falls. Reverse restoration reconstructs the exact original records.
+This remains an independent roster projection proof: the full
+multi-species physical TARDIS transaction is not yet joined.

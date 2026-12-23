@@ -1,6 +1,6 @@
 """Restricted modern H&S/EE native party and 14-box projection.
 
-Uses exact pinned layouts, reviewed Cyndaquil-only semantics and immutable
+Uses exact pinned layouts, reviewed Johto starter semantics and immutable
 snapshots. Not a production ownership ledger or general species converter.
 """
 from dataclasses import dataclass
@@ -14,6 +14,9 @@ from xgba_tardis_shared_potion import EXPECTED_TABLE,HNS_SHA,checked_sections,di
 HNS_ART='b81f9eeb990bf6152d80807012c1fd73b68dba687485969712147005befba4cc'
 BOX_START=4; BOX_COUNT=14; BOX_SLOTS=30; BOX_RECORD=80
 BOX_END=BOX_START+BOX_COUNT*BOX_SLOTS*BOX_RECORD
+COMMON_SPECIES={152:(13,(33,45)),155:(11,(33,43,52,53)),158:(12,(10,43))}
+COMMON_MOVE_PP={10:35,33:35,43:30,45:40,52:25,53:15}
+HNS_NEW_BARK_MET=63; EE_FOREIGN_MET=209 # EE MAPSEC_NONE, not METEOR_FALLS (63)
 STORAGE_SIZE=34144; FUSION_START=STORAGE_SIZE-400
 HNS_ACCEPTED='59b0e3e29f840a172a64b0b8a07487cbae5858c013087ec999d4e8a568065e03'
 EE_ACCEPTED='59105fe3458e1cc1d2c305bb4a4b8ebe47270261615f06dbf21350b3c1f64761'
@@ -31,9 +34,14 @@ def validate_mon(raw,boxed=False):
     common_chars(raw[8:18]);common_chars(raw[20:27])
     # Reviewed common native IDs and packed encoding. Refuse unreviewed
     # species, move, held item, expansion flags, egg, mail, status, ball.
-    if raw[18]!=2 or raw[19]!=2 or raw[27]&0xf0 or u16(raw,30)&0xc000 or u16(g,0)&2047!=155 or u16(g,2) or u32(g,4)>>29 or u16(g,10)&63!=1 or u16(g,10)>>14 or u16(m,2)>>11&15 or u32(m,4)>>30 or u32(m,8)&0x78000000:raise ValueError('Unreviewed Pokémon metadata')
+    if raw[18]!=2 or raw[19]!=2 or raw[27]&0xf0 or u16(raw,30)&0xc000 or u16(g,0)&2047 not in COMMON_SPECIES or u16(g,2) or u32(g,4)>>29 or u16(g,10)&63!=1 or u16(g,10)>>14 or u16(m,2)>>11&15 or u32(m,4)>>30 or u32(m,8)&0x78000000:raise ValueError('Unreviewed Pokémon metadata')
+    typ,allowed_moves=COMMON_SPECIES[u16(g,0)&2047]
+    if u16(g,0)>>11!=typ:raise ValueError('Unreviewed tera type ID')
     moves=struct.unpack_from('<4H',a)
-    if any(x not in (0,33,43,52,53) for x in moves) or not moves[0] or len({x for x in moves if x})!=sum(bool(x) for x in moves) or any(v>35 or (not move and v) for move,v in zip(moves,a[8:])):raise ValueError('Unreviewed moves or PP')
+    if any(x and x not in allowed_moves for x in moves) or not moves[0] or len({x for x in moves if x})!=sum(bool(x) for x in moves):raise ValueError('Unreviewed moves')
+    for i,(move,pp) in enumerate(zip(moves,a[8:])):
+        base=COMMON_MOVE_PP.get(move,0);bonus=g[8]>>(2*i)&3
+        if pp>base+base*bonus//5 or (not move and bonus):raise ValueError('Unreviewed PP or PP bonus')
     if not boxed:
         hp,maxhp,*_=struct.unpack_from('<7H',raw,86)
         if u32(raw,80) or not 1<=raw[84]<=100 or raw[85]!=255 or not maxhp or hp>maxhp or u16(raw,30)&0x3fff!=maxhp-hp:raise ValueError('Unsupported party condition or HP')
@@ -83,7 +91,7 @@ def project_fixture(hns_rom,ee_rom,hns,ee,replacement):
     if len(old.party)!=1 or any(x!=bytes(80) for x in old.boxes):raise ValueError('Fixture must have one native common Pokémon')
     # The replacement is the explicitly authored fictional roster, not a
     # claim that additional Pokémon were caught by the native game.
-    return write_roster(hns,'hns',old,replacement),write_roster(ee,'ee',old,replacement)
+    return write_roster(hns,'hns',old,replacement),write_roster(ee,'ee',old,project_ee(replacement))
 
 def fictional_roster(origin):
     # Distinct fictional same-species identities with unchanged nature.
@@ -110,19 +118,19 @@ def stage_violet(hns_rom,ee_rom,source,ee):
     old=read_roster(source,'hns');r=fictional_roster(old)
     prior=read_roster(ee,'ee')
     if len(prior.party)!=1 or any(v!=bytes(80) for v in prior.boxes) or validate_mon(prior.party[0])!=validate_mon(old.party[0]):raise ValueError('Unreviewed destination source Pokémon')
-    return write_roster(source,'hns',old,r),write_roster(ee,'ee',prior,r)
+    return write_roster(source,'hns',old,r),write_roster(ee,'ee',prior,project_ee(r))
 
 def reconcile_native_box_move(hns_staged,ee_staged,native_hns):
     """Accept precisely one native slot move; no Pokémon created/deleted."""
     old=read_roster(hns_staged,'hns');dest=read_roster(ee_staged,'ee')
     g,hs=checked_sections(hns_staged,EXPECTED_TABLE);g1,hs1=checked_sections(native_hns,EXPECTED_TABLE)
-    if g1!=g+1 or identity(hns_staged,hs[0])!=identity(native_hns,hs1[0]) or old!=dest:raise ValueError('Wrong save generation, trainer or stale projection')
+    if g1!=g+1 or identity(hns_staged,hs[0])!=identity(native_hns,hs1[0]) or project_ee(old)!=dest:raise ValueError('Wrong save generation, trainer or stale projection')
     new=read_roster(native_hns,'hns')
     expect=list(old.boxes)
     if expect[0]==bytes(80) or expect[1]!=bytes(80):raise ValueError('Wrong exact move fixture')
     expect[1],expect[0]=expect[0],bytes(80)
     if new!=Roster(old.party,tuple(expect)):raise ValueError('Native changes not exactly the reviewed box move')
-    return write_roster(ee_staged,'ee',dest,new)
+    return write_roster(ee_staged,'ee',dest,project_ee(new))
 
 def ee_pc_witness_fixture(raw,ee_rom):
     """For a disposable PC witness ONLY, use native Continue warp to Oldale.
@@ -133,3 +141,51 @@ def ee_pc_witness_fixture(raw,ee_rom):
     check_crc(out,s,EE_LAYOUT,[0,1]);check_changes(raw,out,{*range(b+0xc,b+0x14),s[0]+9},s,[0,1])
     if read_roster(out,'ee')!=read_roster(raw,'ee'):raise ValueError('Witness changed roster')
     return bytes(out)
+
+# Both donors were actually generated by the original H&S starter-selection
+# event and saved with the native menu, independently from the same pre-choice
+# fictional trainer. No claim that all three can be caught in one playthrough.
+CHIKORITA_DONOR='9c6f1e9832d784dad22534ebe67788838b95875a79f3c9c44108f533c5b44be2'
+TOTODILE_DONOR='8f2906aa89502532ad4f48bab3cc3868933c165cf602d31a9a4872387a7e2896'
+def mixed_starter_fixture(hns_rom,ee_rom,hns,ee,chikorita,totodile):
+    if digest(chikorita)!=CHIKORITA_DONOR or digest(totodile)!=TOTODILE_DONOR:raise ValueError('Exact native starter donor saves required')
+    old=read_roster(hns,'hns');_,hs=checked_sections(hns,EXPECTED_TABLE)
+    records=[old.party[0]]
+    for raw,sp in [(chikorita,152),(totodile,158)]:
+        _,s=checked_sections(raw,EXPECTED_TABLE);r=read_roster(raw,'hns')
+        if identity(raw,s[0])!=identity(hns,hs[0]) or len(r.party)!=1 or any(x!=bytes(80) for x in r.boxes):raise ValueError('Unreviewed native donor')
+        m=r.party[0];_,_,bl=unpack_record(m)
+        if u16(bl['G'],0)&2047!=sp:raise ValueError('Wrong native donor species')
+        records.append(m)
+    roster=Roster(tuple(records),old.boxes)
+    validate_roster(roster)
+    return project_fixture(hns_rom,ee_rom,hns,ee,roster)
+
+def met_location(raw):
+    _,_,b=unpack_record(raw+bytes(20) if len(raw)==80 else raw)
+    return b['M'][1]
+
+def replace_met(raw,expected,replacement):
+    _,_,blocks=unpack_record(raw+bytes(20) if len(raw)==80 else raw)
+    m=bytearray(blocks['M'])
+    if m[1]!=expected:raise ValueError('Unreviewed origin; no silent location translation')
+    m[1]=replacement;blocks['M']=bytes(m)
+    return pack_record(raw[:32],blocks,raw[80:])
+
+def project_ee(roster):
+    """New Bark ID 63 collides with Meteor Falls in EE.
+    Preserve exact original H&S record in canonical escrow and explicitly
+    use EE's native unknown/foreign location display instead of lying.
+    """
+    validate_roster(roster)
+    return Roster(tuple(replace_met(r,HNS_NEW_BARK_MET,EE_FOREIGN_MET) for r in roster.party),
+        tuple(r if r==bytes(80) else replace_met(r,HNS_NEW_BARK_MET,EE_FOREIGN_MET) for r in roster.boxes))
+
+def restore_johto_origins(original,destination):
+    """Lossless same-identity provenance restore; no new ownership implied."""
+    validate_roster(original);validate_roster(destination)
+    def owned(r):return {validate_mon(m,len(m)==80):met_location(m) for m in (*r.party,*r.boxes) if m!=bytes(80)}
+    provenance=owned(original)
+    if set(provenance)!=set(owned(destination)) or set(provenance.values())!={HNS_NEW_BARK_MET} or set(owned(destination).values())!={EE_FOREIGN_MET}:raise ValueError('Unknown or mutated origin or identity')
+    return Roster(tuple(replace_met(r,EE_FOREIGN_MET,HNS_NEW_BARK_MET) for r in destination.party),
+        tuple(r if r==bytes(80) else replace_met(r,EE_FOREIGN_MET,HNS_NEW_BARK_MET) for r in destination.boxes))
