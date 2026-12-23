@@ -11,10 +11,10 @@ static void arm(struct XgbaGbaDevice *d,struct mCore *c,const char *id,const uin
 static void capture(const char *dir,const char *name,const mColor *lcd){char p[4096];require(snprintf(p,sizeof(p),"%s/%s.ppm",dir,name)<(int)sizeof(p),"capture path");ppm(p,lcd);}
 static void tap(struct mCore*c,unsigned k){run(c,k,1);run(c,0,120);}
 int main(int argc,char **argv){
- require(argc==6||(argc==7&&(!strcmp(argv[6],"--negative")||!strcmp(argv[6],"--orange"))),"EE.gba EE.sav FR.gba FR.sav output-dir [--negative|--orange]");
- int orange=argc==7&&!strcmp(argv[6],"--orange");
- const char *esh=orange?"b6d7deb079dd421943ae12cb955815d286438a92568eec59bd5e50887d1e7f70":"fcf389e92a3b8aeccb097e8852159b74874b76d7343c7816f2d337029d8319cf";
- const char *fsh=orange?"8e7b7b1319b8d5e988fc6463ed4917ab345ffe241beb42d716cb418445e7e38a":"19456f3b73fe97b92a5d0043c13436d1f77ed7c5a6c38ad8fffb2c02ed62e0dc";
+ require(argc==6||(argc==7&&(!strcmp(argv[6],"--negative")||!strcmp(argv[6],"--orange")||!strcmp(argv[6],"--muted"))),"EE.gba EE.sav FR.gba FR.sav output-dir [--negative|--orange|--muted]");
+ int orange=argc==7&&!strcmp(argv[6],"--orange");int muted=argc==7&&!strcmp(argv[6],"--muted");
+ const char *esh=muted?"a8f3ed0efc1919fefec81477857ada52a9f84c024c64fcdebcd3fa449f79c40e":orange?"b6d7deb079dd421943ae12cb955815d286438a92568eec59bd5e50887d1e7f70":"fcf389e92a3b8aeccb097e8852159b74874b76d7343c7816f2d337029d8319cf";
+ const char *fsh=muted?"886e909b2f88566cd0f6a84ef3723267d8ca7b97439de4b7f9f810ef15d3792f":orange?"8e7b7b1319b8d5e988fc6463ed4917ab345ffe241beb42d716cb418445e7e38a":"19456f3b73fe97b92a5d0043c13436d1f77ed7c5a6c38ad8fffb2c02ed62e0dc";
  const char *esav="a9b272953f812ccbdf077ef72092710b6c69fd4c62471b0efbe30bc31b851096";
  const char *fsav="38b4c9587f5953ebd9dd857ebc839771ba7ec9a3efd1dfa91a273dacbce1f487";
  uint8_t *e=checked(argv[1],32u<<20,esh),*f=checked(argv[3],16u<<20,fsh),ed[32],fd[32];

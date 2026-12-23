@@ -72,3 +72,12 @@ xgba-tardis-direct-probe EE_ORANGE_DIRECT.gba EE_LITTLEROOT_COPY2.sav FR_ORANGE_
 
 DIRECT_EE_ROM=EE_TARDIS.gba DIRECT_FR_ROM=FR_TARDIS.gba DIRECT_TOOLCHAIN=ARM_BIN_DIR python -m unittest discover -s tests -p test_xgba_tardis_direct_routes.py -v
 ```
+
+**Muted terracotta variant:** user requested lower contrast to match
+surrounding tiles. `--muted` uses a native roof-inspired ramp, preserves
+the alpha mask and 15-entry visible palette, and changes only 22 bytes
+of the native palette. Exact EE SHA
+`a8f3ed0efc1919fefec81477857ada52a9f84c024c64fcdebcd3fa449f79c40e`,
+FR SHA `886e909b2f88566cd0f6a84ef3723267d8ca7b97439de4b7f9f810ef15d3792f`.
+Native direct replay with `--muted` passed unchanged Flash and state.
+The original blue and saturated-orange variants remain available.
