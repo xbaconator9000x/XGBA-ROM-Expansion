@@ -1,0 +1,5 @@
+/generated/
+/.gradle/
+/app/.cxx/
+/app/build/
+/local.properties
