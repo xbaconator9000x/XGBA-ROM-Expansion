@@ -59,9 +59,9 @@ def apply(root,sprite):
         old=changes.get(f,read(f))
         if old.count(a)!=1:raise ValueError('Unexpected source anchor '+f)
         changes[f]=old.replace(a,b)
-    mpath='data/maps/PalletTown/map.json';m=json.loads(read(mpath));layout=next(x for x in json.loads(read('data/layouts/layouts.json'))['layouts'] if x.get('id')==m['layout']);w,h=layout['width'],layout['height'];cells=struct.unpack('<'+'H'*(w*h),(root/layout['blockdata_filepath']).read_bytes());x,y=10,9
-    if (w,h)!=(24,20) or any(cells[cy*w+cx]!=0x3296 for cx,cy in [(x,y),(9,9),(10,10)]):raise ValueError('Pallet Town ground differs')
-    if any(o.get('x')==x and o.get('y')==y for k in ('object_events','bg_events','warp_events','coord_events') for o in m[k]):raise ValueError('Return object would overwrite a native event')
+    mpath='data/maps/PalletTown/map.json';m=json.loads(read(mpath));layout=next(x for x in json.loads(read('data/layouts/layouts.json'))['layouts'] if x.get('id')==m['layout']);w,h=layout['width'],layout['height'];cells=struct.unpack('<'+'H'*(w*h),(root/layout['blockdata_filepath']).read_bytes());x,y=20,13
+    if (w,h)!=(24,20) or any(cells[cy*w+cx]!=expected for cx,cy,expected in [(x,y,0x32ae),(20,14,0x328c),(20,15,0x3296),(21,13,0x3297)]):raise ValueError('Pallet Town ground differs')
+    if any((o.get('x'),o.get('y')) in {(20,13),(20,14),(20,15)} for k in ('object_events','bg_events','warp_events','coord_events') for o in m[k]):raise ValueError('Return object would overwrite a native event')
     if len(m['object_events'])!=3:raise ValueError('Unexpected Pallet object layout')
     m['object_events'].append({'local_id':'LOCALID_PALLET_XGBA_TARDIS','type':'object','graphics_id':'OBJ_EVENT_GFX_XGBA_TARDIS','x':x,'y':y,'elevation':3,'movement_type':'MOVEMENT_TYPE_FACE_DOWN','movement_range_x':0,'movement_range_y':0,'trainer_type':'TRAINER_TYPE_NONE','trainer_sight_or_berry_tree_id':'0','script':'PalletTown_EventScript_XgbaTardis','flag':'0'})
     changes[mpath]=json.dumps(m,indent=2)+'\n';sp='data/maps/PalletTown/scripts.inc';changes[sp]=read(sp)+SCRIPT
@@ -89,3 +89,4 @@ def apply(root,sprite):
     print('Applied reviewed Pallet return object and route 7 handshake; palette and maps must be native-tested.')
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('source',type=Path);p.add_argument('--sprite',type=Path,required=True);a=p.parse_args();apply(a.source,a.sprite)
+

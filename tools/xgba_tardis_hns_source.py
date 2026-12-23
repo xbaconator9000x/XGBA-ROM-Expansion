@@ -200,9 +200,9 @@ def apply(root,sprite=None):
     if m['layout']!='LAYOUT_NEW_BARK_TOWN_HNS' or not any(w['x']==20 and w['y']==11 and w['dest_map']=='MAP_NEW_BARK_TOWN_PLAYERS_HOUSE_1F_HNS' for w in m['warp_events']):raise ValueError('House exit changed')
     lay=next(x for x in json.loads(read('data/layouts/layouts.json'))['layouts'] if x['id']==m['layout'])
     cells=struct.unpack('<'+'H'*(lay['width']*lay['height']),(root/lay['blockdata_filepath']).read_bytes())
-    for x,y,expected in ((23,13,0x3000),(23,14,0x3008),(22,13,0x3001),(24,13,0x3001)):
+    for x,y,expected in ((23,11,0x3000),(23,12,0x3008),(24,11,0x3001),(24,12,0x3009)):
         if cells[y*lay['width']+x]!=expected or any((e.get('x'),e.get('y'))==(x,y) for k in ('object_events','warp_events','coord_events','bg_events') for e in m[k]):raise ValueError('Phonebox placement blocked')
-    m['object_events'].append(dict(graphics_id='OBJ_EVENT_GFX_XGBA_TARDIS',x=23,y=13,elevation=0,movement_type='MOVEMENT_TYPE_NONE',movement_range_x=0,movement_range_y=0,trainer_type='TRAINER_TYPE_NONE',trainer_sight_or_berry_tree_id='0',script='XgbaTardis_Interact',flag='0'))
+    m['object_events'].append(dict(graphics_id='OBJ_EVENT_GFX_XGBA_TARDIS',x=23,y=11,elevation=0,movement_type='MOVEMENT_TYPE_NONE',movement_range_x=0,movement_range_y=0,trainer_type='TRAINER_TYPE_NONE',trainer_sight_or_berry_tree_id='0',script='XgbaTardis_Interact',flag='0'))
     changes[map_path]=json.dumps(m,indent=2)+'\n'
     p='data/maps/NewBarkTown_hns/scripts.inc';changes[p]=read(p)+event_script()
     replace('include/constants/event_objects.h','#define NUM_OBJ_EVENT_GFX                        548','#define OBJ_EVENT_GFX_XGBA_TARDIS               548\n#define NUM_OBJ_EVENT_GFX                        549')
@@ -233,4 +233,5 @@ def apply(root,sprite=None):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('source',type=Path);p.add_argument('--sprite',type=Path,help='Optional local 32x32 transparent PNG');a=p.parse_args();print('Applied',apply(a.source,a.sprite),'local source paths; no travel armed')
+
 

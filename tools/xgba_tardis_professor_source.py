@@ -38,7 +38,7 @@ XgbaProfessor_Arrived::
 \twaitmovement 0
 \tmsgbox XgbaProfessor_Text_Box, MSGBOX_DEFAULT
 \tclosemessage
-\tsetobjectxyperm LOCALID_XGBA_PROFESSOR, 24, 14
+\tsetobjectxyperm LOCALID_XGBA_PROFESSOR, 24, 12
 \tsetvar VAR_XGBA_PROFESSOR_INTRO, 1
 XgbaProfessor_Exit::
 \treleaseall
@@ -60,7 +60,7 @@ XgbaProfessor_QueueArrival::
 \treturn
 
 XgbaProfessor_Reposition::
-\tsetobjectxyperm LOCALID_XGBA_PROFESSOR, 24, 14
+\tsetobjectxyperm LOCALID_XGBA_PROFESSOR, 24, 12
 \treturn
 
 XgbaProfessor_Talk::
@@ -77,16 +77,12 @@ XgbaProfessor_StepOutside:
 XgbaProfessor_WalkToBox:
 \twalk_right
 \twalk_right
-\twalk_down
-\twalk_down
 \tface_left
 \tstep_end
 
 XgbaProfessor_PlayerFromDoorMovement:
 \twalk_right
 \twalk_right
-\twalk_down
-\twalk_down
 \twalk_right
 \tface_up
 \tstep_end
@@ -94,8 +90,8 @@ XgbaProfessor_PlayerFromDoorMovement:
 XgbaProfessor_PlayerFromPathMovement:
 \twalk_right
 \twalk_right
-\twalk_down
 \twalk_right
+\twalk_up
 \tface_up
 \tstep_end
 
@@ -143,10 +139,10 @@ def apply(root,sprite):
         if old.count(a)!=1:raise ValueError('Unexpected source anchor '+p)
         changes[p]=old.replace(a,b)
     mp='data/maps/NewBarkTown_hns/map.json';m=json.loads(read(mp))
-    if len(m['object_events'])!=10 or not any(o['graphics_id']=='OBJ_EVENT_GFX_XGBA_TARDIS' and (o['x'],o['y'])==(23,13) for o in m['object_events']):raise ValueError('Install reviewed TARDIS first')
+    if len(m['object_events'])!=10 or not any(o['graphics_id']=='OBJ_EVENT_GFX_XGBA_TARDIS' and (o['x'],o['y'])==(23,11) for o in m['object_events']):raise ValueError('Install reviewed TARDIS first')
     layout=next(x for x in json.loads(read('data/layouts/layouts.json'))['layouts'] if x['id']==m['layout'])
     w,h=layout['width'],layout['height'];cells=struct.unpack('<'+'H'*(w*h),(root/layout['blockdata_filepath']).read_bytes())
-    path_cells={(20,12),(20,13),(21,12),(22,12),(23,12),(24,12),(24,13),(24,14),(21,13),(22,13),(22,14),(23,14)}
+    path_cells={(20,12),(20,13),(21,12),(22,12),(23,12),(24,12),(21,13),(22,13),(23,13)}
     for x,y in path_cells:
         if (cells[y*w+x]>>10)&3 or any((o.get('x'),o.get('y'))==(x,y) for k in ('object_events','bg_events','warp_events','coord_events') for o in m[k]):raise ValueError(f'Intro path blocked at {x},{y}')
     m['object_events'].append({'local_id':'LOCALID_XGBA_PROFESSOR','graphics_id':'OBJ_EVENT_GFX_XGBA_PROFESSOR','x':22,'y':12,'elevation':0,'movement_type':'MOVEMENT_TYPE_FACE_LEFT','movement_range_x':0,'movement_range_y':0,'trainer_type':'TRAINER_TYPE_NONE','trainer_sight_or_berry_tree_id':'0','script':'XgbaProfessor_Talk','flag':'0'})

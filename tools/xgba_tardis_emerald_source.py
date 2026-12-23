@@ -20,9 +20,9 @@ def apply(root,sprite):
         changes[f]=old.replace(a,b)
     mpath='data/maps/LittlerootTown/map.json';m=json.loads(read(mpath))
     layout=next(x for x in json.loads(read('data/layouts/layouts.json'))['layouts'] if x.get('id')==m['layout'])
-    w,h=layout['width'],layout['height'];cells=struct.unpack('<'+'H'*(w*h),(root/layout['blockdata_filepath']).read_bytes());x,y=9,8
-    if (w,h)!=(20,20) or any(cells[cy*w+cx]!=0x3001 for cx,cy in [(x,y),(9,9),(8,8),(10,8)]):raise ValueError('Littleroot Town ground differs')
-    if any((o.get('x'),o.get('y'))==(x,y) for k in ('object_events','bg_events','warp_events','coord_events') for o in m[k]):raise ValueError('Return object would overwrite a native event')
+    w,h=layout['width'],layout['height'];cells=struct.unpack('<'+'H'*(w*h),(root/layout['blockdata_filepath']).read_bytes());x,y=2,2
+    if (w,h)!=(20,20) or any(cells[cy*w+cx]!=0x3001 for cx,cy in [(x,y),(2,3),(3,2),(3,3)]):raise ValueError('Littleroot Town ground differs')
+    if any((o.get('x'),o.get('y')) in {(2,2),(2,3),(3,3)} for k in ('object_events','bg_events','warp_events','coord_events') for o in m[k]):raise ValueError('Return object would overwrite a native event')
     if len(m['object_events'])!=8:raise ValueError('Unexpected Littleroot object layout')
     m['object_events'].append({'local_id':'LOCALID_LITTLEROOT_XGBA_TARDIS','graphics_id':'OBJ_EVENT_GFX_XGBA_TARDIS','x':x,'y':y,'elevation':3,'movement_type':'MOVEMENT_TYPE_FACE_DOWN','movement_range_x':0,'movement_range_y':0,'trainer_type':'TRAINER_TYPE_NONE','trainer_sight_or_berry_tree_id':'0','script':'LittlerootTown_EventScript_XgbaTardis','flag':'0'})
     changes[mpath]=json.dumps(m,indent=2)+'\n';sp='data/maps/LittlerootTown/scripts.inc';changes[sp]=read(sp)+SCRIPT.replace('PalletTown','LittlerootTown')
@@ -53,3 +53,4 @@ const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_XgbaTardis = {
     print('Applied reviewed Littleroot return object and route 7 handshake; native rendering and route must be tested.')
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('source',type=Path);p.add_argument('--sprite',type=Path,required=True);a=p.parse_args();apply(a.source,a.sprite)
+
