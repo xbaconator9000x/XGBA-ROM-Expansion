@@ -20,9 +20,10 @@ class TardisInputGate(unittest.TestCase):
             file=Path(root)/'mock.gba';file.write_bytes(b'fixture')
             with self.assertRaisesRegex(ValueError,'unrecognised'):gate.available({'wrong':str(file)})
             with self.assertRaisesRegex(ValueError,'distinct'):gate.available({'firered':str(file),'radical-red':str(file)})
-            _,rows=gate.available({'ghost-grey':str(file)})
-            self.assertEqual(rows['ghost-grey']['state'],'unreviewed-build-disabled')
-            self.assertFalse(rows['ghost-grey']['travel_enabled'])
+            with patch.dict(gate.ROUTES,{'ghost-grey':('Future: Kanto','Unreviewed',None)}):
+                _,rows=gate.available({'ghost-grey':str(file)})
+                self.assertEqual(rows['ghost-grey']['state'],'unreviewed-build-disabled')
+                self.assertFalse(rows['ghost-grey']['travel_enabled'])
     def test_exact_bytes_and_mutation_refusal(self):
         with tempfile.TemporaryDirectory() as root:
             file=Path(root)/'mock.gba'

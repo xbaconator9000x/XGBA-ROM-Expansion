@@ -19,10 +19,10 @@ ROUTES = {
     'heart-soul': ('Home: Johto', 'New Bark Town', (32<<20,'cdfb9e1f83f72c05cb47af40fdf5635567b1973bcb759e070ad0971f67a49191')),
     'firered': ('Past: Kanto', 'Pallet Town', (16<<20,'3d0c79f1627022e18765766f6cb5ea067f6b5bf7dca115552189ad65a5c3a8ac')),
     'emerald-expansion': ('Past: Hoenn', 'Littleroot Town (after native arrival)', (32<<20,'3ffb4c299ee30996c2e7fac47310e3c01cea3e18c532ce5e193504a0bf4c60fd')),
-    'ghost-grey': ('Future: Kanto', 'Native starting town (verify)', None),
+    'ghost-grey': ('Future: Kanto', 'Native starting town (verify)', (32<<20,'2acb9cfc6e31400a6fe254cb2f0f061e9e997849a647c39a77cd0e897b2e965c')),
     'unbound': ('Dimension: Borrius', 'Shadow Base; later hometown return', (32<<20,'7aa25bbf568f7cfcf6ee1cf2e9e6ff637350b3d0705c2375cabb6baa7d9739f7')),
     'odyssey': ('Dimension: Talrega', 'Native Talrega opening (verify)', (32<<20,'44c7e3eafab19c39df7c39d54bafb78a1d9caf7c371244b6f5efb12cfd98d0d0')),
-    'radical-red': ('Dimension: Kanto', 'Pallet Town (verify)', None),
+    'radical-red': ('Dimension: Kanto', 'Pallet Town (verify)', (32<<20,'679d112cdfe699c2793d82c7e7999ac9dfca9e222ad5a85d4f8f1e457cd0283f')),
 }
 
 
