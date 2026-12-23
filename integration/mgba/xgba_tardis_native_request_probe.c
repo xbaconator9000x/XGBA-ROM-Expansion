@@ -18,7 +18,7 @@ static unsigned nibble(char c){if(c>='0'&&c<='9')return c-'0';if(c>='a'&&c<='f')
 static void run(struct mCore *c,unsigned keys,unsigned frames){c->setKeys(c,keys);while(frames--)c->runFrame(c);c->setKeys(c,0);}
 int main(int argc,char **argv){
  require(argc==4,"usage: rom copy-of-fixture exact-reviewed-sha256");
- require(strlen(argv[3])==64&&!strcmp(argv[3],"ea239737bf54ca2836c87fa5a8de2b9a95376e7399da11f779034f7cb46b12ee"),"Expected reviewed source-built H&S digest");
+ require(strlen(argv[3])==64&&!strcmp(argv[3],"225c82e8b23776920347d774d8a696cb95bbb1723df9f5aeb490892a97409e40"),"Expected reviewed source-built H&S digest");
  FILE *fp=fopen(argv[1],"rb");require(fp!=NULL,"Open local ROM");
  uint8_t *rom=malloc(32u<<20);require(rom!=NULL,"ROM buffer");
  require(fread(rom,1,32u<<20,fp)==(32u<<20)&&fgetc(fp)==EOF,"Exact ROM size");fclose(fp);

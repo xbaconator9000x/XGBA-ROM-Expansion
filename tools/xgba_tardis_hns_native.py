@@ -8,7 +8,7 @@ files modified, no preseeded savestate; private captures are optional.
 import argparse, ctypes as C, hashlib, json, struct
 from pathlib import Path
 
-ROM_SHA='ea239737bf54ca2836c87fa5a8de2b9a95376e7399da11f779034f7cb46b12ee'
+ROM_SHA='225c82e8b23776920347d774d8a696cb95bbb1723df9f5aeb490892a97409e40'
 EWRAM=0x21000  # pinned core serialization layout, verify the actual map pointer
 MAP_EVENTS=0x091a4154
 OBJ_EVENTS=0x17f4

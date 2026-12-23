@@ -45,37 +45,39 @@ def native_art(root):
     d=ImageDraw.Draw(img)
     # Use the exact existing lab door tile as a native frame/shading reference.
     door=render(0x2cb);src=Image.new('P',(16,16));src.putdata([lookup[c[:3]] for c in door.getdata()]);img.paste(src,(8,15))
-    # Adapt the native lab door to the police-box texture: two doors, two glazed
-    # windows, two large inset panels. Native dark edge, top/left highlights,
-    # muted middle planes; no solid black outlines or excessive thin lines.
-    d.rectangle((9,15,22,29),fill=9)
-    d.line((9,15,22,15),fill=6);d.line((9,15,9,28),fill=6)
-    d.line((15,15,15,29),fill=2);d.line((22,15,22,29),fill=11)
+    # Match the H&S camera: the rear-to-front roof depth is almost as tall
+    # on screen as the foreshortened facade. Keep the footprint and foot anchor.
+    d.rectangle((8,15,23,30),fill=2)
+    d.rectangle((9,18,22,29),fill=9)
+    d.line((9,18,9,28),fill=6)
+    d.line((15,18,15,29),fill=2);d.line((22,18,22,29),fill=11)
     for x in (10,17):
-        # Same simple depth cues as the native building window: dark frame,
-        # one light glass plane and a single lighter upper-left highlight.
-        d.rectangle((x,16,x+4,20),fill=2)
-        d.rectangle((x+1,17,x+3,19),fill=10)
-        d.point((x+1,17),fill=8)
-        d.line((x+2,17,x+2,19),fill=6)
-        d.rectangle((x,22,x+4,27),fill=11)
-        d.rectangle((x+1,23,x+3,26),fill=9)
-        d.line((x+1,23,x+3,23),fill=6)
-    # The exact native lab handle uses a cream/white glint; at this scale two
-    # pixels are enough. Keep it on the inner edge of the right-hand door.
-    d.point((16,22),fill=7);d.point((16,21),fill=3)
-    d.line((9,29,22,29),fill=2)
-    d.rectangle((8,12,23,14),fill=2);d.line((9,12,22,12),fill=1)
-    for x in (10,12,14,17,19,21):d.point((x,13),fill=10)
-    # Exact native shingle texels with a local palette remap, shaped to roof depth.
+        d.rectangle((x,19,x+4,22),fill=2)
+        d.rectangle((x+1,20,x+3,21),fill=10)
+        d.point((x+1,20),fill=8)
+        d.line((x+2,20,x+2,21),fill=6)
+        d.rectangle((x,24,x+4,27),fill=11)
+        d.rectangle((x+1,25,x+3,26),fill=9)
+        d.line((x+1,25,x+3,25),fill=6)
+    d.point((16,24),fill=7);d.point((16,23),fill=3)
+    d.line((9,28,22,28),fill=6);d.line((9,29,22,29),fill=2)
+    # The name board belongs directly underneath the eave, not on the roof.
+    d.rectangle((8,15,23,17),fill=2);d.line((9,15,22,15),fill=1)
+    for x in (10,12,14,17,19,21):d.point((x,16),fill=10)
+    # Deeper visible roof plane, straight native-style rows, a thin shaded
+    # right bevel and a horizontal eave. Avoid a front-on triangular gable.
     roof=render(0x283);green=palette(10);remap={green[10]:6,green[7]:9,green[4]:10,green[15]:1}
-    mask=Image.new('1',(32,32));md=ImageDraw.Draw(mask);md.polygon([(8,10),(11,5),(20,5),(24,10)],fill=1)
-    for y in range(5,11):
-        for x in range(8,25):
-            if mask.getpixel((x,y)):img.putpixel((x,y),remap[roof.getpixel(((x-8)%16,(y-4)%16))[:3]])
-    d.line([(8,10),(11,5),(20,5),(24,10)],fill=2,width=1)
-    d.rectangle((7,10,24,12),fill=2);d.line((8,10,23,10),fill=10);d.line((8,11,23,11),fill=6)
-    d.rectangle((14,3,17,5),fill=2);d.rectangle((15,3,16,4),fill=8);d.point((15,3),fill=3)
+    mask=Image.new('1',(32,32));md=ImageDraw.Draw(mask)
+    md.polygon([(7,13),(9,4),(22,4),(24,13)],fill=1)
+    for y in range(4,14):
+        for x in range(7,25):
+            if mask.getpixel((x,y)):img.putpixel((x,y),remap[roof.getpixel(((x-7)%16,(y-4)%16))[:3]])
+    d.line([(7,13),(9,4),(22,4),(24,13)],fill=2,width=1)
+    d.line((10,5,21,5),fill=10)
+    d.line((22,5,23,12),fill=11)
+    d.rectangle((7,13,24,15),fill=2)
+    d.line((8,13,23,13),fill=10);d.line((8,14,23,14),fill=6)
+    d.rectangle((14,2,17,5),fill=2);d.rectangle((15,2,16,4),fill=8);d.point((15,2),fill=3)
     if img.size!=(32,32) or len(set(img.getdata()))>16:raise ValueError('Object art exceeds native limits')
     img.info['transparency']=0
     return img,pal
