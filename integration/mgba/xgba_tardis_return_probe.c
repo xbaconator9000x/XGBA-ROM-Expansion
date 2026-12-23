@@ -14,6 +14,14 @@ static void coords(struct mCore *c,const char *label){
  unsigned j=c->busRead8(c,0x02021ccc+5),o=0x02021a8c+36*j;
  fprintf(stderr,"%s: object=%u x=%u y=%u facing=%u\n", label,j,c->busRead16(c,o+16)-7,c->busRead16(c,o+18)-7,c->busRead8(c,o+24)&15);
 }
+static uint8_t *checked_hns_art(const char *path,const char *old,int shared){
+ if(!shared)return checked(path,32u<<20,old);
+ FILE *f=fopen(path,"rb");require(f!=NULL,"local H&S input missing");uint8_t *b=malloc(32u<<20);
+ require(b&&fread(b,1,32u<<20,f)==(32u<<20)&&fgetc(f)==EOF,"H&S size mismatch");fclose(f);
+ uint8_t digest[32];XgbaProviderSha256(b,32u<<20,digest);const char *next="8ab9caf771a6d44972b182726c15cbc83e89b6d41847789e2daf4b390cd88b11";
+ int ov=1,nv=1;for(int i=0;i<32;i++){ov&=digest[i]==((nib(old[2*i])<<4)|nib(old[2*i+1]));nv&=digest[i]==((nib(next[2*i])<<4)|nib(next[2*i+1]));}
+ require(ov||nv,"Unreviewed H&S art build");return b;
+}
 int main(int argc,char **argv){
  /* The caller supplies exact SHA and byte count from a reviewed local source
   * build, never arbitrary runtime acceptance. Native request is required. */
@@ -22,7 +30,7 @@ int main(int argc,char **argv){
  for(size_t i=0;i<64;i++)require((argv[5][i]>='0'&&argv[5][i]<='9')||(argv[5][i]>='a'&&argv[5][i]<='f'),"valid digest hex");
  const char *hsha="2943c31b8ae129bf757a1ceb416bc8f661ed0740bcee0327f8c7afa0c7210fd5";
  const char *hfsha=shared?"a048cfd086e5dcbfab32ce2f57a9a3cb7d12bad4a364fd8316b8428451ea44ea":"ed9c651aa19139495d3f629177f7f1077df2541bb539354f8cf8db59c23fdc83",*ffsha=shared?"1e682d91c681b2dac8a9e84f984a938d7d4c5e85222c0f0a7b88e23766ed7eea":"38b4c9587f5953ebd9dd857ebc839771ba7ec9a3efd1dfa91a273dacbce1f487";
- uint8_t *h=checked(argv[1],32u<<20,hsha),*f=checked(argv[3],fsize,argv[5]);free(checked(argv[2],131072,hfsha));free(checked(argv[4],131072,ffsha));
+ uint8_t *h=checked_hns_art(argv[1],hsha,shared),*f=checked(argv[3],fsize,argv[5]);free(checked(argv[2],131072,hfsha));free(checked(argv[4],131072,ffsha));
  uint8_t hd[32],fd[32];XgbaProviderSha256(h,32u<<20,hd);XgbaProviderSha256(f,fsize,fd);mColor *hl=calloc(240*160,sizeof(mColor)),*fl=calloc(240*160,sizeof(mColor));require(hl&&fl,"LCD allocation");
  struct mCore *source=mount(h,32u<<20,argv[2],hl);struct XgbaGbaDevice a;init_route(&a,source,"hns-return-test",hd,2,1);
  run(source,0,1500);run(source,8,8);run(source,0,90);run(source,1,8);run(source,0,180);
