@@ -96,3 +96,13 @@ target_include_directories(xgba-tardis-emerald-probe PRIVATE
     "${XGBA_ROOT}/integration/mgba"
     "${XGBA_MGBA_CHECKOUT}/include"
     "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+
+# Actual direct Hoenn <-> Kanto guest routes; no Johto core in this witness.
+add_executable(xgba-tardis-direct-probe "${XGBA_ROOT}/integration/mgba/xgba_tardis_direct_probe.c")
+target_link_libraries(xgba-tardis-direct-probe PRIVATE mgba)
+target_compile_definitions(xgba-tardis-direct-probe PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-direct-probe PRIVATE
+    "${XGBA_ROOT}/integration/mgba"
+    "${XGBA_MGBA_CHECKOUT}/include"
+    "${CMAKE_BINARY_DIR}/upstream-mgba/include")

@@ -154,3 +154,12 @@ Save, fresh native Continue of both reconciled snapshots, and escrow
 restoration of unsupported H&S TM51 Roost. See
 [XGBA_TARDIS_MACHINE_BAG.md](XGBA_TARDIS_MACHINE_BAG.md). The other
 campaigns, full roster/boxes/general inventory, and Android remain open.
+
+
+**Direct native Hoenn ↔ Kanto:** verified guest-triggered round trip with two
+cartridges in a single modified mGBA process, without mounting Johto.
+Each ready TARDIS can select other destinations directly. The native
+unavailable route and B cancellation refuse safely; both original
+Flash snapshots and suspended Hoenn state are unchanged. Optional
+orange palette also passed the real route replay. See
+[XGBA_TARDIS_DIRECT_ROUTES.md](XGBA_TARDIS_DIRECT_ROUTES.md).
