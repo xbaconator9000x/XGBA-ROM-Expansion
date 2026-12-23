@@ -83,3 +83,37 @@ machine, synthetic differently numbered TMs, synthetic policy incompatibility,
 unknown IDs and invalid capacities; source regeneration and the CLI verify the
 entry point. These checks simulate native quantity changes; a future native
 witness must actually teach/consume a move and then reload the reconciled bag.
+
+## Native Hoenn acceptance (fictional pinned fixture)
+
+`tools/xgba_tardis_hoenn_transaction.py` joins the actual H&S TARDIS
+menu, authenticated same-process mGBA Hoenn entry, native Littleroot
+Continue, actual Bag Potion use (Cyndaquil 16/24 → 24/24), and native
+TM35 Flamethrower teaching (move 53, 15 PP, friendship +1). It then
+saves natively, returns via the actual Hoenn TARDIS, and reconciles the
+native Flash save while the original source remains suspended unchanged.
+The unsupported H&S TM51 Roost is escrowed and restored only to H&S;
+the consumed Potion and TM35 do not reappear. Both reconciled 128 KiB
+Flash snapshots independently cold-Continue without a savestate and
+show Flamethrower in Cyndaquil's move list and the correct native pockets.
+Only after these checks does the wrapper atomically select the accepted
+generation. Optional mGBA RTC bytes are preserved separately.
+
+This is limited to one reviewed common Cyndaquil and these three item
+IDs in exact fictional native fixtures; it is not arbitrary party, box,
+bag, save conversion, cross-title compatibility or an Android release.
+No commercial ROMs, native saves or original artwork are distributed.
+
+The ARM C layout witness `tools/xgba_tardis_hoenn_layout_probe.c` was
+compiled against both reviewed sources with their game define
+(`-DPOKEMON_HNS` or `-DEMERALD`) and native include paths. The relevant
+SaveBlock1 party-count/party offsets are H&S 0x238/0x23c, EE 0x234/0x238;
+record size 100 bytes in both. EE items/TMs are 0x560/0x690, and the
+H&S medicine slot used here is 0xe28, TMs 0xaa0. These are pinned layouts,
+not universal addresses.
+
+Run the exact local acceptance (user-provided or privately built inputs):
+```sh
+python tools/xgba_tardis_hoenn_transaction.py HNS_ORIGINAL.gba HNS_TARDIS.gba EE_TARDIS.gba mgba_libretro.so xgba-tardis-emerald-probe HNS_SEEDED.sav EE_LITTLEROOT.sav NEW_OUTPUT_DIR
+```
+Verified output: `PASS_JOINED_TARDIS_HOENN_TRANSACTION outbound=1 native_heal=1 native_tm35=1 native_save=1 guest_return=1 both_cold=1 roost_escrow_restored=1 flash_atomic=1`.

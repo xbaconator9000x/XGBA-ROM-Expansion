@@ -146,3 +146,11 @@ Run `xgba-tardis-emerald-probe HNS.gba HNS-copy.sav EE.gba EE-copy.sav fresh-cap
 ### Revised art across all three reviewed campaigns
 
 The same unresampled user-supplied 32×48 art was installed into the FireRed source-return build (SHA `a4c63532c555e9d1549de948fd673860f6d5483af9500bfba1cee4633f3330c2`). FireRed has no H&S-style constant automatic field shadow; its original jump-shadow setting remains unchanged. Actual LCD displays the new TARDIS in Pallet Town beside the house with the imported art intact. The existing **complete joined native H&S↔FireRed Cyndaquil/Potion transaction** was repeated on these two new art hashes. Native outbound/return guest requests, healing from 16/24 to 24/24, ordinary native Save, one consumed Potion, cold party/Medicine oracles in both games and atomic Flash reconciliation PASS. Both new source-derived variants are now independently allowlisted by the shared fixture probe. No broader species or inventory claims.
+
+**Native Hoenn shared-party/TM milestone:** the local pinned proof now
+completes a real H&S → Emerald Expansion → H&S TARDIS round trip with
+one Cyndaquil, actual Potion use and TM35 Flamethrower teaching, native
+Save, fresh native Continue of both reconciled snapshots, and escrow
+restoration of unsupported H&S TM51 Roost. See
+[XGBA_TARDIS_MACHINE_BAG.md](XGBA_TARDIS_MACHINE_BAG.md). The other
+campaigns, full roster/boxes/general inventory, and Android remain open.
