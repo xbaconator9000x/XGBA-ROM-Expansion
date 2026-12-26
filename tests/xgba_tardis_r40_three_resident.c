@@ -1,4 +1,4 @@
-/* R40 UNCOMPILED source diagnostic. Do not enable in production. */
+/* Resident diagnostic; hosted source compile only. Do not enable in production. */
 #define main coordinator_main
 #include "../integration/mgba/xgba_tardis_coordinator.c"
 #undef main
@@ -19,13 +19,13 @@ static void showhash(const char *label,const uint8_t *buf){
 }
 static void play(struct World *w,const char *path,unsigned target,unsigned gen,unsigned prior_save){
  FILE *f=fopen(path,"r");need(f!=NULL,"controller input missing");
- char op;unsigned n,actual=prior_save,requests=0;struct XgbaTardisRequest q;
+ char op;unsigned n,actual=prior_save,requests=0;struct XgbaTardisRequest q;uint8_t last_saved[32]={0};
  while(fscanf(f," %c %u",&op,&n)==2){
   if(op=='p')continue;
   if(op=='s'){
    uint8_t *raw=flash_now(w);const uint8_t *b=native_section(raw,0,0x08012025u);
    need(b&&rd32(b+0xffc)>actual,"ordinary native Save did not advance");
-   actual=rd32(b+0xffc);showhash("native saved checkpoint",raw);free(raw);continue;
+   actual=rd32(b+0xffc);XgbaProviderSha256(raw,FLASH,last_saved);showhash("native saved checkpoint",raw);free(raw);continue;
   }
   unsigned key=op=='i'?0:op=='a'?1:op=='b'?2:op=='t'?8:op=='r'?16:op=='l'?32:op=='u'?64:op=='d'?128:512;
   need(key<512&&n&&n<=2500,"invalid native input");
@@ -33,6 +33,7 @@ static void play(struct World *w,const char *path,unsigned target,unsigned gen,u
    hidden_frames(w,key,1);
    if(XgbaTardisTake(&w->device,&q)){
     need(actual>prior_save,"ordinary native Save required before travel");
+    uint8_t *audit=flash_now(w),hash[32];XgbaProviderSha256(audit,FLASH,hash);free(audit);need(!memcmp(hash,last_saved,32),"native Flash drift after explicit checkpoint");
     need(!requests++&&target&&q.target==target&&q.generation==gen&&!memcmp(q.source_sha256,w->digest,32),"unexpected or invalid native request");
     need(!XgbaTardisTake(&w->device,&q),"duplicate native request");
     printf("PASS authenticated native request target=%u generation=%u\n",target,gen);fflush(stdout);
@@ -42,6 +43,7 @@ static void play(struct World *w,const char *path,unsigned target,unsigned gen,u
  }
  need(feof(f)&&!ferror(f)&&!fclose(f),"bad controller input");
  need(!target&&actual>prior_save,"no native request or save witnessed");
+ uint8_t *audit=flash_now(w),hash[32];XgbaProviderSha256(audit,FLASH,hash);free(audit);need(!memcmp(hash,last_saved,32),"native Flash drift after explicit prewarm checkpoint");
 }
 static uint8_t *stage_pair(const char *dir,const char *bridge,unsigned generation,const char *source,const char *target,const uint8_t *from,const uint8_t *to){
  char a[256],b[256],out[256],state[256],candidate[256],g[20];
@@ -55,15 +57,20 @@ static uint8_t *stage_pair(const char *dir,const char *bridge,unsigned generatio
  int status;need(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0,"shared bridge refused");
  return input(out,FLASH);
 }
-static void commit_pair(const char *dir,struct World *w,const uint8_t *prior,const uint8_t *next,const struct LivePlan *plan){
- char a[256],b[256];snprintf(a,sizeof(a),"%s/candidate",dir);snprintf(b,sizeof(b),"%s/state",dir);
- uint8_t rtc[16],newrtc[16];int n=rtc_snapshot(w,rtc);need(n>=0,"old RTC unavailable");
- bool ok=w->core->savedataRestore(w->core,next,FLASH,true)&&apply_plan(w->core,plan,true);
- uint8_t *audit=flash_now(w);
- ok=ok&&!memcmp(audit,next,FLASH)&&rtc_snapshot(w,newrtc)==n&&(!n||!memcmp(rtc,newrtc,n));free(audit);
- if(!ok||rename(a,b)){
-  need(w->core->savedataRestore(w->core,prior,FLASH,true)&&apply_plan(w->core,plan,false),"rollback failed");fail("commit refused; rolled back");
- }
+#include <fcntl.h>
+#include "xgba_tardis_r43_transaction.h"
+struct R43Native {struct World *w;const uint8_t *prior,*next;const struct LivePlan *plan;uint8_t rtc[16];int rtc_len,dirfd;struct stat staged;uint8_t candidate_sha[32];};
+static bool r43_same_candidate(const struct stat*a,const struct stat*b){return S_ISREG(a->st_mode)&&S_ISREG(b->st_mode)&&a->st_dev==b->st_dev&&a->st_ino==b->st_ino&&a->st_size==b->st_size&&a->st_mtim.tv_sec==b->st_mtim.tv_sec&&a->st_mtim.tv_nsec==b->st_mtim.tv_nsec&&a->st_ctim.tv_sec==b->st_ctim.tv_sec&&a->st_ctim.tv_nsec==b->st_ctim.tv_nsec;}
+static bool r43_candidate(struct R43Native*x,struct stat*out,uint8_t sha[32]){int fd=openat(x->dirfd,"candidate",O_RDONLY|O_NOFOLLOW);if(fd<0)return false;struct stat end;bool ok=!fstat(fd,out)&&S_ISREG(out->st_mode)&&out->st_size>0&&out->st_size<=4*1024*1024;uint8_t *data=ok?malloc((size_t)out->st_size):NULL;ok=ok&&data;size_t done=0;while(ok&&done<(size_t)out->st_size){ssize_t n=read(fd,data+done,(size_t)out->st_size-done);if(n<0&&errno==EINTR)continue;if(n<=0){ok=false;break;}done+=(size_t)n;}if(ok)ok=!fsync(fd)&&!fstat(fd,&end)&&r43_same_candidate(out,&end);if(ok)XgbaProviderSha256(data,done,sha);free(data);return close(fd)==0&&ok;}
+static bool r43_ready(void *arg){struct R43Native*x=arg;return x->dirfd>=0&&x->rtc_len>=0&&x->rtc_len<=16&&r43_candidate(x,&x->staged,x->candidate_sha);}
+static bool r43_verify(void *arg,bool forward){struct R43Native*x=arg;struct mCore*c=x->w->core;void *actual=NULL;size_t n=c->savedataClone(c,&actual);uint8_t rtc[16];bool ok=actual&&n==FLASH&&!memcmp(actual,forward?x->next:x->prior,FLASH)&&rtc_snapshot(x->w,rtc)==x->rtc_len&&(!x->rtc_len||!memcmp(rtc,x->rtc,x->rtc_len));free(actual);for(size_t i=0;i<x->plan->n;i++)if(c->busRead8(c,x->plan->bytes[i].addr)!=(forward?x->plan->bytes[i].after:x->plan->bytes[i].before))ok=false;return ok;}
+static bool r43_flash(void *arg,bool forward){struct R43Native*x=arg;return x->w->core->savedataRestore(x->w->core,forward?x->next:x->prior,FLASH,true);}
+static bool r43_ram(void *arg,bool forward){struct R43Native*x=arg;return apply_plan(x->w->core,x->plan,forward);}
+static enum R43Publish r43_publish(void *arg){struct R43Native*x=arg;struct stat st,at;uint8_t sha[32];if(!r43_candidate(x,&st,sha)||!r43_same_candidate(&st,&x->staged)||memcmp(sha,x->candidate_sha,32)||fstatat(x->dirfd,"candidate",&at,AT_SYMLINK_NOFOLLOW)||!r43_same_candidate(&st,&at)||renameat(x->dirfd,"candidate",x->dirfd,"state"))return R43_PUBLISH_FAILED;return fsync(x->dirfd)==0?R43_PUBLISH_DURABLE:R43_PUBLISH_UNSYNCED;}
+static void commit_pair(const char *dir,struct World*w,const uint8_t*prior,const uint8_t*next,const struct LivePlan*plan){
+ struct R43Native x={.w=w,.prior=prior,.next=next,.plan=plan,.dirfd=open(dir,O_RDONLY|O_DIRECTORY)};x.rtc_len=rtc_snapshot(w,x.rtc);
+ static const struct R43Ops ops={r43_ready,r43_verify,r43_flash,r43_ram,r43_publish};enum R43Commit outcome=r43_transaction(&ops,&x);if(x.dirfd>=0)close(x.dirfd);
+ switch(outcome){case R43_COMMITTED:return;case R43_PRECHECK_FAILED:fail("stale destination or candidate precheck; no mutation");case R43_RESTORED:fail("commit refused; verified native rollback");case R43_ROLLBACK_FAILED:fail("rollback could not be verified; fatal stop");case R43_PUBLISHED_UNSYNCED:fail("canonical rename succeeded but directory durability uncertain; fatal stop");}fail("unknown transaction result");
 }
 #include "xgba_tardis_ee_r40_live_adapter.h"
 static void r40_dormant(struct World *w,const uint8_t *expected){

@@ -15,3 +15,5 @@ R39: exact native opening and ordinary generation-1 Save at (5,9), then native p
 R41: [hosted source gate](R41-hosted-source-gate.md) runs a branch-only source suite and public-mGBA compile/link with ROM-free Hoenn/Johto live-plan mock guards. Native gameplay still needs exact local user inputs; no private assets are transferred.
 
 R41 hosted run 51927390821 passed both jobs: actual pinned mGBA linked both diagnostic executables; synthetic Hoenn/Johto apply/rollback guards passed; 152/169 Python tests passed (17 private-fixture skips), Node dialogue test passed. R42 strengthens full native Flash bank/checksum validation with additional mock guards. See R42-native-bank-guard.md. Actual multiworld gameplay remains pending.
+
+R43 adds [transaction and ordinary Save witness guards](R43-transaction-guard.md): independent precheck/readback, both rollback attempts, checksummed candidate publication and post-rename fail-stop. Branch-only hosted test compiles actual diagnostic and runs ROM-free injected failures. R42 hosted both jobs passed (run 51927841096); R43 results pending until hosted verification.

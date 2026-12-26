@@ -1,0 +1,10 @@
+# R43 resident travel transaction guard (source-only)
+ 
+The local cloud again attached read-only. R42 hosted compile and checksummed mock planner passed, but the real three-world run still requires exact local game files. This new source batch strengthens the diagnostic's live transaction and last-Save witness, rather than repeating the earlier compile.
+
+- Before mutation, re-read complete destination Flash, old RTC and planned changed RAM bytes; inspect and SHA256 the staged canonical candidate (regular file, no symlink, 4 MiB bounded, fsync). Recheck candidate exact bytes, inode, size and mtime/ctime immediately before rename.
+- Write new Flash, write/re-read planned native RAM, independently verify complete Flash, RTC and all planned changed bytes, then publish the ledger by atomic rename in the private directory and sync directory. Re-read failure does not exit before rollback.
+- On any pre-publish failure, attempt BOTH Flash and RAM rollback independently, then verify the old Flash, RTC and changed plan bytes. Unverified rollback is fatal. If rename succeeded but directory sync failed, do not roll the native session back against the potentially published new ledger; fail-stop. This is not a claim of crash-atomic persistence of volatile emulator state.
+- Bind the explicit ordinary native Save hash to the consumed authenticated mailbox or completed prewarm, refusing an unwitnessed Flash change. This does not prove no unsaved RAM mutation; native controller and canonical bridge still required.
+
+New test uses the actual injected transaction helper, 12 ROM-free C cases: success, ready/stale precheck, partial Flash/RAM writes, failed readback, publication failure, verified rollback, rollback failures, RTC drift and uncertain post-rename publication. Agent independently executed 11 fault traces in V8; hosted C compile and actual test result must be verified separately. No private assets, native gameplay, or full seven-world claim. The diagnostic remains opt-in, not production.

@@ -1,0 +1,15 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "xgba_tardis_r43_transaction.h"
+enum Fault {NOFAULT=0,READY=1,STALE=2,FLASH_FAIL=4,RAM_FAIL=8,READBACK=16,PUBLISH_FAIL=32,UNSYNCED=64,FLASH_ROLLBACK=128,RAM_ROLLBACK=256,RTC_DRIFT=512};
+struct Mock{unsigned fault;int flash,ram,rtc,ledger;char trace[32];size_t n;};
+static void must(bool ok,const char *why){if(!ok){fprintf(stderr,"FAIL %s\n",why);exit(2);}}
+static void logop(struct Mock*m,char x){must(m->n+1<sizeof(m->trace),"trace bounds");m->trace[m->n++]=x;m->trace[m->n]=0;}
+static bool ready(void *arg){struct Mock*m=arg;logop(m,'P');return !(m->fault&READY);}
+static bool verify(void *arg,bool forward){struct Mock*m=arg;logop(m,forward?'V':'v');return m->flash==(int)forward&&m->ram==(int)forward&&m->rtc==7&&m->ledger==0&&!(forward&&(m->fault&READBACK));}
+static bool flash(void *arg,bool forward){struct Mock*m=arg;logop(m,forward?'F':'f');if(forward&&(m->fault&RTC_DRIFT))m->rtc=8;if((forward&&(m->fault&FLASH_FAIL))||(!forward&&(m->fault&FLASH_ROLLBACK))){m->flash=2;return false;}m->flash=forward;return true;}
+static bool ram(void *arg,bool forward){struct Mock*m=arg;logop(m,forward?'R':'r');if((forward&&(m->fault&RAM_FAIL))||(!forward&&(m->fault&RAM_ROLLBACK))){m->ram=2;return false;}m->ram=forward;return true;}
+static enum R43Publish publish(void *arg){struct Mock*m=arg;logop(m,'C');if(m->fault&PUBLISH_FAIL)return R43_PUBLISH_FAILED;m->ledger=1;return m->fault&UNSYNCED?R43_PUBLISH_UNSYNCED:R43_PUBLISH_DURABLE;}
+static void run(unsigned fault,enum R43Commit expected,const char *trace){struct Mock m={.fault=fault,.rtc=7};if(fault&STALE)m.ram=2;const struct R43Ops ops={ready,verify,flash,ram,publish};enum R43Commit result=r43_transaction(&ops,&m);must(result==expected,"result mismatch");must(!strcmp(m.trace,trace),"operation sequence mismatch");if(expected==R43_RESTORED)must(!m.flash&&!m.ram&&!m.ledger&&m.rtc==7,"verified rollback mismatch");if(expected==R43_COMMITTED||expected==R43_PUBLISHED_UNSYNCED)must(m.flash==1&&m.ram==1&&m.ledger==1&&m.rtc==7,"new state/ledger mismatch");if(expected==R43_ROLLBACK_FAILED)must(!m.ledger,"published after failed rollback");if(expected==R43_PRECHECK_FAILED)must(m.flash==0&&m.ram==((fault&STALE)?2:0)&&m.ledger==0&&m.rtc==7,"precheck changed state");}
+int main(void){run(NOFAULT,R43_COMMITTED,"PvFRVC");run(READY,R43_PRECHECK_FAILED,"P");run(STALE,R43_PRECHECK_FAILED,"Pv");run(FLASH_FAIL,R43_RESTORED,"PvFfrv");run(RAM_FAIL,R43_RESTORED,"PvFRfrv");run(READBACK,R43_RESTORED,"PvFRVfrv");run(PUBLISH_FAIL,R43_RESTORED,"PvFRVCfrv");run(PUBLISH_FAIL|FLASH_ROLLBACK,R43_ROLLBACK_FAILED,"PvFRVCfrv");run(PUBLISH_FAIL|RAM_ROLLBACK,R43_ROLLBACK_FAILED,"PvFRVCfrv");run(RTC_DRIFT,R43_ROLLBACK_FAILED,"PvFRVfrv");run(UNSYNCED,R43_PUBLISHED_UNSYNCED,"PvFRVC");must(r43_transaction(NULL,NULL)==R43_PRECHECK_FAILED,"null ops accepted");puts("PASS 12 ROM-free transaction cases: ordered precheck, partial failures, readback, verified rollback, fatal failure and post-rename uncertainty");return 0;}
