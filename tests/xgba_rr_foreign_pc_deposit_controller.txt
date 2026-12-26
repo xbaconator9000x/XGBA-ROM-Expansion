@@ -1,0 +1,174 @@
+step - 900
+step Start 15
+step - 60
+step A 8
+step - 140
+step A 12
+step - 75
+step A 10
+step - 155
+step A 10
+step - 395
+shot start.ppm
+dump start.bin
+step Left 144
+step - 30
+shot walk1.ppm
+step Up 80
+step - 30
+shot walk2.ppm
+step Right 16
+step - 20
+step Up 160
+step - 60
+shot route1.ppm
+step Up 64
+step - 40
+shot route2.ppm
+step Left 64
+step - 30
+step Up 128
+step - 30
+shot route3.ppm
+step - 220
+shot enc1.ppm
+tap A 2
+step - 200
+shot command.ppm
+step Right 8
+step - 30
+step Down 8
+step - 30
+step A 8
+step - 180
+tap A 2
+step - 100
+shot field1.ppm
+step Up 80
+step - 30
+shot route4.ppm
+step Right 96
+step - 30
+step Up 96
+step - 40
+shot route5.ppm
+step Left 64
+step - 30
+step Up 80
+step - 30
+shot route6.ppm
+step Right 112
+step - 30
+step Up 128
+step - 30
+shot route7.ppm
+step - 200
+tap A 2
+step - 200
+step Right 8
+step - 30
+step Down 8
+step - 30
+step A 8
+step - 180
+tap A 2
+step - 100
+shot field2.ppm
+step Up 128
+step - 60
+shot route8.ppm
+step Up 96
+step - 40
+shot route9.ppm
+step Left 96
+step - 30
+step Up 80
+step - 90
+shot viridian.ppm
+step Up 160
+step - 30
+step Right 48
+step - 30
+shot center-site.ppm
+step Left 80
+step - 30
+step Up 64
+step - 30
+step Right 80
+step - 30
+shot center-site2.ppm
+step Up 16
+step - 150
+shot center.ppm
+step Right 112
+step - 30
+step Up 16
+step - 30
+shot pc-site.ppm
+step A 8
+step - 100
+shot pc-open.ppm
+tap A 5
+step - 100
+shot center-after.ppm
+step Up 48
+step - 30
+shot pc-walk1.ppm
+step Right 64
+step - 30
+step Up 48
+step - 30
+shot pc-facing.ppm
+step A 8
+step - 100
+shot pc-dialogue.ppm
+tap A 2
+step - 120
+shot pc-menu.ppm
+tap A 2
+step - 100
+shot storage-menu.ppm
+step Down 8
+step - 30
+step A 8
+step - 100
+shot deposit-mode.ppm
+step Right 8
+step - 30
+shot rowlet-select.ppm
+step A 8
+step - 60
+shot rowlet-menu.ppm
+step A 8
+step - 120
+shot store-target.ppm
+step A 8
+step - 100
+shot stored.ppm
+dump deposited.bin
+tap B 5
+step - 160
+shot after-pc.ppm
+tap B 3
+step - 100
+shot pc-closed.ppm
+step Start 8
+step - 60
+shot save-menu.ppm
+step Down 8
+step - 20
+step Down 8
+step - 20
+step Down 8
+step - 20
+shot save-select.ppm
+step A 8
+step - 80
+step A 8
+step - 100
+step A 8
+step - 900
+shot saved-deposit.ppm
+flash deposited-normal.sav
+dump saved-deposit.bin
+quit

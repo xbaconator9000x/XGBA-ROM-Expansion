@@ -211,3 +211,9 @@ add_executable(xgba-ghost-evolved-rr-resident "${XGBA_ROOT}/tests/xgba_ghost_evo
 target_link_libraries(xgba-ghost-evolved-rr-resident PRIVATE mgba)
 target_compile_definitions(xgba-ghost-evolved-rr-resident PRIVATE ${_mgba_defs})
 target_include_directories(xgba-ghost-evolved-rr-resident PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# Exact private Radical Red native PC custody witness.
+add_executable(xgba-rr-foreign-pc "${XGBA_ROOT}/tests/xgba_rr_foreign_pc_probe.c")
+target_link_libraries(xgba-rr-foreign-pc PRIVATE mgba)
+target_compile_definitions(xgba-rr-foreign-pc PRIVATE ${_mgba_defs})
+target_include_directories(xgba-rr-foreign-pc PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")

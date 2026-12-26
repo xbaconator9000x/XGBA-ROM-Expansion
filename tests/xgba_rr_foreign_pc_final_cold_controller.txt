@@ -1,0 +1,34 @@
+step - 900
+step Start 15
+step - 60
+step A 8
+step - 140
+step A 12
+step - 75
+step A 10
+step - 155
+step A 10
+step - 395
+shot cold-field.ppm
+dump cold-withdrawn.bin
+unchanged
+step Start 8
+step - 60
+step A 8
+step - 100
+shot party.ppm
+step Right 8
+step - 30
+step A 8
+step - 60
+step A 8
+step - 180
+shot summary.ppm
+step Right 8
+step - 100
+shot stats.ppm
+step Right 8
+step - 100
+shot moves.ppm
+unchanged
+quit

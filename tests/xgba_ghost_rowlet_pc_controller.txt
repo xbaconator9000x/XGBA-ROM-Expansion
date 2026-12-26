@@ -1,0 +1,262 @@
+step - 300
+step Start 1
+step - 30
+tap A 1
+step - 180
+tap A 8
+step - 600
+tap A 12
+step - 600
+tap B 6
+step - 100
+shot laboratory.ppm
+dump ghost-cold.bin
+unchanged
+step Down 96
+step - 180
+shot pallet.ppm
+step Left 144
+step - 30
+shot pallet-walk.ppm
+step Up 240
+step - 90
+shot route1.ppm
+step Left 32
+step - 30
+step Up 64
+step - 30
+shot path.ppm
+step Left 32
+step - 20
+step Up 64
+step - 20
+step Right 80
+step - 20
+step Up 64
+step - 30
+step Right 64
+step - 20
+step Up 80
+step - 90
+shot ghost-route1.ppm
+step Up 64
+step - 40
+step Left 64
+step - 30
+step Up 128
+step - 60
+shot ghost-route2.ppm
+step - 240
+tap A 2
+step - 200
+shot ghost-battle-command.ppm
+step Right 8
+step - 30
+step Down 8
+step - 30
+step A 8
+step - 180
+tap A 2
+step - 100
+shot ghost-field1.ppm
+step Up 112
+step - 50
+shot ghost-route3.ppm
+step Right 96
+step - 30
+step Up 96
+step - 40
+step Left 48
+step - 30
+step Up 64
+step - 30
+shot ghost-route4.ppm
+step - 200
+tap A 2
+step - 200
+step Right 8
+step - 30
+step Down 8
+step - 30
+step A 8
+step - 180
+tap A 2
+step - 100
+shot ghost-field2.ppm
+step Up 80
+step - 30
+shot ghost-route5.ppm
+step Left 48
+step - 30
+step Up 64
+step - 30
+step Right 96
+step - 30
+step Up 224
+step - 60
+shot ghost-route6.ppm
+step - 200
+tap A 2
+step - 200
+step Right 8
+step - 30
+step Down 8
+step - 30
+step A 8
+step - 180
+tap A 2
+step - 100
+shot ghost-field3.ppm
+step Up 192
+step - 50
+shot ghost-route7.ppm
+step Right 32
+step - 20
+step Up 176
+step - 40
+shot ghost-route8.ppm
+step Left 128
+step - 30
+step Up 48
+step - 90
+shot ghost-viridian.ppm
+step Up 112
+step - 30
+step Left 80
+step - 30
+step Up 32
+step - 30
+step Right 144
+step - 30
+step Up 48
+step - 150
+shot ghost-center.ppm
+step Left 32
+step - 30
+step Up 32
+step - 30
+shot ghost-center-path.ppm
+tap A 12
+step - 180
+shot ghost-phone.ppm
+tap A 30
+step - 180
+shot ghost-phone2.ppm
+tap A 8
+step - 100
+step Left 32
+step - 30
+step Up 32
+step - 30
+shot ghost-center-cross.ppm
+step Left 48
+step - 30
+step Up 32
+step - 30
+shot ghost-center-cross2.ppm
+step Left 80
+step - 30
+step Up 32
+step - 30
+shot ghost-center-cross3.ppm
+step Right 304
+step - 30
+shot ghost-center-east.ppm
+step Left 32
+step - 20
+step Down 32
+step - 20
+step Right 160
+step - 30
+step Up 32
+step - 30
+shot ghost-center-cross4.ppm
+step Right 144
+step - 30
+step Up 48
+step - 150
+shot ghost-center-enter.ppm
+step Up 160
+step - 40
+shot ghost-pc-room.ppm
+step Down 32
+step - 30
+step Right 112
+step - 30
+step Up 8
+step - 30
+shot ghost-pc-site.ppm
+step A 8
+step - 100
+shot ghost-pc-open.ppm
+tap A 2
+step - 120
+tap A 2
+step - 100
+shot ghost-storage-menu.ppm
+tap A 3
+step - 100
+shot ghost-storage-menu2.ppm
+step A 8
+step - 120
+shot ghost-withdraw-mode.ppm
+step Right 8
+step - 30
+shot ghost-rowlet-box.ppm
+step A 8
+step - 60
+shot ghost-withdraw-menu.ppm
+step A 8
+step - 100
+shot ghost-withdrawn.ppm
+dump ghost-withdrawn.bin
+tap B 5
+step - 160
+tap B 3
+step - 100
+step Start 8
+step - 60
+shot ghost-start-menu.ppm
+step Down 8
+step - 30
+step A 8
+step - 100
+shot ghost-party.ppm
+step Right 8
+step - 30
+step A 8
+step - 60
+step A 8
+step - 180
+shot ghost-summary.ppm
+step Right 8
+step - 100
+shot ghost-stats.ppm
+step Right 8
+step - 100
+shot ghost-moves.ppm
+tap B 8
+step - 100
+step Start 8
+step - 60
+shot ghost-save-menu.ppm
+step Start 8
+step - 60
+shot ghost-save-menu2.ppm
+step Down 8
+step - 20
+step Down 8
+step - 20
+step Down 8
+step - 20
+shot ghost-save-select.ppm
+step A 8
+step - 80
+step A 8
+step - 100
+step A 8
+step - 900
+shot ghost-saved.ppm
+flash ghost-withdrawn-normal.sav
+dump ghost-saved.bin
+quit

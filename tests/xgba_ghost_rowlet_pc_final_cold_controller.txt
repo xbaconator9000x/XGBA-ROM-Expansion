@@ -1,0 +1,36 @@
+step - 300
+step Start 1
+step - 30
+tap A 1
+step - 180
+tap A 8
+step - 600
+tap A 12
+step - 600
+tap B 6
+step - 100
+shot field.ppm
+dump cold.bin
+unchanged
+step Start 8
+step - 60
+step Down 8
+step - 30
+step A 8
+step - 100
+shot party.ppm
+step Right 8
+step - 30
+step A 8
+step - 60
+step A 8
+step - 180
+shot summary.ppm
+step Right 8
+step - 100
+shot stats.ppm
+step Right 8
+step - 100
+shot moves.ppm
+unchanged
+quit
