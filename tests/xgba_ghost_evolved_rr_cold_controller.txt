@@ -1,0 +1,31 @@
+step - 900
+step Start 15
+step - 60
+step A 8
+step - 140
+step A 12
+step - 75
+step A 10
+step - 155
+step A 10
+step - 395
+shot town.ppm
+step Start 8
+step - 60
+step A 8
+step - 90
+shot party.ppm
+dump native.bin
+unchanged
+step A 8
+step - 60
+step A 8
+step - 180
+shot summary.ppm
+step Right 8
+step - 100
+shot stats.ppm
+step Right 8
+step - 100
+shot moves.ppm
+quit

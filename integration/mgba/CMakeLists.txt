@@ -205,3 +205,9 @@ add_executable(xgba-ghost-postbattle-rr-resident "${XGBA_ROOT}/tests/xgba_ghost_
 target_link_libraries(xgba-ghost-postbattle-rr-resident PRIVATE mgba)
 target_compile_definitions(xgba-ghost-postbattle-rr-resident PRIVATE ${_mgba_defs})
 target_include_directories(xgba-ghost-postbattle-rr-resident PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# Exact private evolved Quilava -> origin RR resident continuation.
+add_executable(xgba-ghost-evolved-rr-resident "${XGBA_ROOT}/tests/xgba_ghost_evolved_rr_resident.c")
+target_link_libraries(xgba-ghost-evolved-rr-resident PRIVATE mgba)
+target_compile_definitions(xgba-ghost-evolved-rr-resident PRIVATE ${_mgba_defs})
+target_include_directories(xgba-ghost-evolved-rr-resident PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
