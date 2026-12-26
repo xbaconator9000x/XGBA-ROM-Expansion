@@ -195,3 +195,7 @@ add_executable(xgba-rr-resident-town "${XGBA_ROOT}/tests/xgba_rr_resident_town_p
 target_link_libraries(xgba-rr-resident-town PRIVATE mgba)
 target_compile_definitions(xgba-rr-resident-town PRIVATE ${_mgba_defs})
 target_include_directories(xgba-rr-resident-town PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+add_executable(xgba-ghost-foreign-summary "${XGBA_ROOT}/tests/xgba_ghost_foreign_summary_probe.c")
+target_link_libraries(xgba-ghost-foreign-summary PRIVATE mgba)
+target_compile_definitions(xgba-ghost-foreign-summary PRIVATE ${_mgba_defs})
+target_include_directories(xgba-ghost-foreign-summary PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")

@@ -32,7 +32,7 @@ def place(raw,rr,target):
     put16(o,q+0xff6,checksum(o[q:q+RR_LAYOUT[1][1]]));checked_sections(o,RR_LAYOUT)
     return bytes(o)
 
-def build(h,gg,mono,rr,art,ghost_pallet,native,orig,town,decoder,cat,tc,party_icon=False):
+def build(h,gg,mono,rr,art,ghost_pallet,native,orig,town,decoder,cat,tc,party_icon=False,foreign_return=None):
     if cat.exists():catalogue=cat/'manifest.json'
     elif party_icon:catalogue=build_shared({**ghost_pages(gg),**mono_pages(mono),**extract_icon(gg)},cat)
     else:catalogue=build_catalog(gg,mono,cat)
@@ -57,11 +57,21 @@ def build(h,gg,mono,rr,art,ghost_pallet,native,orig,town,decoder,cat,tc,party_ic
     check(gs[q+0x8e0+24:q+0x8e0+40]==g[obj+24:obj+40],'Ghost native saved phonebox template')
     gs[q+0x8e0+40:q+0x8e0+44]=g[obj+40:obj+44]
     put16(gs,q+0xff6,checksum(gs[q:q+FR_LAYOUT[1][1]]));checked_sections(gs,FR_LAYOUT)
-    return [('ghost-cartridge',g),('ghost-native-card-at-box',bytes(gs)),('rr-cartridge',target),('rr-native-town-seed',seed),('rr-proposed-party',bytes(o))]
+    images=[('ghost-cartridge',g),('ghost-native-card-at-box',bytes(gs)),('rr-cartridge',target),('rr-native-town-seed',seed),('rr-proposed-party',bytes(o))]
+    if foreign_return is not None:
+        from xgba_ghost_foreign_cyndaquil import source_pages,bind,project
+        fc,rrsave=foreign_return
+        check(party_icon,'full reverse diagnostic requires exact icon-enabled R65 source')
+        if not fc.exists():build_shared(source_pages(rr),fc)
+        mf=fc/'manifest.json'
+        images[0]=('ghost-expanded-cartridge',bind(gg,g,mf))
+        images.append(('ghost-proposed-two-party-return',project(bytes(gs),rrsave,gg,mf)))
+    return images
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for n in ('hns','ghost','monomyth','rr','art','ghost_pallet','ghost_acquired','rrseed','rrtown','decoder','catalog','toolchain','probe'):p.add_argument(n,type=Path)
-    p.add_argument('--party-icon',action='store_true');a=p.parse_args()
-    images=build(*(getattr(a,n).read_bytes() for n in ('hns','ghost','monomyth','rr')),a.art,*(getattr(a,n).read_bytes() for n in ('ghost_pallet','ghost_acquired','rrseed','rrtown')),a.decoder,a.catalog,a.toolchain,party_icon=a.party_icon)
+    p.add_argument('--party-icon',action='store_true');p.add_argument('--foreign-catalogue',type=Path);p.add_argument('--rr-return-save',type=Path);a=p.parse_args()
+    check(bool(a.foreign_catalogue)==bool(a.rr_return_save),'both private foreign return inputs required')
+    images=build(*(getattr(a,n).read_bytes() for n in ('hns','ghost','monomyth','rr')),a.art,*(getattr(a,n).read_bytes() for n in ('ghost_pallet','ghost_acquired','rrseed','rrtown')),a.decoder,a.catalog,a.toolchain,party_icon=a.party_icon,foreign_return=(a.foreign_catalogue,a.rr_return_save.read_bytes()) if a.foreign_catalogue else None)
     raise SystemExit(run_probe(a.probe,images))

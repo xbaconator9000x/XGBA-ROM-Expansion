@@ -87,12 +87,28 @@ static void commit_native(struct World*source,struct World*dest,const uint8_t*ne
  if(!ok){bool restored=d->savedataRestore(d,dest->flash,FLASH,true)&&apply_plan(d,&plan,false)&&flash_eq(dest,dest->flash);need(restored,"native rollback failed");fail("native commit rejected and restored");}
  puts("PASS AUTHENTICATED LIVE FOREIGN ROWLET TRANSFER original PID/OT preserved; original local Cyndaquil retained slot2");
 }
+static void commit_ghost_return(struct World*dest,const uint8_t*next,const uint8_t*rr){
+ struct mCore*d=dest->core;const uint8_t*old=native_section(dest->flash,1,0x08012025u),*nn=native_section(next,1,0x08012025u),*src=native_section(rr,1,0x08012025u);
+ need(old&&nn&&src&&rd32(old+0x34)==1&&rd32(nn+0x34)==2&&rd32(src+0x34)==2,"reverse projected party counts");
+ need(!memcmp(old+0x38,nn+0x38,100)&&!memcmp(src+0x9c,nn+0x9c,8),"reverse full identity drift");
+ uint32_t db=d->busRead32(d,0x03005008);need(db>=0x02000000&&db<0x0203f000,"Ghost native save block");
+ need(flash_eq(dest,dest->flash)&&d->busRead8(d,0x02024029)==1,"Ghost destination stale");
+ struct LivePlan plan={0};
+ for(unsigned j=0;j<4;j++)need(append_change(d,&plan,db+0x34+j,old[0x34+j],nn[0x34+j]),"Ghost party count stale");
+ need(append_change(d,&plan,0x02024029,1,2),"Ghost live count stale");
+ for(unsigned j=0;j<600;j++)need(append_change(d,&plan,db+0x38+j,old[0x38+j],nn[0x38+j])&&append_change(d,&plan,0x02024284+j,old[0x38+j],nn[0x38+j]),"Ghost party alias stale");
+ bool ok=d->savedataRestore(d,next,FLASH,true)&&apply_plan(d,&plan,true)&&flash_eq(dest,next)&&memeq(d,0x02024284,nn+0x38,600)&&memeq(d,db+0x38,nn+0x38,600);
+ if(!ok){bool restored=d->savedataRestore(d,dest->flash,FLASH,true)&&apply_plan(d,&plan,false)&&flash_eq(dest,dest->flash);need(restored,"Ghost reverse rollback failed");fail("Ghost reverse commit rejected and restored");}
+ puts("PASS FULL TWO-CARD LIVE GHOST RETURN PROJECTION: original Rowlet exact; Cyndaquil origin PID/OT retained");
+}
 int main(int argc,char**argv){
- if(argc!=11)return 2;mLogSetDefaultLogger(&logger);setvbuf(stdout,NULL,_IOLBF,0);
+ if(argc!=11&&argc!=13)return 2;mLogSetDefaultLogger(&logger);setvbuf(stdout,NULL,_IOLBF,0);
  struct World g={0},r={0};g.rom=input(argv[1],32u<<20);g.flash=input(argv[2],FLASH);
  r.rom=input(argv[3],32u<<20);r.flash=input(argv[4],FLASH);uint8_t*next=input(argv[5],FLASH);
- const uint8_t*inputs[]={g.rom,g.flash,r.rom,r.flash,next};size_t sizes[]={32u<<20,FLASH,32u<<20,FLASH,FLASH};
- for(unsigned i=0;i<5;i++)hashcheck(inputs[i],sizes[i],argv[6+i]);
+ uint8_t*ghost_next=argc==13?input(argv[6],FLASH):NULL;
+ const uint8_t*inputs[]={g.rom,g.flash,r.rom,r.flash,next,ghost_next};size_t sizes[]={32u<<20,FLASH,32u<<20,FLASH,FLASH,FLASH};
+ unsigned ninputs=ghost_next?6:5;for(unsigned i=0;i<ninputs;i++)hashcheck(inputs[i],sizes[i],argv[1+ninputs+i]);
+ if(ghost_next){hashcheck(g.rom,32u<<20,"d927cc661dfe1aae8f2a0831b7d632797700e9ad4a6be2177d25056cbf01f4a5");hashcheck(ghost_next,FLASH,"85eac04e5e33d267b4babdfba5f45ab59b2a4aea7cde6bd9257c48dd3a0651a2");}
  g.flash_size=r.flash_size=FLASH;XgbaProviderSha256(g.rom,32u<<20,g.digest);XgbaProviderSha256(r.rom,32u<<20,r.digest);
  mount(&r,6);r.core->rtc.override=RTC_FIXED;r.core->rtc.value=1797991200000LL;warm_rr(&r);
  mount(&g,3);g.core->rtc.override=RTC_FIXED;g.core->rtc.value=1797991200000LL;
@@ -121,7 +137,8 @@ int main(int argc,char**argv){
   /* Explicit private diagnostic only. Production full-party routing must
    * refuse until Cyndaquil has a proven destination binding. Save the entire
    * unmodified native RR Flash before arming this visibly limited route. */
-  if(!strcmp(op,"escrow-return")){
+  if(!strcmp(op,"escrow-return")||!strcmp(op,"full-return")){
+   need((!strcmp(op,"full-return"))==(ghost_next!=NULL),"explicit binding required for full return");
    need(traveled&&active==&r&&!return_armed&&scanf("%4095s",arg)==1,"private return arguments");
    return_flash=flash_now(&r);
    hashcheck(return_flash,FLASH,"2a9f9abb2f1aa07425ce8aad43fdd0b514c0de21b6e355b97618f5c0bfe1f9ec");
@@ -133,13 +150,21 @@ int main(int argc,char**argv){
    need(private_bytes(arg,return_flash,FLASH),"escrow receipt must persist before private route");
    uint8_t *persisted=input(arg,FLASH);need(!memcmp(persisted,return_flash,FLASH),"escrow receipt readback");free(persisted);
    r.device.tardis_walk_phase=0;need(XgbaTardisArm(&r.device,r.digest,1u<<3,2),"arm private escrow route");
-   return_armed=true;puts("LIMITED PRIVATE ESCROW: Cyndaquil and held item retained in exact RR Flash; not native Ghost party");continue;
+   return_armed=true;puts(ghost_next?"PRIVATE TWO-CARD RETURN: RR canonical custody persisted before native projection":"LIMITED PRIVATE ESCROW: Cyndaquil and held item retained in exact RR Flash; not native Ghost party");continue;
   }
   if(!strcmp(op,"return-verify")){
-   need(returned&&active==&g&&r.core->saveState(r.core,return_check)&&!memcmp(return_state,return_check,return_sz)&&flash_eq(&r,return_flash)&&flash_eq(&g,g.flash),"return suspended source/Flash drift");
-   uint32_t sb=g.core->busRead32(g.core,0x03005008);const uint8_t*a=native_section(g.flash,1,0x08012025u);
-   need(a&&rd32(a+0x34)==1&&g.core->busRead8(g.core,0x02024029)==1&&memeq(g.core,0x02024284,a+0x38,600)&&memeq(g.core,sb+0x38,a+0x38,600),"native restored Ghost Rowlet drift");
-   puts("PASS LIMITED NATIVE RETURN: exact Rowlet restored; complete RR source save and both cards retained, Cyndaquil not projected into Ghost");continue;
+   need(returned&&active==&g&&r.core->saveState(r.core,return_check)&&!memcmp(return_state,return_check,return_sz)&&flash_eq(&r,return_flash)&&flash_eq(&g,ghost_next?ghost_next:g.flash),"return suspended source/Flash drift");
+   uint32_t sb=g.core->busRead32(g.core,0x03005008);const uint8_t*a=native_section(ghost_next?ghost_next:g.flash,1,0x08012025u);
+   unsigned count=ghost_next?2:1;need(a&&rd32(a+0x34)==count&&g.core->busRead8(g.core,0x02024029)==count&&memeq(g.core,0x02024284,a+0x38,600)&&memeq(g.core,sb+0x38,a+0x38,600),"native restored Ghost Rowlet drift");
+   puts(ghost_next?"PASS FULL NATIVE RETURN PARTY ALIASES: both records exact, RR source suspended":"PASS LIMITED NATIVE RETURN: exact Rowlet restored; complete RR source save and both cards retained, Cyndaquil not projected into Ghost");continue;
+  }
+  if(!strcmp(op,"ghost-save")){
+   need(ghost_next&&returned&&active==&g&&scanf("%4095s",arg)==1,"Ghost native save receipt arguments");
+   uint8_t*raw=flash_now(&g);const uint8_t*a=native_section(ghost_next,1,0x08012025u),*b=native_section(raw,1,0x08012025u);
+   need(a&&b&&rd32(b+0xffc)>rd32(a+0xffc)&&rd32(b+0x34)==2&&!memcmp(a+0x38,b+0x38,200),"Ghost ordinary Save lost two-party records");
+   uint32_t sb=g.core->busRead32(g.core,0x03005008);
+   need(memeq(g.core,0x02024284,b+0x38,600)&&memeq(g.core,sb+0x38,b+0x38,600)&&r.core->saveState(r.core,return_check)&&!memcmp(return_state,return_check,return_sz)&&flash_eq(&r,return_flash),"Ghost Save aliases or suspended RR drift");
+   need(private_bytes(arg,raw,FLASH),"Ghost normal Save receipt refused");showhash("Ghost ordinary native two-card Save",raw);free(raw);continue;
   }
   if(!strcmp(op,"verify")){need(traveled&&g.core->saveState(g.core,source_check)&&!memcmp(source_state,source_check,source_sz)&&flash_eq(&g,g.flash)&&flash_eq(&r,next),"native source suspension or diagnostic Flash changed");puts("PASS SAME-PROCESS SOURCE SUSPENDED EXACT, NATIVE DESTINATION FLASH EXACT");continue;}
   need(scanf("%4095s %u",arg,&n)==2&&n&&n<=10000,"step args");unsigned key=keymask(arg);need(key!=UINT32_MAX,"key");
@@ -156,6 +181,7 @@ int main(int argc,char**argv){
     r.device.tardis_walk_phase=1;need(box_oam(&r,6)>=0&&box_oam(&g,3)>=0,"reverse exact phonebox missing");
     warp_pulse(&r,6,0,WARP_SWITCH,dir,&idx);return_sz=r.core->stateSize(r.core);return_state=malloc(return_sz);return_check=malloc(return_sz);
     need(return_state&&return_check&&r.core->saveState(r.core,return_state),"suspend RR source");
+    if(ghost_next)commit_ghost_return(&g,ghost_next,return_flash);
     active=&g;returned=true;warp_pulse(&g,3,WARP_SWITCH,WARP_TOTAL,dir,&idx);g.device.tardis_walk_phase=2;
     for(unsigned ef=0;ef<180&&g.device.tardis_inside;ef++){hidden_frames(&g,0,1);if(ef%4==0)next_frame(&g,dir,&idx,16);}
     need(!g.device.tardis_inside,"Ghost walk-out timeout");uint32_t arrived=g.core->busRead32(g.core,0x03005008);
@@ -174,5 +200,5 @@ int main(int argc,char**argv){
   rs_state(active);
  }
  need(traveled,"no authenticated route witnessed");
- g.core->deinit(g.core);r.core->deinit(r.core);free(source_state);free(source_check);free(return_flash);free(return_state);free(return_check);free(g.rom);free(r.rom);free(g.flash);free(r.flash);free(g.lcd);free(r.lcd);free(next);return 0;
+ g.core->deinit(g.core);r.core->deinit(r.core);free(source_state);free(source_check);free(return_flash);free(return_state);free(return_check);free(ghost_next);free(g.rom);free(r.rom);free(g.flash);free(r.flash);free(g.lcd);free(r.lcd);free(next);return 0;
 }
