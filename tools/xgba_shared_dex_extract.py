@@ -98,7 +98,7 @@ def extract(rom,p):
             except ValueError as e:excluded[f'form-{slot}']=str(e)
     audit={'origin':p.origin,'sha256':p.sha,'species':len(definitions),'forms':len(forms),'excluded':{str(k):v for k,v in excluded.items()},'move_refs':len(moveids),'ability_refs':len(abilityids),'evolution_edges':edges,'unresolved_evolution_targets':unresolved,'multi_page_graphics_species':[i for i,d in definitions.items() if any(v['bytes']>2048 for k,v in d['graphics'].items() if 'tiles' in k)],'runtime_bindings':0}
     return pages,audit
-def union(fr,gg,output,*,heart_soul=None):
+def union(fr,gg,output,*,heart_soul=None,monomyth=None):
     a,aa=extract(fr,FR);b,bb=extract(gg,GG);check(not a.keys()&b.keys(),'origin namespace collision');a.update(b)
     for k,v in rowlet_extract(gg).items():
         check(k not in a or a[k]==v,'legacy alias content mismatch');a[k]=v
@@ -108,9 +108,15 @@ def union(fr,gg,output,*,heart_soul=None):
         pages,profile=extract_hns(heart_soul,packed)
         check(not a.keys()&pages.keys(),'origin namespace collision')
         a.update(pages);audit['origins'].append(profile);audit['definitions']+=profile['species']
+    if monomyth is not None:
+        from xgba_shared_dex_monomyth import extract as extract_monomyth
+        pages,profile=extract_monomyth(monomyth,packed)
+        check(not a.keys()&pages.keys(),'origin namespace collision')
+        a.update(pages);audit['origins'].append(profile);audit['definitions']+=profile['species']
     a['xgba.shared-dex.audit.json']=packed(audit);return build(a,output),audit
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for a in ('firered','ghost','output'):p.add_argument(a,type=Path)
     p.add_argument('--heart-soul',type=Path)
-    args=p.parse_args();manifest,audit=union(args.firered.read_bytes(),args.ghost.read_bytes(),args.output,heart_soul=args.heart_soul.read_bytes() if args.heart_soul else None);print(manifest);print(json.dumps(audit,sort_keys=True))
+    p.add_argument('--monomyth',type=Path)
+    args=p.parse_args();manifest,audit=union(args.firered.read_bytes(),args.ghost.read_bytes(),args.output,heart_soul=args.heart_soul.read_bytes() if args.heart_soul else None,monomyth=args.monomyth.read_bytes() if args.monomyth else None);print(manifest);print(json.dumps(audit,sort_keys=True))
