@@ -63,10 +63,10 @@ def _reject_json_constant(value):
     raise ValueError(f"Invalid JSON constant: {value}")
 
 
-def _read_manifest(path: Path):
+def _read_manifest(path: Path, max_bytes=MAX_MANIFEST_BYTES):
     with path.open("rb") as handle:
-        raw = handle.read(MAX_MANIFEST_BYTES + 1)
-    if len(raw) > MAX_MANIFEST_BYTES:
+        raw = handle.read(max_bytes + 1)
+    if len(raw) > max_bytes:
         raise ValueError("Manifest exceeds size limit")
     try:
         text = raw.decode("utf-8")
@@ -123,6 +123,8 @@ def _bounded_integer(value, label, *, allow_zero):
 def load_manifest(
     manifest_path,
     expected_source_identity=None,
+    *,
+    shared_catalogue=False,
 ):
     """Load and validate a v1 manifest and all resource bounds.
 
@@ -133,7 +135,7 @@ def load_manifest(
     path = Path(manifest_path).resolve(strict=True)
     if not path.is_file():
         raise ValueError("Manifest must be a regular file")
-    payload = _read_manifest(path)
+    payload = _read_manifest(path, MAX_MANIFEST_BYTES * (8 if shared_catalogue else 1))
     if not isinstance(payload, dict) or set(payload) != {
         "format", "version", "source_identity", "data_file", "resources"
     }:

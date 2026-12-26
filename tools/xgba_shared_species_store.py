@@ -23,7 +23,7 @@ def build(pages,output):
     with private_create(manifest,text=True) as f:json.dump(dict(format='xgba-resource-manifest',version=1,source_identity=identity(rows),data_file=blob.name,resources=rows),f)
     return manifest
 def load(path):
-    m=load_manifest(path)
+    m=load_manifest(path,shared_catalogue=True)
     rows=[dict(id=r.id,length=r.length,sha256=r.sha256) for r in m.resources.values()]
     expected=identity(rows)
     if (m.source_identity.id,m.source_identity.sha256)!=(expected['id'],expected['sha256']):raise ValueError('shared catalogue identity mismatch')
