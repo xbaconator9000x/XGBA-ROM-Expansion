@@ -1,0 +1,236 @@
+step - 300
+step Start 1
+step - 30
+tap A 1
+step - 180
+tap A 8
+step - 600
+tap A 12
+step - 600
+tap B 6
+step - 100
+shot lab.ppm
+step Start 8
+step - 60
+step A 8
+step - 90
+step Right 8
+step - 30
+step A 8
+step - 60
+step Down 8
+step - 30
+step A 8
+step - 60
+step Left 8
+step - 30
+step A 8
+step - 100
+shot switched.ppm
+tap B 8
+step - 100
+step Down 144
+step - 100
+shot exitlab.ppm
+step Left 32
+step - 20
+step Down 128
+step - 80
+shot exitlab2.ppm
+tap A 5
+step - 240
+shot battle-intro.ppm
+step - 300
+shot battle1.ppm
+tap A 2
+step - 150
+shot battle2.ppm
+step - 200
+shot battle-ready.ppm
+dump before-battle.bin
+step A 8
+step - 30
+shot move-select.ppm
+step A 8
+step - 200
+shot tackle.ppm
+dump tackle.bin
+tap A 2
+step - 180
+shot turn1.ppm
+dump turn1.bin
+tap A 4
+step - 100
+shot next-ready.ppm
+tap A 2
+step - 100
+shot menu-again.ppm
+step A 8
+step - 30
+step Right 8
+step - 30
+step A 8
+step - 150
+shot leer1.ppm
+dump leer1.bin
+tap A 4
+step - 160
+shot leer2.ppm
+dump leer2.bin
+tap A 2
+step - 150
+shot hurt1.ppm
+dump hurt1.bin
+step A 8
+step - 30
+shot chosen2.ppm
+step A 8
+step - 160
+shot round3a.ppm
+tap A 4
+step - 160
+shot round3b.ppm
+dump round3b.bin
+step - 80
+shot hurt2a.ppm
+dump hurt2a.bin
+step - 80
+shot hurt2b.ppm
+dump hurt2b.bin
+tap A 1
+step - 60
+shot berry1.ppm
+dump berry1.bin
+step - 120
+shot berry2.ppm
+dump berry2.bin
+step - 100
+shot berry3.ppm
+dump berry3.bin
+tap A 3
+step - 100
+shot ready3.ppm
+dump ready3.bin
+tap B 10
+step - 150
+shot ready4.ppm
+dump ready4.bin
+tap B 8
+step - 100
+shot switchready.ppm
+step Down 8
+step - 30
+step A 8
+step - 100
+step Right 8
+step - 30
+step A 8
+step - 60
+shot battle-switch.ppm
+step A 8
+step - 240
+tap B 10
+step - 100
+shot rowlet-fight.ppm
+dump rowlet-fight.bin
+step A 8
+step - 30
+shot rowletmoves.ppm
+step A 8
+step - 180
+tap B 10
+step - 140
+shot rowlet-hit.ppm
+dump rowlet-hit.bin
+tap A 8
+step - 300
+shot rival-done.ppm
+dump rival-done.bin
+tap B 12
+step - 100
+shot after-rival.ppm
+tap A 15
+step - 200
+shot field-lab.ppm
+step Start 8
+step - 60
+shot start-save.ppm
+step Down 8
+step - 20
+step Down 8
+step - 20
+step Down 8
+step - 20
+shot save-select.ppm
+step A 8
+step - 80
+step A 8
+step - 100
+step A 8
+step - 900
+shot saved-rival.ppm
+flash rival-normal.sav
+tap B 5
+step - 100
+step Start 8
+step - 60
+shot current-menu.ppm
+step Down 8
+step - 30
+shot actual-save-select.ppm
+step A 8
+step - 100
+step A 8
+step - 100
+step A 8
+step - 900
+shot actual-saved.ppm
+flash rival-actual.sav
+step Down 96
+step - 180
+shot exit-town.ppm
+step Left 64
+step - 20
+step Up 96
+step - 20
+step Left 64
+step - 20
+step Up 96
+step - 20
+step Right 64
+step - 20
+step Up 128
+step - 100
+shot route1.ppm
+step Left 80
+step - 20
+step Up 96
+step - 100
+shot grass1.ppm
+step - 260
+shot wild-ready.ppm
+dump wild-ready.bin
+tap B 8
+step - 180
+shot wild-menu.ppm
+step Down 8
+step - 20
+step Right 8
+step - 20
+step A 8
+step - 150
+tap B 8
+step - 100
+shot route-after-run.ppm
+step Start 8
+step - 60
+shot route-save-select.ppm
+step A 8
+step - 100
+step A 8
+step - 100
+step A 8
+step - 900
+shot route-saved.ppm
+flash route-native.sav
+quit

@@ -1,0 +1,36 @@
+step - 300
+step Start 1
+step - 30
+tap A 1
+step - 180
+tap A 8
+step - 600
+tap A 12
+step - 600
+tap B 6
+step - 100
+step Up 96
+step - 300
+step Down 96
+step - 300
+step Up 96
+step - 300
+shot encounter.ppm
+tap B 8
+step - 180
+shot ready.ppm
+dump before.bin
+step A 8
+step - 30
+shot moves.ppm
+step A 8
+step - 80
+shot tackle-animation.ppm
+step - 80
+shot tackle-result.ppm
+dump after-hit.bin
+step - 100
+shot after-hit.ppm
+dump after-hit2.bin
+unchanged
+quit
