@@ -49,7 +49,7 @@ leave:
         syms=subprocess.check_output([str(tc/'arm-none-eabi-nm'),str(d/'w.o')],text=True)
         names={a[2]:BASE+free+(int(a[0],16)|1) for l in syms.splitlines() if len(a:=l.split())==3 and a[2] in ('board','poll','leave')}
         return (d/'w.bin').read_bytes(),names
-def menu(addr,native,current,request,x,y,gate=None):
+def menu(addr,native,current,request,x,y,gate=None,static_id=65):
     s=Script(addr)
     def call(k):s.emit(0x23);s.pointer(native[k])
     def move(k):s.emit(0x4f);s.half(255);s.pointer(k);s.emit(0x51);s.half(0)
@@ -63,7 +63,7 @@ def menu(addr,native,current,request,x,y,gate=None):
         s.emit(0xe3);s.half(0);s.half(0);s.emit(0,6,0);s.half(0);s.emit(0xff if current==7 else 3,len(route)+1)
         for i,_ in route:s.pointer('route'+str(i))
         s.pointer('cancel')
-    else:s.emit(0x6f,0,0,65,0)
+    else:s.emit(0x6f,0,0,static_id,0)
     for idx,(i,_) in enumerate(route):s.eq(0x800d,idx,'choose'+str(i))
     s.goto('exit')
     for i,_ in route:

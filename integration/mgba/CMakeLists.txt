@@ -190,3 +190,8 @@ add_executable(xgba-rr-resident-showcase "${XGBA_ROOT}/tests/xgba_rr_resident_sh
 target_link_libraries(xgba-rr-resident-showcase PRIVATE mgba)
 target_compile_definitions(xgba-rr-resident-showcase PRIVATE ${_mgba_defs})
 target_include_directories(xgba-rr-resident-showcase PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+add_executable(xgba-rr-resident-town "${XGBA_ROOT}/tests/xgba_rr_resident_town_probe.c")
+target_link_libraries(xgba-rr-resident-town PRIVATE mgba)
+target_compile_definitions(xgba-rr-resident-town PRIVATE ${_mgba_defs})
+target_include_directories(xgba-rr-resident-town PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
