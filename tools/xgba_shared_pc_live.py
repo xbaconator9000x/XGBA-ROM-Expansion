@@ -13,8 +13,13 @@ PARTY_COUNT=0x02024029;PARTY_ARRAY=0x02024284
 class Aliases:
     sb1:int
     pc:int
+    native_count:int=PARTY_COUNT
+    native_party:int=PARTY_ARRAY
+    count_offset:int=COUNT
+    party_offset:int=PARTY
+    storage_size:int=PC_SIZE
     def ranges(self):
-        return ((self.sb1+COUNT,4+CARD*MAX_PARTY),(PARTY_COUNT,1),(PARTY_ARRAY,CARD*MAX_PARTY),(self.pc,PC_SIZE))
+        return ((self.sb1+self.count_offset,self.party_offset-self.count_offset+CARD*MAX_PARTY),(self.native_count,1),(self.native_party,CARD*MAX_PARTY),(self.pc,self.storage_size))
     def __post_init__(self):
         spans=sorted((a,a+n) for a,n in self.ranges())
         require(self.sb1%4==self.pc%4==0 and all(BASE<=a<b<=BASE+RAM for a,b in spans) and all(a[1]<=b[0] for a,b in zip(spans,spans[1:])),'invalid native PC alias ranges')
@@ -41,8 +46,10 @@ class LivePlan:
         require(len({c.address for c in self.changes})==len(self.changes),'overlapping native plan bytes')
 
 def _slices(snapshot,aliases):
-    p=snapshot.sections[1];native=snapshot.flash[p+COUNT:p+PARTY+CARD*MAX_PARTY]
-    return ((aliases.sb1+COUNT,native),(PARTY_COUNT,native[:1]),(PARTY_ARRAY,native[4:]),(aliases.pc,snapshot.storage))
+    p=snapshot.sections[1];profile=snapshot.profile
+    require((aliases.count_offset,aliases.party_offset,aliases.storage_size)==(profile.count_offset,profile.party_offset,profile.storage_size),'native alias geometry differs from profile')
+    native=snapshot.flash[p+profile.count_offset:p+profile.party_offset+CARD*MAX_PARTY]
+    return ((aliases.sb1+profile.count_offset,native),(aliases.native_count,native[:1]),(aliases.native_party,native[profile.party_offset-profile.count_offset:]),(aliases.pc,snapshot.storage))
 
 def plan(before,after,aliases,ewram):
     require(len(ewram)==RAM and before.profile==after.profile and before.generation==after.generation,'incompatible native plan snapshots')
@@ -147,7 +154,7 @@ def combine(plan_pair,roms,bindings,source_delta=None,destination_delta=None):
         require(len(delta.combined_flash)==FLASH and all(type(i)is int and 0<=i<FLASH for i in delta.allowed_flash),'invalid external Flash scope')
         require(all(a==b or i in delta.allowed_flash for i,(a,b) in enumerate(zip(pc_flash,delta.combined_flash))),'external Flash mutation outside reviewed scope')
         rom=roms[snap.profile.world];a=read(snap.profile,rom,pc_flash);b=read(snap.profile,rom,delta.combined_flash)
-        require(a.generation==b.generation and a.sections==b.sections and a.party==b.party and a.storage==b.storage and a.flash[a.sections[1]+COUNT:a.sections[1]+PARTY+CARD*MAX_PARTY]==b.flash[b.sections[1]+COUNT:b.sections[1]+PARTY+CARD*MAX_PARTY],'external delta changed PC or party aliases')
+        require(a.generation==b.generation and a.sections==b.sections and a.party==b.party and a.storage==b.storage and a.flash[a.sections[1]+a.profile.count_offset:a.sections[1]+a.profile.party_offset+CARD*MAX_PARTY]==b.flash[b.sections[1]+b.profile.count_offset:b.sections[1]+b.profile.party_offset+CARD*MAX_PARTY],'external delta changed PC or party aliases')
         c=compose(pc_plan,delta.changes);out.append((delta.combined_flash,replace(c,flash_after=digest(delta.combined_flash))))
     worlds=[]
     for cp in pair.ledger.worlds:

@@ -48,6 +48,13 @@ class Synthetic(unittest.TestCase):
         changed=self.read('b',[(0,0),(1,0)],gen=2);p=stage(q.ledger,changed,self.c,self.m,1,self.roms);self.assertEqual(len(read(self.ps['c'],b'',p.destination_after).party),2);self.assertEqual(p.ledger.generation,2)
         bad=ledger_doc(p.ledger,self.m);bad['owned'][0]['canonical']='00'*100
         with self.assertRaisesRegex(ValueError,'provenance'):load_ledger(bad,self.m)
+    def test_native_checkpoint_without_world_switch(self):
+        moved=self.read('a',[(0,0),(1,0)],gen=2)
+        checkpoint=accept_checkpoint(self.l,moved,self.m,0,b'')
+        self.assertEqual((checkpoint.active,checkpoint.generation),('a',1))
+        self.assertEqual([x.position.kind for x in checkpoint.owned],['party','party'])
+        self.assertEqual(checkpoint.checkpoint('b'),self.l.checkpoint('b'))
+        with self.assertRaisesRegex(ValueError,'stale'):accept_checkpoint(checkpoint,self.a,self.m,1,b'')
     def test_refusals(self):
         with self.assertRaisesRegex(ValueError,'stale'):stage(self.l,self.a,self.b,self.m,1,self.roms)
         stale=self.read('b',[(0,0),(1,0)],gen=2)

@@ -32,9 +32,14 @@ class Profile:
     # supported prefix may be reviewed without guessing the remaining slots.
     reserved_end:int
     validate:object              # exact donor/native save guard
+    count_offset:int=COUNT
+    party_offset:int=PARTY
+    count_width:int=4
+    storage_size:int=PC_SIZE
     def __post_init__(self):
-        require(bool(self.world) and self.width in (58,80) and 0<self.slots<=SIDE_SLOTS and 4+self.width*self.slots<=self.reserved_end<=PC_SIZE,'invalid native PC profile')
-        require(len(self.layout)==14 and sum(x[1] for x in self.layout[5:14])==PC_SIZE,'invalid native PC sector geometry')
+        require(bool(self.world) and self.width in (58,80) and 0<self.slots<=SIDE_SLOTS and 4+self.width*self.slots<=self.reserved_end<=self.storage_size,'invalid native PC profile')
+        require(len(self.layout)==14 and sum(x[1] for x in self.layout[5:14])==self.storage_size,'invalid native PC sector geometry')
+        require(self.count_width in (1,4) and 0<=self.count_offset and self.count_offset+self.count_width<=self.party_offset and self.party_offset+MAX_PARTY*CARD<=self.layout[1][1],'invalid native party layout')
 
 @dataclass(frozen=True)
 class View:
@@ -116,14 +121,14 @@ class Snapshot:
 def read(profile,rom,flash):
     require(len(flash)==FLASH,'complete native Flash required')
     profile.validate(rom,flash)
-    gen,sec=checked_sections(flash,profile.layout);p=sec[1];count=u32(flash,p+COUNT)
+    gen,sec=checked_sections(flash,profile.layout);p=sec[1];count=int.from_bytes(flash[p+profile.count_offset:p+profile.count_offset+profile.count_width],'little')
     require(1<=count<=MAX_PARTY,'invalid active native party count')
-    full=flash[p+PARTY:p+PARTY+MAX_PARTY*CARD]
+    full=flash[p+profile.party_offset:p+profile.party_offset+MAX_PARTY*CARD]
     # Native PC deposit may leave stale bytes beyond native party count. Only
     # active records are owners; inactive tail is preserved, never reactivated.
     cards=tuple(full[i*CARD:(i+1)*CARD] for i in range(count))
     st=b''.join(flash[sec[k]:sec[k]+profile.layout[k][1]] for k in range(5,14))
-    require(len(st)==PC_SIZE and u32(st,0)<profile.slots//30,'unreviewed active box page')
+    require(len(st)==profile.storage_size and u32(st,0)<profile.slots//30,'unreviewed active box page')
     end=4+profile.width*profile.slots
     require(not any(st[end:profile.reserved_end]),'unreviewed native PC records outside supported window')
     boxes=tuple((i,st[4+i*profile.width:4+(i+1)*profile.width]) for i in range(profile.slots) if any(st[4+i*profile.width:4+(i+1)*profile.width]))
@@ -214,6 +219,14 @@ def reconcile(ledger,source,bindings,expected_generation):
     require({x.identity for x in rows}=={x.identity for x in ledger.owned},'native acquisition/release outside explicit custody transaction')
     return rows
 
+def accept_checkpoint(ledger,source,bindings,expected_generation,rom):
+    """Accept native party/PC relocation without changing worlds or owners."""
+    require(read(source.profile,rom,source.flash)==source,'forged native snapshot')
+    rows=reconcile(ledger,source,bindings,expected_generation)
+    states=tuple(source.checkpoint(rows) if w.world==ledger.active else w for w in ledger.worlds)
+    return validate_ledger(Ledger(ledger.active,ledger.generation+1,rows,states),bindings)
+
+
 def rewrite(snapshot,rows,bindings):
     _check_owned(rows);reg=_registry(bindings);p=snapshot.profile;party=[];st=bytearray(snapshot.storage)
     # All supported slots are accounted by observed ownership. Metadata and
@@ -225,10 +238,10 @@ def rewrite(snapshot,rows,bindings):
         else:
             require(member.position.index<p.slots and view.boxed is not None and len(view.boxed)==p.width,'unreviewed destination box capacity/encoding')
             at=4+p.width*member.position.index;st[at:at+p.width]=view.boxed
-    raw=bytearray(snapshot.flash);s=snapshot.sections;content=bytearray(snapshot.flash[s[1]+PARTY:s[1]+PARTY+MAX_PARTY*CARD]);content[:len(party)*CARD]=b''.join(party)
+    raw=bytearray(snapshot.flash);s=snapshot.sections;content=bytearray(snapshot.flash[s[1]+p.party_offset:s[1]+p.party_offset+MAX_PARTY*CARD]);content[:len(party)*CARD]=b''.join(party)
     if len(party)<len(snapshot.party):content[len(party)*CARD:len(snapshot.party)*CARD]=bytes((len(snapshot.party)-len(party))*CARD)
-    struct.pack_into('<I',raw,s[1]+COUNT,len(party));raw[s[1]+PARTY:s[1]+PARTY+MAX_PARTY*CARD]=content
-    changed={1} if raw[s[1]+COUNT:s[1]+PARTY+MAX_PARTY*CARD]!=snapshot.flash[s[1]+COUNT:s[1]+PARTY+MAX_PARTY*CARD] else set()
+    raw[s[1]+p.count_offset:s[1]+p.count_offset+p.count_width]=len(party).to_bytes(p.count_width,'little');raw[s[1]+p.party_offset:s[1]+p.party_offset+MAX_PARTY*CARD]=content
+    changed={1} if raw[s[1]+p.count_offset:s[1]+p.party_offset+MAX_PARTY*CARD]!=snapshot.flash[s[1]+p.count_offset:s[1]+p.party_offset+MAX_PARTY*CARD] else set()
     off=0
     for k in range(5,14):
         n=p.layout[k][1]
@@ -256,8 +269,8 @@ def stage(ledger,source,destination,bindings,expected_generation,roms):
     # mirror (engine must retain one playable member); remove moved PC records.
     # Preserve exact source native party variants, never normalize them on exit.
     src_rows=tuple(x for x in rows if x.position.kind=='party')
-    src=bytearray(rewrite(source,src_rows,bindings));p=source.sections[1]
-    src[p+COUNT:p+PARTY+MAX_PARTY*CARD]=source.flash[p+COUNT:p+PARTY+MAX_PARTY*CARD]
+    src=bytearray(rewrite(source,src_rows,bindings));p=source.sections[1];profile=source.profile
+    src[p+profile.count_offset:p+profile.party_offset+MAX_PARTY*CARD]=source.flash[p+profile.count_offset:p+profile.party_offset+MAX_PARTY*CARD]
     put16(src,p+0xff6,checksum(src[p:p+source.profile.layout[1][1]]));src=bytes(src)
     dst=rewrite(destination,rows,bindings)
     a=read(source.profile,roms[source.profile.world],src);b=read(destination.profile,roms[destination.profile.world],dst)
