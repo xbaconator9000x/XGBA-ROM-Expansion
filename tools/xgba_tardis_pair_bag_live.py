@@ -49,14 +49,25 @@ def from_ram(s,addr,length):
     require(MEMORY<=addr<=MEMORY+RAM_SIZE-length,'native RAM span outside EWRAM')
     return s.ram[addr-MEMORY:addr-MEMORY+length]
 
-def live_read(world,donor,raw,snapshot):
+def portal_coords(world,native,saved):
+    require(world in ADAPTER,'unknown native portal world')
+    x=25 if world==GG else 20
+    anchors=((x,14,3,0),) if world==GG else ((x,14,3,0),(x+1,14,3,0))
+    require(native==(x,13,3,0) and saved in anchors,
+            'native portal position/map differs: '+str((native,saved)))
+
+def live_read(world,donor,raw,snapshot,*,portal=False):
     adapter=region(world);s=parse_snapshot(snapshot)
     # Original exact donor or the independently pinned resident pair builds.
     require(s.mounted_rom in (adapter.PIN,*party.ROM[world]),'unreviewed mounted game')
     require(s.flash_sha==digest(raw),'native Flash differs from captured checkpoint')
     g,sections,_,arrays=adapter.slots(donor,raw)
     b,z=sections[1],sections[0]
-    require(from_ram(s,s.sb1,6)==raw[b:b+6],'native field position/map differs')
+    if portal:
+        # Actual common host authenticates both boarded guest endpoints and
+        # TARDIS OAM before staging. No arbitrary saved map or position.
+        portal_coords(world,struct.unpack('<hhBB',from_ram(s,s.sb1,6)),struct.unpack_from('<hhBB',raw,b))
+    else:require(from_ram(s,s.sb1,6)==raw[b:b+6],'native field position/map differs')
     actual=from_ram(s,s.sb2,14)
     require(actual[:9]==raw[z:z+9] and actual[10:14]==raw[z+10:z+14],'native trainer identity differs')
     # The key rotates on Ghost's native Continue; match semantic quantities,
@@ -80,14 +91,14 @@ class LivePlan:
         require(len(self.changes)<=MAX_PLAN,'native plan exceeds cap')
         return b'XGBP'+bytes.fromhex(self.old_flash_sha)+bytes.fromhex(self.new_flash_sha)+bytes.fromhex(self.snapshot_sha)+struct.pack('<I',len(self.changes))+b''.join(struct.pack('<IBBxx',*row) for row in self.changes)
 
-def plan(world,donor,old,ledger,snapshot,*,expected_sha,expected_save_generation):
+def plan(world,donor,old,ledger,snapshot,*,expected_sha,expected_save_generation,portal=False):
     """Return the staged bag-only Flash and reviewed live bytes.
 
     The whole native pocket arrays must match both saved checkpoint and the
     destination's current live quantities. No local item is moved or changed.
     """
     adapter=region(world)
-    s,g,_,key,fields,before=live_read(world,donor,old,snapshot)
+    s,g,_,key,fields,before=live_read(world,donor,old,snapshot,portal=portal)
     new=adapter.rewrite(donor,old,ledger,expected_sha=expected_sha,expected_save_generation=expected_save_generation)
     _,_,_,after=adapter.slots(donor,new)
     changes=[]
@@ -120,7 +131,7 @@ def party_mirror(world,raw,s):
         require(from_ram(s,addr,600)==a,'native pair record alias mismatch')
     return base,a
 
-def pair_stage(doc,ledger,source_world,target_world,generation,source,target,source_donor,target_donor,source_snapshot,target_snapshot):
+def pair_stage(doc,ledger,source_world,target_world,generation,source,target,source_donor,target_donor,source_snapshot,target_snapshot,*,portal=False):
     """Stage a single combined native party + reusable regional bag checkpoint.
 
     This invokes the existing strict party bridge; no arbitrary new species,
@@ -130,8 +141,8 @@ def pair_stage(doc,ledger,source_world,target_world,generation,source,target,sou
     applies/readbacks both RAM plans and the single combined Flash.
     """
     require(ledger.active==source_world and ledger.generation==generation,'bag/party generation differs')
-    src,_,_,_,_,_=live_read(source_world,source_donor,source,source_snapshot)
-    dst,tg,_,_,_,_=live_read(target_world,target_donor,target,target_snapshot)
+    src,_,_,_,_,_=live_read(source_world,source_donor,source,source_snapshot,portal=portal)
+    dst,tg,_,_,_,_=live_read(target_world,target_donor,target,target_snapshot,portal=portal)
     require(src.mounted_rom in party.ROM[source_world] and dst.mounted_rom in party.ROM[target_world],'combined party staging needs exact supported resident builds')
     # Both active and dormant party aliases must match their native checkpoint.
     party_mirror(source_world,source,src)
@@ -141,7 +152,7 @@ def pair_stage(doc,ledger,source_world,target_world,generation,source,target,sou
     require(updated['generation']==generation+1,'party generation mismatch')
     new_ledger=region(source_world).stage_depart(source_donor,source,ledger,generation,region(target_world).PROFILE)
     require(new_ledger.active==target_world and new_ledger.generation==updated['generation'],'combined owner mismatch')
-    bag_only,bag_plan=plan(target_world,target_donor,target,new_ledger,target_snapshot,expected_sha=digest(target),expected_save_generation=tg)
+    bag_only,bag_plan=plan(target_world,target_donor,target,new_ledger,target_snapshot,expected_sha=digest(target),expected_save_generation=tg,portal=portal)
     combined=region(target_world).rewrite(target_donor,party_flash,new_ledger,expected_sha=digest(party_flash),expected_save_generation=tg)
     # Independent verification: party projection unchanged by bag rewrite and
     # bag reconstruction preserves exactly its native projection. No overlapping
@@ -173,6 +184,14 @@ def decode_state(doc):
     require(p['active']==bag.active and p['generation']==bag.generation,'combined ledger owner mismatch')
     project(bag,region(bag.active).PROFILE)
     return p,bag
+
+def initialize_combined(ghost_boot,rr_boot,active,ghost_donor,rr_donor,generation):
+    require(digest(active)=='a745928422ca7a4d78029336c48e0d0490e2d2282714f4c9bd8f0ee2f0e5dff1','exact active paired native bootstrap required')
+    native=party.initialize(ghost_boot,rr_boot,GG,generation)
+    shared,local_gg=ghost.capture(ghost_donor,active)
+    _,local_rr=radical.capture(rr_donor,rr_boot)
+    bag=RegionalLedger(shared,tuple(sorted(((GG,local_gg),(RR,local_rr)))),GG,generation)
+    return encode_state(native,bag)
 
 def main():
     import argparse,json

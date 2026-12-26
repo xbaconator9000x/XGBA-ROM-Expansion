@@ -1,0 +1,461 @@
+step - 300
+step Start 1
+step - 30
+step A 1
+step - 24
+step - 180
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step - 600
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step - 600
+step B 1
+step - 24
+step B 1
+step - 24
+step B 1
+step - 24
+step B 1
+step - 24
+step B 1
+step - 24
+step B 1
+step - 24
+step - 100
+shot laboratory.ppm
+step Down 96
+step - 180
+shot pallet.ppm
+step Right 64
+step - 30
+step Start 8
+step - 60
+shot gg-save-menu.ppm
+step Down 1
+step - 24
+step Down 1
+step - 24
+step Down 1
+step - 24
+step Down 1
+step - 24
+shot gg-save-select.ppm
+step A 1
+step - 100
+step A 1
+step - 150
+step A 1
+step - 500
+step A 1
+step - 120
+shot gg-saved.ppm
+flash gg-native.sav
+step B 1
+step - 30
+step B 1
+step - 30
+checkpoint
+digest ghost-grey
+step Up 8
+step - 40
+step A 8
+step - 120
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+shot menu.ppm
+step Down 1
+step - 24
+step Down 1
+step - 24
+step Down 1
+step - 24
+step Down 1
+step - 24
+shot selected.ppm
+step A 8
+step - 120
+step A 8
+step - 160
+shot arrived.ppm
+step - 90
+step - 618
+step - 180
+status
+flash rr-arrival.sav
+shot rr-arrival.ppm
+step Start 8
+step - 60
+shot rr-menu.ppm
+step B 1
+step - 30
+step Left 128
+step - 30
+shot rr-left.ppm
+step Up 80
+step - 40
+shot rr-up.ppm
+step Left 96
+step - 30
+shot rr-left2.ppm
+step Up 32
+step - 120
+shot rr-home.ppm
+step Right 96
+step - 30
+shot rr-home-right.ppm
+step Up 96
+step - 120
+shot rr-bedroom.ppm
+step Up 16
+step - 120
+shot rr-bedroom2.ppm
+step - 180
+shot rr-bedroom3.ppm
+step A 1
+step - 120
+step B 1
+step - 180
+step Down 16
+step - 180
+shot rr-bedroom4.ppm
+step Up 8
+step - 240
+shot rr-bedroom5.ppm
+step Up 16
+step - 480
+shot rr-bedroom6.ppm
+step Left 16
+step - 60
+shot rr-bedroom7.ppm
+step Right 16
+step - 30
+step Up 32
+step - 60
+shot rr-bedroom8.ppm
+step - 600
+shot rr-bedroom9.ppm
+step Right 16
+step - 160
+shot rr-bedroom10.ppm
+step Down 64
+step - 30
+shot rr-bedroom-down.ppm
+step Left 112
+step - 30
+shot rr-bedroom-left.ppm
+step Up 48
+step - 30
+shot rr-bedroom-pc-area.ppm
+step Left 32
+step - 30
+step Up 16
+step - 30
+step A 1
+step - 120
+shot rr-pc-hello.ppm
+step A 1
+step - 80
+shot rr-pc-menu.ppm
+step A 1
+step - 90
+shot rr-pc-storage.ppm
+step A 1
+step - 120
+shot rr-pc-withdraw.ppm
+step A 1
+step - 100
+shot rr-pc-withdrawn.ppm
+step A 1
+step - 120
+shot rr-pc-obtained.ppm
+step A 1
+step - 100
+shot rr-pc-empty.ppm
+step B 1
+step - 120
+step B 1
+step - 120
+step B 1
+step - 120
+shot rr-pc-exited.ppm
+step Start 8
+step - 60
+step Down 1
+step - 24
+step A 1
+step - 120
+shot rr-items-native.ppm
+step Right 1
+step - 40
+step Right 1
+step - 120
+shot rr-balls-native.ppm
+step A 1
+step - 60
+shot rr-ball-context.ppm
+step Down 1
+step - 24
+step A 1
+step - 80
+shot rr-ball-qty.ppm
+step A 1
+step - 60
+step A 1
+step - 80
+shot rr-ball-tossed.ppm
+step A 1
+step - 80
+shot rr-ball-after.ppm
+step B 1
+step - 120
+step B 1
+step - 60
+shot rr-bedroom-exit-bag.ppm
+step Down 80
+step - 30
+shot rr-room-down.ppm
+step Right 144
+step - 30
+shot rr-room-right.ppm
+step Up 80
+step - 30
+shot rr-room-stairs.ppm
+step Left 16
+step - 160
+shot rr-downstairs.ppm
+step Down 96
+step - 30
+step Left 96
+step - 30
+shot rr-house-exit.ppm
+step Down 16
+step - 120
+shot rr-outside-home.ppm
+step Right 32
+step - 30
+step Down 16
+step - 30
+step Right 64
+step - 30
+shot rr-return-crossroads.ppm
+step Down 80
+step - 30
+shot rr-return-lab-left.ppm
+step Right 128
+step - 30
+shot rr-return-box.ppm
+step Start 8
+step - 60
+shot rr-before-save-menu.ppm
+step Down 1
+step - 24
+step Down 1
+step - 24
+shot rr-save-choice.ppm
+step A 1
+step - 100
+step A 1
+step - 150
+step A 1
+step - 300
+step A 1
+step - 120
+shot rr-saved-native.ppm
+flash rr-native.sav
+checkpoint
+step Down 1
+step - 30
+shot rr-save-choice2.ppm
+step A 1
+step - 100
+shot rr-save-prompt.ppm
+step A 1
+step - 150
+step A 1
+step - 500
+step A 1
+step - 120
+shot rr-native-saved2.ppm
+flash rr-native2.sav
+step - 2000
+step A 1
+step - 120
+shot rr-native-saved3.ppm
+flash rr-native3.sav
+checkpoint
+step Up 8
+step - 40
+step A 8
+step - 120
+step A 1
+step - 24
+step A 1
+step - 24
+shot rr-return-menu.ppm
+step Down 1
+step - 24
+step Down 1
+step - 24
+shot rr-ghost-choice.ppm
+step A 8
+step - 120
+step A 8
+step - 160
+step - 618
+step - 180
+status
+flash gg-return.sav
+shot gg-returned.ppm
+step Start 8
+step - 80
+shot gg-return-menu.ppm
+step Up 1
+step - 24
+step Up 1
+step - 24
+shot gg-bag-choice.ppm
+step A 1
+step - 120
+shot gg-items-return.ppm
+step Right 1
+step - 40
+step Right 1
+step - 120
+shot gg-balls-return.ppm
+step A 1
+step - 50
+shot gg-ball-context.ppm
+step Down 1
+step - 24
+step A 1
+step - 60
+step A 1
+step - 60
+step A 1
+step - 80
+shot gg-ball-tossed.ppm
+step A 1
+step - 80
+shot gg-ball-after.ppm
+step B 1
+step - 120
+step B 1
+step - 60
+step Start 8
+step - 80
+shot gg-next-save-menu.ppm
+step Down 1
+step - 30
+step Down 1
+step - 30
+shot gg-save-choice3.ppm
+step A 1
+step - 100
+step A 1
+step - 150
+step A 1
+step - 500
+step A 1
+step - 120
+step - 1500
+shot gg-next-saved.ppm
+flash gg-native2.sav
+checkpoint
+step Up 8
+step - 40
+step A 8
+step - 120
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+shot gg-third-menu.ppm
+step Down 1
+step - 24
+step Down 1
+step - 24
+step Down 1
+step - 24
+step Down 1
+step - 24
+shot gg-third-choice.ppm
+step A 8
+step - 120
+step A 8
+step - 160
+step - 618
+step - 180
+status
+flash rr-return.sav
+shot rr-final-field.ppm
+step Start 8
+step - 80
+shot rr-last-menu.ppm
+step Up 1
+step - 30
+step Up 1
+step - 30
+shot rr-last-bag-choice.ppm
+step A 1
+step - 120
+shot rr-last-bag.ppm
+step B 1
+step - 80
+step Up 1
+step - 40
+shot rr-last-bag-choice2.ppm
+step A 1
+step - 120
+shot rr-last-bag2.ppm
+step A 8
+step - 120
+shot rr-final-balls.ppm
+step Left 1
+step - 40
+step Left 1
+step - 120
+shot rr-final-potion.ppm
+quit

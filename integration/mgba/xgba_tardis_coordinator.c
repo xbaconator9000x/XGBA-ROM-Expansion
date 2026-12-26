@@ -69,7 +69,7 @@ struct World {
  bool entered,gated,warmed;
 };
 struct Session {struct World world[N+1];uint32_t configured;unsigned active;uint64_t generation;
- const char *bridge;char work[64];bool checkpoint,sealed,seamless,resume_proof,pair_proof,mixed_proof,hns_mixed,object_warp,inside_warp,exiting;unsigned exit_frames;unsigned warp_frames,pending_dest,pending_source;uint64_t pending_generation;uint8_t checkpoint_sha[32];uint8_t *warp_audio;FILE *warp_pcm;size_t warp_samples;};
+ const char *bridge,*bag_donor[8];char work[64];bool checkpoint,sealed,seamless,resume_proof,pair_proof,mixed_proof,hns_mixed,pair_bag,object_warp,inside_warp,exiting;unsigned exit_frames;unsigned warp_frames,pending_dest,pending_source;uint64_t pending_generation;uint8_t checkpoint_sha[32];uint8_t *warp_audio;FILE *warp_pcm;size_t warp_samples;};
 
 static void fail(const char *why){fprintf(stderr,"TARDIS: %s\n",why);exit(2);}
 static void need(bool ok,const char *why){if(!ok)fail(why);}
@@ -204,7 +204,7 @@ static void childpath(struct Session *s,const char *name,char path[128]){
  need(snprintf(path,128,"%s/%s",s->work,name)<128,"private transaction path");
 }
 static void cleanup_pending(struct Session *s){
- const char *names[]={"source.flash","target.flash","projected.flash","candidate.json"};
+ const char *names[]={"source.flash","target.flash","projected.flash","candidate.json","source.snapshot","target.snapshot","candidate.plan"};
  for(unsigned i=0;i<sizeof(names)/sizeof(*names);i++){char p[128];childpath(s,names[i],p);unlink(p);}
 }
 static bool private_bytes(const char *path,const uint8_t *bytes,size_t len){
@@ -370,6 +370,75 @@ static bool append_change(struct mCore *c,struct LivePlan *plan,uint32_t addr,ui
  if(c->busRead8(c,addr)!=old)return false;
  if(old!=new){if(plan->n>=sizeof(plan->bytes)/sizeof(*plan->bytes))return false;plan->bytes[plan->n++]=(struct LiveByte){addr,old,new};}
  return true;
+}
+#define PAIR_SNAPSHOT_HEAD 84u
+#define PAIR_SNAPSHOT_RAM 0x40000u
+#define PAIR_SNAPSHOT_SIZE (PAIR_SNAPSHOT_HEAD+PAIR_SNAPSHOT_RAM)
+static void put32le(uint8_t*p,uint32_t n){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(n>>(8*i));}
+static uint8_t* pair_native_snapshot(struct World*w,const uint8_t*flash){
+ struct mCore*c=w->core;uint8_t*p=malloc(PAIR_SNAPSHOT_SIZE);if(!p)return NULL;
+ memcpy(p,"XGBS",4);memcpy(p+4,w->digest,32);XgbaProviderSha256(flash,FLASH,p+36);
+ static const unsigned ptr[]={0x03005008u,0x0300500cu,0x030030f0u,0x030030f4u};
+ for(unsigned i=0;i<4;i++)put32le(p+68+i*4,c->busRead32(c,ptr[i]));
+ uint32_t sb1=rd32(p+68),sb2=rd32(p+72);if(sb1<0x02000000u||sb1>0x02040000u-0x3d68u||sb2<0x02000000u||sb2>0x02040000u-0xf24u||((sb1|sb2)&3u)){free(p);return NULL;}
+ for(unsigned i=0;i<PAIR_SNAPSHOT_RAM;i++)p[PAIR_SNAPSHOT_HEAD+i]=c->busRead8(c,0x02000000u+i);
+ return p;
+}
+static bool pair_snapshot_current(struct World*w,const uint8_t*flash,const uint8_t*expected){
+ void*actual=NULL;size_t n=w->core->savedataClone(w->core,&actual);
+ if(!actual||n!=FLASH||memcmp(actual,flash,FLASH)){free(actual);return false;}free(actual);
+ uint8_t *p=pair_native_snapshot(w,flash);bool ok=p&&!memcmp(p,expected,PAIR_SNAPSHOT_SIZE);free(p);return ok;
+}
+static bool in_span(uint32_t a,uint32_t base,uint32_t span){return a>=base&&a-base<span;}
+static bool paired_bag_address(unsigned route,uint32_t addr,uint32_t sb1){
+ if(in_span(addr,sb1+0x38u,200u)||in_span(addr,0x02024284u,200u))return true;
+ if(route==3)return in_span(addr,sb1+0x430u,13u*4);
+ return route==6&&(in_span(addr,0x0203bb20u,450u*4)||in_span(addr,0x0203c354u,50u*4));
+}
+/* Independent C Flash allowlist; Python also verifies all native checksums,
+ * semantic pocket rows, old/new owner and exact extension reconstruction. */
+static bool paired_bag_flash_bounds(unsigned route,const uint8_t*old,const uint8_t*next){
+ if(route!=3&&route!=6)return false;
+ const uint8_t *a=native_section(old,1,0x08012025u),*b=native_section(next,1,0x08012025u);
+ if(!a||!b||a-old!=b-next||rd32(a+0x34)!=2||rd32(b+0x34)!=2)return false;
+ size_t p=a-old;
+ size_t start[5]={0},end[5]={0},ext[5]={0},off=0;
+ if(route==6){
+  static const unsigned ids[]={0,4,13},lo[]={0xf24,0xd98,0x450};
+  for(unsigned j=0;j<3;j++){
+   const uint8_t*u=native_section(old,ids[j],0x08012025u),*v=native_section(next,ids[j],0x08012025u);
+   if(!u||!v||u-old!=v-next)return false;
+   start[j]=u-old+lo[j];end[j]=u-old+0xff0;ext[j]=off;off+=end[j]-start[j];
+  }
+  for(unsigned j=3;j<5;j++){start[j]=(30+j-3)*4096;end[j]=start[j]+0xff0;ext[j]=off;off+=0xff0;}
+  if(off!=0x2ea4)return false;
+ }
+ for(size_t i=0;i<FLASH;i++)if(old[i]!=next[i]){
+  bool allowed=(i>=p+0x38&&i<p+0x100)||(i>=p+0xff6&&i<p+0xff8);
+  if(route==3)allowed|=i>=p+0x430&&i<p+0x430+13*4;
+  else for(unsigned j=0;j<5;j++)if(i>=start[j]&&i<end[j]){
+   size_t k=ext[j]+i-start[j];
+   allowed|=(k>=0x9ac&&k<0x9ac+450*4)||(k>=0x11e0&&k<0x11e0+50*4);
+  }
+  if(!allowed)return false;
+ }
+ return true;
+}
+static bool paired_bag_plan(struct World*w,unsigned route,const uint8_t*old,const uint8_t*next,const uint8_t*captured,const char*path,struct LivePlan*plan){
+ struct stat st;if(lstat(path,&st)||!S_ISREG(st.st_mode)||st.st_size<104||st.st_size>104+8*1600||((st.st_size-104)&7))return false;
+ uint8_t*raw=input(path,st.st_size);uint32_t n=rd32(raw+100);bool ok=false;
+ if(memcmp(raw,"XGBP",4)||n>1600||104+8*n!=(uint32_t)st.st_size||!pair_snapshot_current(w,old,captured)||!paired_bag_flash_bounds(route,old,next))goto done;
+ uint8_t hash[32];XgbaProviderSha256(old,FLASH,hash);if(memcmp(hash,raw+4,32))goto done;
+ XgbaProviderSha256(next,FLASH,hash);if(memcmp(hash,raw+36,32))goto done;
+ XgbaProviderSha256(captured,PAIR_SNAPSHOT_SIZE,hash);if(memcmp(hash,raw+68,32))goto done;
+ uint32_t sb1=rd32(captured+68);struct LivePlan p={0};
+ for(unsigned i=0;i<n;i++){
+  const uint8_t*r=raw+104+8*i;uint32_t a=rd32(r);
+  if(!paired_bag_address(route,a,sb1)||r[4]==r[5]||r[6]||r[7]||!append_change(w->core,&p,a,r[4],r[5]))goto done;
+  for(unsigned j=0;j<i;j++)if(a==p.bytes[j].addr)goto done;
+ }
+ *plan=p;ok=true;
+done:free(raw);return ok;
 }
 static const struct HnsBagField {unsigned offset,slots,id;} hns_fields[]={
  {0x564,236,114},{0xaa0,160,616},{0xd20,66,520}
@@ -632,7 +701,7 @@ static bool resume_proof_warm(struct Session *s,unsigned id){
 }
 static bool shared_trip(struct Session *s,unsigned dest){
  size_t from_len=0,to_len=0;uint8_t *from=complete_flash(s->world+s->active,&from_len),*to=complete_flash(s->world+dest,&to_len),sha[32];
- bool ok=false;char src[128],tar[128],out[128],state[128],candidate[128],gen[32];
+ bool ok=false;uint8_t *source_snapshot=NULL,*target_snapshot=NULL;char src[128],tar[128],out[128],state[128],candidate[128],gen[32],ss[128],ts[128],bp[128];
  childpath(s,"source.flash",src);childpath(s,"target.flash",tar);childpath(s,"projected.flash",out);
  childpath(s,"state.json",state);childpath(s,"candidate.json",candidate);
  snprintf(gen,sizeof(gen),"%"PRIu64,s->generation);
@@ -645,9 +714,18 @@ static bool shared_trip(struct Session *s,unsigned dest){
  }
  cleanup_pending(s);
  if(!private_bytes(src,from,FLASH)||!private_bytes(tar,to,FLASH))goto done;
+ if(s->pair_bag){
+  childpath(s,"source.snapshot",ss);childpath(s,"target.snapshot",ts);childpath(s,"candidate.plan",bp);
+  struct World *srcw=s->world+s->active,*dstw=s->world+dest;
+  if(!srcw->device.tardis_inside||!dstw->device.tardis_inside)goto done;
+  source_snapshot=pair_native_snapshot(srcw,from);target_snapshot=pair_native_snapshot(dstw,to);
+  if(!source_snapshot||!target_snapshot||!private_bytes(ss,source_snapshot,PAIR_SNAPSHOT_SIZE)||!private_bytes(ts,target_snapshot,PAIR_SNAPSHOT_SIZE))goto done;
+  printf("PAIR BAG SNAPSHOT source %u,%u map=%u,%u target %u,%u map=%u,%u\n",rd16(source_snapshot+PAIR_SNAPSHOT_HEAD+rd32(source_snapshot+68)-0x02000000u),rd16(source_snapshot+PAIR_SNAPSHOT_HEAD+rd32(source_snapshot+68)-0x02000000u+2),source_snapshot[PAIR_SNAPSHOT_HEAD+rd32(source_snapshot+68)-0x02000000u+4],source_snapshot[PAIR_SNAPSHOT_HEAD+rd32(source_snapshot+68)-0x02000000u+5],rd16(target_snapshot+PAIR_SNAPSHOT_HEAD+rd32(target_snapshot+68)-0x02000000u),rd16(target_snapshot+PAIR_SNAPSHOT_HEAD+rd32(target_snapshot+68)-0x02000000u+2),target_snapshot[PAIR_SNAPSHOT_HEAD+rd32(target_snapshot+68)-0x02000000u+4],target_snapshot[PAIR_SNAPSHOT_HEAD+rd32(target_snapshot+68)-0x02000000u+5]);
+ }
  pid_t pid=fork();if(pid<0)goto done;
  if(!pid){
-  if(s->world[s->active].gated||s->world[dest].gated)
+  if(s->pair_bag)execlp("python3","python3",s->bridge,"--pair-bag-stage",profiles[s->active].name,profiles[dest].name,gen,state,src,tar,s->bag_donor[s->active],s->bag_donor[dest],ss,ts,out,candidate,bp,(char*)NULL);
+  else if(s->world[s->active].gated||s->world[dest].gated)
    execlp("python3","python3",s->bridge,state,profiles[s->active].name,profiles[dest].name,gen,src,tar,out,candidate,"--ub-story-gate",(char*)NULL);
   else execlp("python3","python3",s->bridge,state,profiles[s->active].name,profiles[dest].name,gen,src,tar,out,candidate,(char*)NULL);
   _exit(127);
@@ -672,7 +750,7 @@ static bool shared_trip(struct Session *s,unsigned dest){
     case 4:approved=ub_party_plan(resident,live,projected,&plan);break;
     case 1:approved=s->mixed_proof?pair_party_plan(resident,1,live,projected,&plan):fr_party_bag_plan(resident,live,projected,&plan);break;
     case 5:approved=od_party_plan(resident,live,projected,&plan);break;
-    case 3:case 6:approved=pair_party_plan(resident,dest,live,projected,&plan);break;
+    case 3:case 6:approved=s->pair_bag?pair_snapshot_current(s->world+s->active,from,source_snapshot)&&paired_bag_plan(resident,dest,live,projected,target_snapshot,bp,&plan):pair_party_plan(resident,dest,live,projected,&plan);break;
    }
   }
   if(!approved){free(projected);free(live);puts("RESIDENT REFUSED changed shared native bytes; live RAM/cache reconciliation not approved");goto done;}
@@ -683,7 +761,7 @@ static bool shared_trip(struct Session *s,unsigned dest){
   if(result==R43_ROLLBACK_FAILED)fail("resident rollback could not be verified; fatal stop");
   if(result==R43_PUBLISHED_UNSYNCED)fail("resident ledger published but directory durability uncertain; fatal stop");
   if(result!=R43_COMMITTED){free(projected);free(live);puts(result==R43_PRECHECK_FAILED?"RESIDENT REFUSED stale transaction; no mutation":"RESIDENT REFUSED transaction; verified native rollback");goto done;}
-  printf("RESIDENT COMMIT %s existing native context; %s; live RAM byte writes=%zu; boot/reset/input injection=0\n",profiles[dest].name,exact?"exact projected Flash and RTC":s->pair_proof?"verified paired party aliases and Flash":"verified native party, mirror, count, flag/Bag and Flash",plan.n);
+  printf("RESIDENT COMMIT %s existing native context; %s; live RAM byte writes=%zu; boot/reset/input injection=0\n",profiles[dest].name,exact?"exact projected Flash and RTC":s->pair_bag?"verified paired party and bag aliases and Flash":s->pair_proof?"verified paired party aliases and Flash":"verified native party, mirror, count, flag/Bag and Flash",plan.n);
   free(projected);free(live);ok=true;goto done;
  }
  /* Both projected Flash and proposed canonical owner are prepared before any
@@ -706,7 +784,7 @@ static bool shared_trip(struct Session *s,unsigned dest){
  free(old->flash);free(old->lcd);*old=next;((struct GBA*)old->core->board)->xgbaDevice=&old->device;
  ok=true;
 done:
- free(from);free(to);cleanup_pending(s);s->checkpoint=false;return ok;
+ free(from);free(to);free(source_snapshot);free(target_snapshot);cleanup_pending(s);s->checkpoint=false;return ok;
 }
 static void checkpoint(struct Session *s){
  size_t n=0;uint8_t *raw=complete_flash(s->world+s->active,&n);
@@ -942,7 +1020,10 @@ static bool pair_prewarm(struct Session*s,const char*boot,const char*fr_boot,con
  if(!private_bytes(dst,s->world[6].flash,FLASH))return false;
  pid_t pid=fork();if(pid<0)return false;
  if(!pid){
-  if(s->mixed_proof){
+  if(s->pair_bag){
+   char active[128];childpath(s,"source.flash",active);if(!private_bytes(active,s->world[3].flash,FLASH))_exit(126);
+   execlp("python3","python3",s->bridge,"--pair-bag-initialize",boot,dst,active,s->bag_donor[3],s->bag_donor[6],"1",state,(char*)NULL);
+  }else if(s->mixed_proof){
    char active[128],projected[128];childpath(s,"source.flash",active);childpath(s,"projected.flash",projected);
    if(!private_bytes(active,s->world[3].flash,FLASH)||!private_bytes(projected,s->world[1].flash,FLASH))_exit(126);
    if(s->hns_mixed){
@@ -1039,7 +1120,8 @@ int main(int argc,char **argv){
  }
  bool hns_mixed=argc==8&&!strcmp(argv[1],"--shared-mixed-hns-resident");
  bool mixed=hns_mixed||(argc==7&&!strcmp(argv[1],"--shared-mixed-resident"));
- bool pair=mixed||(argc==6&&!strcmp(argv[1],"--shared-pair-resident"));
+ bool pair_bag=argc==8&&!strcmp(argv[1],"--shared-pair-bag-resident");
+ bool pair=mixed||pair_bag||(argc==6&&!strcmp(argv[1],"--shared-pair-resident"));
  bool resume=argc==6&&!strcmp(argv[1],"--shared-resume-proof");
  bool seamless=pair||resume||(argc==5&&!strcmp(argv[1],"--shared-resident"));
  bool shared=seamless||(argc==5&&!strcmp(argv[1],"--shared-saved"));
@@ -1047,7 +1129,8 @@ int main(int argc,char **argv){
   fprintf(stderr,"Usage: %s --local-only manifest.tsv start-campaign\nUse --profiles for reviewed identities. Optional --shared-saved manifest.tsv heart-soul bridge.py is a local saved-checkpoint proof (H&S/EE/FR/UB/Odyssey only). --shared-pair-resident manifest.tsv ghost-grey bridge.py original-ghost-save selects the exact reviewed pair continuation. All session changes are temporary.\n",argv[0]);return 2;
  }
  struct Session *s=calloc(1,sizeof(*s));need(s!=NULL,"out of memory");
- s->seamless=seamless;s->resume_proof=resume;s->pair_proof=pair;s->mixed_proof=mixed;s->hns_mixed=hns_mixed;
+ s->seamless=seamless;s->resume_proof=resume;s->pair_proof=pair;s->mixed_proof=mixed;s->hns_mixed=hns_mixed;s->pair_bag=pair_bag;
+ if(pair_bag){s->bag_donor[3]=argv[6];s->bag_donor[6]=argv[7];}
  const char *audio=getenv("XGBA_WARP_AUDIO"),*pcm=getenv("XGBA_WARP_PCM_CAPTURE");
  if(audio||pcm){
   need(audio&&pcm&&seamless,"warp audio requires local resident input and capture");
@@ -1080,7 +1163,8 @@ int main(int argc,char **argv){
   if(resume){need(s->inside_warp,"resume proof requires exact boarding builds");for(unsigned i=1;i<=N;i++)if(s->configured&(1u<<i))need(resume_proof_warm(s,i),"resume saved native prewarm failed; no session started");}
   else for(unsigned i=1;i<7;i++)if(s->configured&(1u<<i))need(prewarm_resident(s,i),"resident destination prewarm failed; no session started");
  }
- if(hns_mixed)puts("LOCAL MIXED HNS DIAGNOSTIC: RR/FR/Ghost/H&S; Ghost Rowlet non-playable canonical custody in FR or H&S.");
+ if(pair_bag)puts("LOCAL PAIR BAG RESIDENT: exact GG/RR canonical party and reviewed regional bag.");
+ else if(hns_mixed)puts("LOCAL MIXED HNS DIAGNOSTIC: RR/FR/Ghost/H&S; Ghost Rowlet non-playable canonical custody in FR or H&S.");
  else if(mixed)puts("LOCAL MIXED DIAGNOSTIC: RR/FR/Ghost; Ghost Rowlet non-playable canonical custody in stock FR.");
  else if(pair)puts("LOCAL PAIR RESIDENT: exact reviewed two-card checkpoint; native local PC/bag unchanged.");
  else puts(shared?"LOCAL SHARED SAVED CHECKPOINT: native Save then checkpoint before each trip; only saved state transfers. H&S/EE/FR/UB/Odyssey, reviewed records and pockets.":"LOCAL ONLY: no shared items/party; originals read-only; quitting discards session changes.");

@@ -416,6 +416,23 @@ def stage(doc,source_name,target_name,generation,source,target,*,ub_story_gate=F
 if __name__=='__main__':
     try:
         args=sys.argv[1:]
+        if len(args)==8 and args[0]=='--pair-bag-initialize':
+            from xgba_tardis_pair_bag_live import initialize_combined
+            _,g,r,active,gd,rd,generation,state=args
+            ledger=initialize_combined(*(Path(p).read_bytes() for p in (g,r,active,gd,rd)),int(generation))
+            durable_write(Path(state),(json.dumps(ledger,separators=(',',':'))+'\n').encode())
+            sys.exit(0)
+        if len(args)==14 and args[0]=='--pair-bag-stage':
+            from xgba_tardis_pair_bag_live import decode_state,pair_stage,encode_state,project,region
+            _,s,t,generation,state,source,target,sd,td,ss,ts,out,candidate,plan=args
+            doc,bag=decode_state(json.loads(Path(state).read_text()))
+            result,party,regional,live=pair_stage(doc,bag,s,t,int(generation),*(Path(p).read_bytes() for p in (source,target,sd,td,ss,ts)),portal=True)
+            durable_write(Path(out),result)
+            durable_write(Path(candidate),(json.dumps(encode_state(party,regional),separators=(',',':'))+'\n').encode())
+            durable_write(Path(plan),live.encode())
+            projected=project(regional,region(t).PROFILE)[0]
+            print('SHARED PAIR BAG verified generation='+str(regional.generation)+' shared='+repr(regional.shared)+' escrow='+repr(projected.escrow),flush=True)
+            sys.exit(0)
         if len(args)==10 and args[0]=='--mixed-hns-initialize':
             from xgba_tardis_mixed_hns import initialize_hns
             _,g,r,f,h,progress,projected,projected_hns,generation,state=args

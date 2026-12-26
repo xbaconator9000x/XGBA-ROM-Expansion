@@ -14,7 +14,7 @@ static bool exact_file(const char*path,const char*want){FILE*f=fopen(path,"rb");
 static void setup(void){unlink(staged);unlink(ledger);rmdir(ledger);memset(raw,0,sizeof raw);memset(prior,0,sizeof prior);memset(next,0,sizeof next);next[0]=4;cell=1;restores=writes=mode=0;need(private_bytes(staged,(const uint8_t*)"new",3)&&private_bytes(ledger,(const uint8_t*)"old",3),"ledger fixture");}
 static uint8_t pair_ram[0x40000];
 static uint32_t pair_read8(struct mCore*c,uint32_t a){(void)c;need(a>=0x02000000u&&a<0x02040000u,"pair address");return pair_ram[a-0x02000000u];}
-static uint32_t pair_read32(struct mCore*c,uint32_t a){if(a==0x03005008u)return 0x02025000u;return pair_read8(c,a)|pair_read8(c,a+1)<<8|pair_read8(c,a+2)<<16|pair_read8(c,a+3)<<24;}
+static uint32_t pair_read32(struct mCore*c,uint32_t a){if(a==0x03005008u)return 0x02025000u;if(a==0x0300500cu)return 0x0202a000u;if(a==0x030030f0u)return 0x08056535u;if(a==0x030030f4u)return 0x080565b5u;return pair_read8(c,a)|pair_read8(c,a+1)<<8|pair_read8(c,a+2)<<16|pair_read8(c,a+3)<<24;}
 static void pair_write8(struct mCore*c,uint32_t a,uint8_t v){(void)c;need(a>=0x02000000u&&a<0x02040000u,"pair write range");pair_ram[a-0x02000000u]=v;}
 static void pair_stage(struct World*w){
  setup();memset(pair_ram,0,sizeof pair_ram);prior[0x34]=2;prior[0xff4]=1;
@@ -36,6 +36,30 @@ static void pair_test(struct World*w,const char*dir){
  pair_stage(w);pair_ram[0x25034]=1;need(!pair_party_plan(w,6,prior,next,&p),"pair stale count refusal");
  puts("PASS 6 paired resident adapter cases: common durable commit, unchanged alias, unrelated Flash, ROM, route, count");
 }
+static void bag_plan_test(struct World*w,const char*dir){
+ // Ghost layout section1 only: synthetic party and bag byte geometry,
+ // real hash-bound plan parser and native commit; no copyrighted fixture.
+ pair_stage(w);
+ const char*h=PAIR_GG_ROM;for(unsigned i=0;i<32;i++){unsigned x;need(sscanf(h+i*2,"%2x",&x)==1,"digest");w->digest[i]=x;}
+ next[0x430]=4;pair_ram[0x25430]=0;
+ uint8_t *snap=pair_native_snapshot(w,prior);need(snap!=NULL,"bag snapshot");
+ uint8_t p[128]={0};memcpy(p,"XGBP",4);XgbaProviderSha256(prior,FLASH,p+4);XgbaProviderSha256(next,FLASH,p+36);XgbaProviderSha256(snap,PAIR_SNAPSHOT_SIZE,p+68);put32le(p+100,3);
+ put32le(p+104,0x02025038);p[108]=7;p[109]=8;
+ put32le(p+112,0x02024284);p[116]=7;p[117]=8;
+ put32le(p+120,0x02025430);p[124]=0;p[125]=4;
+ char path[256];snprintf(path,sizeof(path),"%s/candidate.plan",dir);need(private_bytes(path,p,sizeof p),"bag plan fixture");
+ struct LivePlan plan={0};
+ need(paired_bag_plan(w,3,prior,next,snap,path,&plan)&&plan.n==3,"valid combined bag plan");
+ pair_ram[0x100]^=1;need(!paired_bag_plan(w,3,prior,next,snap,path,&plan),"stale whole snapshot");pair_ram[0x100]^=1;
+ next[0x100]^=1;need(!paired_bag_plan(w,3,prior,next,snap,path,&plan),"wrong new Flash hash");next[0x100]^=1;
+ p[36]^=1;need(!unlink(path)&&private_bytes(path,p,sizeof p),"wrong hash fixture");need(!paired_bag_plan(w,3,prior,next,snap,path,&plan),"wrong plan hash");p[36]^=1;
+ put32le(p+120,0x02025800);need(!unlink(path)&&private_bytes(path,p,sizeof p),"invalid address fixture");need(!paired_bag_plan(w,3,prior,next,snap,path,&plan),"unrelated bag address rejected");
+ put32le(p+120,0x02025038);p[124]=7;need(!unlink(path)&&private_bytes(path,p,sizeof p),"duplicate fixture");need(!paired_bag_plan(w,3,prior,next,snap,path,&plan),"overlapping party alias rejected");
+ put32le(p+120,0x02025430);p[124]=0;next[0x100]^=1;XgbaProviderSha256(next,FLASH,p+36);need(!unlink(path)&&private_bytes(path,p,sizeof p),"scope fixture");need(!paired_bag_plan(w,3,prior,next,snap,path,&plan),"unrelated Flash byte rejected despite correct hash");next[0x100]^=1;XgbaProviderSha256(next,FLASH,p+36);
+ need(!unlink(path)&&private_bytes(path,p,sizeof p),"restore plan");need(paired_bag_plan(w,3,prior,next,snap,path,&plan),"restored plan");
+ need(r43_native_commit(dir,"candidate.json","state.json",w,prior,next,&plan)==R43_COMMITTED&&pair_ram[0x25430]==4&&raw[0x430]==4&&exact_file(ledger,"new"),"common combined commit");
+ free(snap);unlink(path);puts("PASS 8 paired bag host cases: exact plan, stale full snapshot, wrong hash, no unrelated/overlapping native writes, Flash scope and common commit");
+}
 int main(void){
  char dir[]="/tmp/xgba-r48-production-XXXXXX";need(mkdtemp(dir)!=NULL,"temp dir");
  snprintf(staged,sizeof staged,"%s/candidate.json",dir);snprintf(ledger,sizeof ledger,"%s/state.json",dir);
@@ -53,6 +77,6 @@ int main(void){
  setup();need(!unlink(ledger)&&!mkdir(ledger,0700),"rename failure fixture");need(COMMIT(prior,next,&p)==R43_RESTORED&&raw[0]==0&&cell==1&&restores==2&&writes==2&&exact_file(staged,"new"),"publish failure rollback");
  setup();uint8_t saved[FLASH+16]={0};for(unsigned i=0;i<16;i++)saved[FLASH+i]=(uint8_t)(i+23);gba.memory.savedata.vf=VFileMemChunk(saved,sizeof saved);need(gba.memory.savedata.vf!=NULL,"RTC VFile");
  uint8_t rtc[16];need(COMMIT(prior,next,&p)==R43_COMMITTED&&rtc_snapshot(&w,rtc)==16&&!memcmp(rtc,saved+FLASH,16),"native trailer retained");gba.memory.savedata.vf->close(gba.memory.savedata.vf);gba.memory.savedata.vf=NULL;
- pair_test(&w,dir);
+ pair_test(&w,dir);bag_plan_test(&w,dir);
  unlink(staged);unlink(ledger);need(!rmdir(dir),"clean fixture");puts("PASS 10 production coordinator transaction cases with real ledger files: changed and exact commit, stale RAM/Flash, symlink/FIFO rejection, partial write, candidate substitution, rename failure, RTC");return 0;
 }
