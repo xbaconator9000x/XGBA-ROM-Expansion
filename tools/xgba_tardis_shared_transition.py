@@ -433,6 +433,13 @@ if __name__=='__main__':
             projected=project(regional,region(t).PROFILE)[0]
             print('SHARED PAIR BAG verified generation='+str(regional.generation)+' shared='+repr(regional.shared)+' escrow='+repr(projected.escrow),flush=True)
             sys.exit(0)
+        if len(args)==14 and args[0]=='--mixed-ub-initialize':
+            from xgba_tardis_mixed_ub import initialize_ub
+            _,g,r,f,h,e,u,progress,projected,projected_hns,projected_ee,projected_ub,generation,state=args
+            ef,eh,ee,eu,ledger=initialize_ub(*(Path(p).read_bytes() for p in (g,r,f,h,e,u,progress)),int(generation))
+            if any(v!=Path(p).read_bytes() for v,p in ((ef,projected),(eh,projected_hns),(ee,projected_ee),(eu,projected_ub))):raise ValueError('mixed native Unbound prewarm projection drift')
+            durable_write(Path(state),(json.dumps(ledger,separators=(',',':'))+'\n').encode())
+            sys.exit(0)
         if len(args)==12 and args[0]=='--mixed-ee-initialize':
             from xgba_tardis_mixed_ee import initialize_ee
             _,g,r,f,h,e,progress,projected,projected_hns,projected_ee,generation,state=args
@@ -465,8 +472,12 @@ if __name__=='__main__':
         path=Path(state);doc=json.loads(path.read_text()) if path.exists() else None
         if doc and doc.get('schema')=='xgba-pair-plus-fr-custody-v1':
             from xgba_tardis_mixed_fr import mixed_stage
-            if ub_story_gate:raise ValueError('unsupported mixed Unbound flag')
-            if doc.get('ee'):
+            if ub_story_gate!=('unbound' in (source_name,target_name)):raise ValueError('invalid mixed Unbound gate request')
+            if doc.get('ub'):
+                from xgba_tardis_mixed_ub import ub_stage
+                mixed_stage=ub_stage
+            elif ub_story_gate:raise ValueError('unsupported mixed Unbound flag')
+            elif doc.get('ee'):
                 from xgba_tardis_mixed_ee import ee_stage
                 mixed_stage=ee_stage
             elif doc.get('hns'):
