@@ -1,0 +1,27 @@
+step - 300
+step Start 1
+step - 30
+tap A 1
+step - 180
+tap A 8
+step - 600
+tap A 12
+step - 600
+tap B 6
+step - 100
+shot field.ppm
+dump field.bin
+step Start 8
+step - 60
+shot menu.ppm
+tap Down 1
+step - 50
+step A 8
+step - 150
+shot initial-pocket.ppm
+tap Right 2
+step - 120
+shot balls.ppm
+dump cold.bin
+unchanged
+quit

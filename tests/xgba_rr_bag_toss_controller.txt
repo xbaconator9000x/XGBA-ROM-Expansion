@@ -1,0 +1,95 @@
+step - 300
+step Start 1
+step - 30
+tap A 1
+step - 180
+tap A 8
+step - 600
+tap A 12
+step - 600
+tap B 6
+step - 100
+shot field.ppm
+dump field.bin
+step Start 8
+step - 60
+shot menu.ppm
+tap Down 1
+tap A 1
+step - 100
+shot items.ppm
+tap A 1
+step - 60
+shot context.ppm
+tap A 1
+step - 60
+shot context2.ppm
+tap Down 2
+tap A 1
+step - 60
+shot qty.ppm
+tap A 1
+step - 40
+shot confirm.ppm
+tap A 1
+step - 40
+shot tossed.ppm
+tap A 1
+step - 60
+shot items-after.ppm
+tap Right 2
+step - 120
+shot balls.ppm
+tap A 1
+step - 60
+shot ball-context.ppm
+tap Down 1
+tap A 1
+step - 60
+tap A 1
+step - 40
+tap A 1
+step - 40
+tap A 1
+step - 60
+shot balls-after.ppm
+tap B 1
+step - 160
+tap Start 1
+step - 80
+shot save-menu.ppm
+tap Down 2
+tap A 1
+step - 100
+shot save-prompt.ppm
+tap A 1
+step - 150
+tap A 1
+step - 300
+tap A 1
+step - 120
+shot saved.ppm
+dump saved.bin
+flash normal.sav
+tap Down 1
+step - 60
+shot actual-save-select.ppm
+tap A 1
+step - 100
+shot actual-save-prompt.ppm
+tap A 1
+step - 150
+tap A 1
+step - 300
+tap A 1
+step - 120
+shot actual-saved.ppm
+dump actual-saved.bin
+flash actual-normal.sav
+step - 2000
+tap A 1
+step - 120
+shot complete.ppm
+dump complete.bin
+flash complete.sav
+quit
