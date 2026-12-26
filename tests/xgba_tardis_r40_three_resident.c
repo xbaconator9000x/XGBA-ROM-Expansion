@@ -86,6 +86,8 @@ static void r40_commit(const char *dir,struct World *w,const uint8_t *prior,cons
  r40_dormant(w,prior);commit_pair(dir,w,prior,next,&plan);w->entered=true;
  printf("Committed exact native projection: %zu live bytes\n",plan.n);fflush(stdout);
 }
+
+#ifndef XGBA_R40_EMBEDDED
 int main(int argc,char**argv){
  /* hns.gba fr.gba ee.gba hns.sav fr-prewarm ee-prewarm hns-out fr-to-ee ee-to-hns bridge */
  if(argc!=11)return 2;mLogSetDefaultLogger(&logger);
@@ -116,3 +118,5 @@ int main(int argc,char**argv){
  r40_dormant(&h,home);r40_dormant(&f,kanto);r40_dormant(&e,dep);
  showhash("native Johto return",home);puts("PASS direct three-resident route; mutation claims require independent native Flash receipts");return 0;
 }
+
+#endif

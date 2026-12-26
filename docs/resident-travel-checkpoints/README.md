@@ -19,3 +19,5 @@ R41 hosted run 51927390821 passed both jobs: actual pinned mGBA linked both diag
 R43 adds [transaction and ordinary Save witness guards](R43-transaction-guard.md): independent precheck/readback, both rollback attempts, checksummed candidate publication and post-rename fail-stop. Branch-only hosted test compiles actual diagnostic and runs ROM-free injected failures. R42 hosted both jobs passed (run 51927841096); R43 results pending until hosted verification.
 
 R44: [native Hoenn first arrival and authenticated request](R44-native-hoenn-south-save.md) passed actual native replay at (2,17), including live unchanged ABI mirror checks and exact Save-bound request. Real third-resident projection still pending.
+
+R45: [live Hoenn first arrival and native Potion consumption](R45-hoenn-first-live-potion.md) passed: 197 native RAM changes, imported Cyndaquil 14→20 HP, Potion consumed and native Save gen2; independent canonical return matches without mounting H&S. Full resident itinerary still pending.
