@@ -24,3 +24,30 @@ assertion checks both callbacks, map layout, coordinates and byte-exact Flash;
 the controller verifies authenticated Past Kanto selection and unchanged
 Flash again. This establishes prewarming an actual saved Ghost destination,
 not shared party/bag projection or a completed six-world handoff.
+
+## R54 nonempty natural native party and live ABI
+
+Starting from R52's authenticated ordinary save, natural Continue led through
+Pallet Town, Oak's normal exit-route introduction, the native lab and actual
+starter choice. Rowlet was selected from the first ball and received normally
+(level 5, 19/19 HP). The native START → Save and overwrite confirmation created
+generation 2 in lab (4,3) at (8,5), exact Flash SHA-256
+`a018123339c6b914097289b30a4598a0bc833e0bc922ed9ba5926922daed2104`.
+Independent stock-length section checksums and encrypted card checksum pass;
+native raw species 1 is **Rowlet**, not stock FireRed's Bulbasaur. The native
+card digest is `1b1cbb3bbe3162128caedbee104c2ba1119df3830164f9dfe1cdc8c7f2851050`,
+native moves 33/45, PP35/40, PID3807359465 / OT2810879254. No held item, empty
+420-slot PC. `tools/xgba_tardis_ghost_grey_rowlet_witness.py` is a read-only
+receipt check bound to exact ROM and generated save, not a generic species mapper.
+
+Fresh pinned modified mGBA Continue at the lab verified both native field
+callbacks, layout, party count1 (0x02024029), exactly two matches for the full
+encrypted 100B card in EWRAM: gPlayerParty (0x02024284) and live SaveBlock1+0x38.
+The actual native party menu displayed Rowlet Lv5 19/19, then Flash cloned
+byte-identical to the saved generation2. No RAM writes/debug warp or guessed ID.
+The private save, exact controller and native LCD/log evidence are backed up
+outside Git. Source-only controller files `tests/xgba_tardis_ghost_r54_rowlet.txt`
+and `tests/xgba_tardis_ghost_r54_cold_party.txt` replay the normal steps from
+R52 and R54 respectively; use isolated blank output directories. The candidate
+remains unregistered for shared transfers; this proves the nonempty party
+source layout/live ABI, not destination projection or cross-game preservation.

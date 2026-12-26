@@ -19,7 +19,7 @@ int main(int argc,char**argv){
  struct World w={0};w.rom=input(argv[1],32u<<20);hashcheck(w.rom,32u<<20,GHOST_ROM);
  if(argc==3){
   w.flash=input(argv[2],FLASH);
-  hashcheck(w.flash,FLASH,"0eb8e50081a6b04b3ce2ca5d2b404dc51c259b8f2106a5f0c83e58fc5aec5a5f");
+  uint8_t digest[32];char h[65];XgbaProviderSha256(w.flash,FLASH,digest);hex(digest,h);need(!strcmp(h,"0eb8e50081a6b04b3ce2ca5d2b404dc51c259b8f2106a5f0c83e58fc5aec5a5f")||!strcmp(h,"a018123339c6b914097289b30a4598a0bc833e0bc922ed9ba5926922daed2104"),"exact private Ghost seed mismatch");
  }else{w.flash=malloc(FLASH);need(w.flash!=NULL,"blank Flash");memset(w.flash,255,FLASH);}
  w.flash_size=FLASH;
  XgbaProviderSha256(w.rom,32u<<20,w.digest);mount(&w,3);
@@ -36,6 +36,20 @@ int main(int argc,char**argv){
    uint8_t *raw=flash_now(&w);
    need(!memcmp(raw,w.flash,FLASH),"Continue changed original Flash");free(raw);
    puts("PASS RESIDENT PALLET WITH UNCHANGED FLASH");continue;
+  }
+  if(!strcmp(op,"party")){
+   need(argc==3,"party witness requires exact saved seed");
+   struct mCore*c=w.core;const uint32_t p=c->busRead32(c,0x03005008u);
+   need(p>=0x02000000u&&p<=0x02040000u-0x3d01u,"invalid Ghost SaveBlock1 pointer");
+   need(c->busRead32(c,0x030030f0u)==0x08056535u&&c->busRead32(c,0x030030f4u)==0x080565b5u&&c->busRead32(c,0x02036dfcu)==0x082d5668u&&c->busRead16(c,p)==8&&c->busRead16(c,p+2)==5&&c->busRead8(c,p+4)==4&&c->busRead8(c,p+5)==3,"not resident at natural Ghost lab");
+   uint8_t*raw=flash_now(&w);const uint8_t*a=native_section(raw,1,0x08012025u);
+   need(a&&rd32(a+0xffc)==2&&rd32(a+0x34)==1&&c->busRead8(c,0x02024029u)==1&&!memcmp(raw,w.flash,FLASH),"Ghost native party/save mismatch");
+   uint8_t digest[32];char h[65];XgbaProviderSha256(a+0x38,100,digest);hex(digest,h);
+   need(!strcmp(h,"1b1cbb3bbe3162128caedbee104c2ba1119df3830164f9dfe1cdc8c7f2851050"),"not native Rowlet party record");
+   unsigned aliases=0;for(uint32_t addr=0x02000000u;addr<=0x02040000u-100;addr+=4){if(c->busRead32(c,addr)!=rd32(a+0x38))continue;unsigned i=0;for(;i<100;i++)if(c->busRead8(c,addr+i)!=a[0x38+i])break;if(i==100){printf("Ghost exact party RAM alias %08x\n",addr);aliases++;}}
+   need(aliases==2,"unexpected Ghost party RAM aliases");
+   for(unsigned i=0;i<100;i++)need(c->busRead8(c,0x02024284u+i)==a[0x38+i]&&c->busRead8(c,p+0x38+i)==a[0x38+i],"live party and SaveBlock1 aliases not verified");
+   printf("PASS GHOST ROWLET LIVE PARTY native PID=%u OT=%u HP=%u/%u aliases=%u\n",rd32(a+0x38),rd32(a+0x3c),rd16(a+0x38+86),rd16(a+0x38+88),aliases);free(raw);continue;
   }
   if(!strcmp(op,"p")){gg_position(&w);continue;}
   if(!strcmp(op,"shot")){need(scanf("%4095s",arg)==1,"shot file");gg_lcd(&w,arg);puts("SHOT");continue;}

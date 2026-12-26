@@ -1,0 +1,20 @@
+step - 300
+step Start 1
+step - 30
+tap A 1
+step - 180
+tap A 8
+step - 600
+tap A 12
+step - 600
+tap B 6
+step - 100
+party
+shot cold-party.ppm
+step Start 1
+step - 30
+tap A 1
+step - 100
+shot party-menu.ppm
+flash rowlet-cold.sav
+quit
