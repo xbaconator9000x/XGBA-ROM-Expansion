@@ -137,3 +137,9 @@ foreach(target IN ITEMS xgba-tardis-r40-three-resident xgba-tardis-r40-live-plan
     target_compile_definitions(${target} PRIVATE ${_mgba_defs})
     target_include_directories(${target} PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
 endforeach()
+
+# R44: private native Hoenn first-arrival and authenticated guest-request witness.
+add_executable(xgba-tardis-ee-r44-native-probe "${XGBA_ROOT}/tests/xgba_tardis_ee_r44_native_probe.c")
+target_link_libraries(xgba-tardis-ee-r44-native-probe PRIVATE mgba)
+target_compile_definitions(xgba-tardis-ee-r44-native-probe PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-ee-r44-native-probe PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")

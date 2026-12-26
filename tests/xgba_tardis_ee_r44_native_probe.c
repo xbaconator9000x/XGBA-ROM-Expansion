@@ -1,0 +1,19 @@
+/* Private exact-candidate native diagnostic. No host writes to game memory. */
+#define main coordinator_main
+#include "../integration/mgba/xgba_tardis_coordinator.c"
+#undef main
+#include "xgba_tardis_fr_r36_live_adapter.h"
+#include "xgba_tardis_ee_r40_live_adapter.h"
+static uint8_t *flash44(struct World*w){void *p=NULL;need(w->core->savedataClone(w->core,&p)==FLASH&&p,"native Flash clone failed");return p;}
+static void field44(struct World*w,unsigned mark){struct mCore*c=w->core;unsigned slot=c->busRead8(c,0x020015c4u+5),a=0x020015f4u+36*slot;printf("FIELD %u cb=%08x/%08x slot=%u map=%u,%u pos=%d,%d\n",mark,c->busRead32(c,0x030066d0u),c->busRead32(c,0x030066d4u),slot,c->busRead8(c,a+10),c->busRead8(c,a+9),(int)c->busRead16(c,a+16)-7,(int)c->busRead16(c,a+18)-7);fflush(stdout);}
+int main(int argc,char**argv){if(argc!=4)return 2;mLogSetDefaultLogger(&logger);struct World w={0};w.rom=input(argv[1],32u<<20);w.flash=malloc(FLASH);need(w.flash!=NULL,"no volatile Flash");memset(w.flash,255,FLASH);w.flash_size=FLASH;XgbaProviderSha256(w.rom,32u<<20,w.digest);char hx[65];hex(w.digest,hx);need(!strcmp(hx,R40_EE_ROM),"wrong exact reviewed Hoenn candidate");mount(&w,2);struct mCore*c=w.core;FILE*f=fopen(argv[2],"r");need(f!=NULL,"controller missing");char op;unsigned n,gen=0,verified=0,requests=0,armed=0;uint8_t saved[32]={0};struct XgbaTardisRequest q;
+ while(fscanf(f," %c %u",&op,&n)==2){
+  if(op=='p'){field44(&w,n);continue;}
+  if(op=='v'){char path[256];int m=snprintf(path,sizeof path,"%s/%u.ppm",argv[3],n);need(m>0&&m<(int)sizeof path,"LCD path");FILE*out=fopen(path,"wbx");need(out!=NULL,"LCD output exists or refused");fprintf(out,"P6\n%d %d\n255\n",W,H);for(unsigned i=0;i<W*H;i++){unsigned char pix[3];rgb(w.lcd[i],pix);need(fwrite(pix,1,3,out)==3,"LCD write");}need(!fclose(out),"LCD close");continue;}
+  if(op=='s'){uint8_t*raw=flash44(&w);size_t offsets[14];unsigned cur=0;need(r40_select_bank(raw,R40_EE_LENGTHS,offsets,&cur)&&cur>gen,"no new full native Save");gen=cur;const uint8_t*b=raw+offsets[1];printf("PASS native checksummed Save generation=%u map=%u,%u pos=%u,%u party=%u\n",gen,b[4],b[5],rd16(b),rd16(b+2),b[0x234]);XgbaProviderSha256(raw,FLASH,saved);hex(saved,hx);printf("SHA256=%s\n",hx);char path[256];int m=snprintf(path,sizeof path,"%s/save-%u.private.sav",argv[3],n);need(m>0&&m<(int)sizeof path,"Flash path");FILE*out=fopen(path,"wbx");need(out&&fwrite(raw,1,FLASH,out)==FLASH&&!fclose(out),"Flash output exists or refused");free(raw);continue;}
+  if(op=='c'){uint8_t*raw=flash44(&w);struct LivePlan plan={0};need(gen==1&&ee_r40_plan(&w,raw,raw,&plan)&&!plan.n,"native first-arrival unchanged live plan failed");uint8_t hash[32];XgbaProviderSha256(raw,FLASH,hash);need(!memcmp(hash,saved,32),"Flash drift");++verified;free(raw);puts("PASS exact first Hoenn live plan: callbacks, field, party mirrors, trainer, pockets, all 420 PC records");continue;}
+  if(op=='x'){need(gen&&verified&&!armed,"must verify first position before arming");w.entered=true;need(XgbaTardisArm(&w.device,w.digest,1u<<7,1),"cannot arm Johto");armed=1;continue;}
+  unsigned key=op=='i'?0:op=='a'?1:op=='b'?2:op=='t'?8:op=='r'?16:op=='l'?32:op=='u'?64:op=='d'?128:512;need(key<512&&n&&n<=2500,"bad controller");for(unsigned i=0;i<n;i++){hidden_frames(&w,key,1);if(XgbaTardisTake(&w.device,&q)){uint8_t *raw=flash44(&w),hash[32];XgbaProviderSha256(raw,FLASH,hash);free(raw);need(armed&&verified&&gen==1&&!memcmp(hash,saved,32)&&!requests++&&q.target==7&&q.generation==1&&!memcmp(q.source_sha256,w.digest,32)&&!XgbaTardisTake(&w.device,&q),"incorrect authenticated native request");puts("PASS native Hoenn -> Johto authenticated guest request without Flash drift");return 0;}}
+ }
+ need(feof(f)&&!ferror(f)&&!fclose(f),"invalid controller");need(!armed,"armed but no native request");return 0;
+}

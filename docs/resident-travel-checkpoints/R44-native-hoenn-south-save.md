@@ -1,0 +1,19 @@
+# R44: native Hoenn south-side opening, first ordinary Save, live ABI and request
+
+Actual native mGBA diagnostic on the exact R39 candidate. This has not mounted a third resident destination or performed a real cross-world transfer. Do not expand production pins or infer seven-game support.
+
+- Exact authorized local source checkout 79dd436920845ebc145577649de624f65298c209 was copied into temporary scratch, then the documented R38 installers applied with the original approved local 396272.png (SHA256 2c3ea17fbbd75859607cd7395665d52ccbc8797a1a41afb725b18a2d9a9e07f1). Existing local ARM GCC14.2.1/wrappers, fixed SOURCE_DATE_EPOCH=1798291096 and TZ=UTC. `make -j4` completed. ROM SHA256 28df2e04f464104eb08801c6f96738916a3577b7872140c96bafdefef3786afc, ELF 96aa901726c1a1cc1a97d51e4c5b9949798c5e7d89cf185d1e171c196b94936a exactly match R39. No private game data is included here.
+- Local pinned mGBA source fd9dc5c2cbf234365068855851107e762fc6211b patched with apply_core_patch.py, built the actual R40 three-resident and live-plan targets. Native C mock live checks and R43 12 fault cases passed. New standalone diagnostic uses the same C flags/static core; no arbitrary bus writes.
+- Ordinary native introduction begins on blank volatile Flash, finishes truck, mother, clock, television, exit. Initial exterior coordinate (5,9). Walk left/down to (2,15), around the phonebox by left/down/right and reach (2,17). Native Start -> Save -> Yes produces first generation on a unique full 14-sector checksummed bank. No forced warp or synthetic save. Exact native field callbacks 08191119/08193c89, map group0/map9, x2/y17, party count0. Verified actual `ee_r40_plan` with unchanged projection, comparing trainer identity, both party mirrors, four encrypted bag arrays, storage 420 PC records and all unrelated checksummed Flash. Plan has zero writes. This is live source/Flash mirror validation, not proof of changed Pokémon/PC transfer yet.
+- In the same mounted native core, arm target7/generation1 after the ordinary Save, face up from the south, interact, advance native dialogue, select Home: Johto from the actual destination menu, confirm. One authentic request target7/generation1 and exact candidate digest consumed; Flash unchanged from explicit Save witness, duplicate rejected. No Johto core mounted. The final replay saved SHA256 bc2304a7f3e4766b90f77cdafdf72ec0cecaae86ef540ea4cb60d9de53f6bdd2 (runtime details vary; don't pin this diagnostic save). Actual EXIT0 and stdout:
+
+```
+PASS native checksummed Save generation=1 map=0,9 pos=2,17 party=0
+FIELD 4 cb=08191119/08193c89 slot=0 map=0,9 pos=2,17
+PASS exact first Hoenn live plan: callbacks, field, party mirrors, trainer, pockets, all 420 PC records
+PASS native Hoenn -> Johto authenticated guest request without Flash drift
+```
+
+The private save and LCD captures are not distributed. Reproduction: build `xgba-tardis-ee-r44-native-probe`, create a fresh private output directory, run `probe <exact EE.gba> R44-hoenn-south-save-request.controller.txt <private-output-dir>`. For R40 prewarm controller use lines through `c 1`, remove `p`/`v`/`c` markers (keep `s 1`); the earlier exact 265-command introduction ends at (5,9). Actual correct first arrival is now witnessed. Next real integrated three-resident test requires recovery of the exact FR candidate 5ec55ffa… and H&S walk candidate. Local H&S raw and genuine Route29 seed are available. FR raw is available but no exact prepared FR candidate found in surviving authorized local files; do not substitute another build or widen pins. Avoid any external acquisition of protected music. No main merge/release.
+
+Repeated through the actual new CMake target: EXIT0, new native generation1 Flash SHA256 59723e1e20edae8b5ce75618a4d65d9148495cf351e29df23086f49d7b203cb2 and all four assertions identical.
