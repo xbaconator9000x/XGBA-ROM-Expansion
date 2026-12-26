@@ -1,0 +1,96 @@
+/* Private native resident Ghost→RR handoff. Both cores are prewarmed,
+ * destination receives source party only after authenticated guest request.
+ * Source remains suspended; no visible boot or title. */
+#define XGBA_R40_EMBEDDED
+#include "xgba_tardis_r40_three_resident.c"
+static void rs_shot(struct World*w,const char*path,unsigned shade){
+ FILE*f=fopen(path,"wbx");need(f!=NULL,"private LCD refused");
+ fprintf(f,"P6\n%d %d\n255\n",W,H);
+ for(unsigned i=0;i<W*H;i++){unsigned char p[3];rgb(w->lcd[i],p);for(unsigned k=0;k<3;k++)p[k]=p[k]*shade/16;need(fwrite(p,1,3,f)==3,"LCD write");}
+ need(!fclose(f),"LCD close");
+}
+static bool memeq(struct mCore*c,unsigned addr,const uint8_t*p,unsigned n){
+ for(unsigned i=0;i<n;i++)if(c->busRead8(c,addr+i)!=p[i])return false;return true;
+}
+static bool flash_eq(struct World*w,const uint8_t*data){
+ uint8_t*r=flash_now(w);bool equal=!memcmp(r,data,FLASH);free(r);return equal;
+}
+static void rs_state(struct World*w){
+ struct mCore*c=w->core;unsigned p=c->busRead32(c,0x03005008);
+ printf("MAP=%08x SB1=%08x",c->busRead32(c,0x02036dfc),p);
+ if(p>=0x02000000&&p<0x0203fff8)printf(" POS=%u,%u map=%u,%u party=%u",c->busRead16(c,p),c->busRead16(c,p+2),c->busRead8(c,p+4),c->busRead8(c,p+5),c->busRead8(c,0x02024029));
+ puts("");fflush(stdout);
+}
+static void next_frame(struct World*w,const char*dir,unsigned *idx,unsigned shade){
+ if(!*dir)return;char name[4096];int k=snprintf(name,sizeof(name),"%s/%06u.ppm",dir,(*idx)++);need(k>0&&k<(int)sizeof(name),"LCD path");rs_shot(w,name,shade);
+}
+static void warm_rr(struct World*w){
+ hidden_frames(w,0,900);hidden_frames(w,8,15);hidden_frames(w,0,60);
+ hidden_frames(w,1,8);hidden_frames(w,0,140);hidden_frames(w,1,12);hidden_frames(w,0,75);
+ hidden_frames(w,1,10);hidden_frames(w,0,155);hidden_frames(w,1,10);hidden_frames(w,0,395);
+ struct mCore*c=w->core;uint32_t sb=c->busRead32(c,0x03005008);
+ need(c->busRead32(c,0x02036dfc)==0x082d5668&&sb>=0x02000000&&sb<0x0203f000&&c->busRead16(c,sb)==10&&c->busRead16(c,sb+2)==5&&c->busRead8(c,sb+4)==4&&c->busRead8(c,sb+5)==3,"RR exact lab prewarm refused");
+ const uint8_t*s=native_section(w->flash,1,0x08012025u);
+ need(s&&rd32(s+0x34)==1&&c->busRead8(c,0x02024029)==1&&memeq(c,0x02024284,s+0x38,600)&&memeq(c,sb+0x38,s+0x38,600)&&flash_eq(w,w->flash),"RR prewarm old native party mismatch");
+ puts("PASS RR native resident prewarmed before source visible: local Cyndaquil");
+}
+static void commit_native(struct World*source,struct World*dest,const uint8_t*next){
+ struct mCore*s=source->core,*d=dest->core;
+ const uint8_t*g=native_section(source->flash,1,0x08012025u),*old=native_section(dest->flash,1,0x08012025u),*nn=native_section(next,1,0x08012025u);
+ need(g&&old&&nn&&rd32(g+0x34)==1&&rd32(old+0x34)==1&&rd32(nn+0x34)==2,"native party counts");
+ uint32_t sb=s->busRead32(s,0x03005008u),db=d->busRead32(d,0x03005008u);
+ need(sb>=0x02000000&&sb<0x0203f000&&db>=0x02000000&&db<0x0203f000,"native save block pointers");
+ need(memeq(s,0x02024284,g+0x38,100)&&memeq(s,sb+0x38,g+0x38,100)&&flash_eq(source,source->flash),"live canonical source card drift");
+ hashcheck(g+0x38,100,"1b1cbb3bbe3162128caedbee104c2ba1119df3830164f9dfe1cdc8c7f2851050");
+ need(!memcmp(g+0x38,nn+0x38,8)&&rd16(nn+0x38+32)==252&&!memcmp(old+0x38,nn+0x9c,100),"canonical source identity or local custody drift");
+ need(flash_eq(dest,dest->flash)&&d->busRead8(d,0x02024029)==1,"destination not dormant");
+ struct LivePlan plan={0};
+ for(unsigned j=0;j<4;j++)need(append_change(d,&plan,db+0x34+j,old[0x34+j],nn[0x34+j]),"native party count stale");
+ need(append_change(d,&plan,0x02024029,1,2),"native count stale");
+ for(unsigned j=0;j<600;j++)need(append_change(d,&plan,db+0x38+j,old[0x38+j],nn[0x38+j])&&append_change(d,&plan,0x02024284+j,old[0x38+j],nn[0x38+j]),"native party alias stale");
+ bool ok=d->savedataRestore(d,next,FLASH,true)&&apply_plan(d,&plan,true)&&flash_eq(dest,next)&&memeq(d,0x02024284,nn+0x38,600)&&memeq(d,db+0x38,nn+0x38,600);
+ if(!ok){bool restored=d->savedataRestore(d,dest->flash,FLASH,true)&&apply_plan(d,&plan,false)&&flash_eq(dest,dest->flash);need(restored,"native rollback failed");fail("native commit rejected and restored");}
+ puts("PASS AUTHENTICATED LIVE FOREIGN ROWLET TRANSFER original PID/OT preserved; original local Cyndaquil retained slot2");
+}
+int main(int argc,char**argv){
+ if(argc!=11)return 2;mLogSetDefaultLogger(&logger);setvbuf(stdout,NULL,_IOLBF,0);
+ struct World g={0},r={0};g.rom=input(argv[1],32u<<20);g.flash=input(argv[2],FLASH);
+ r.rom=input(argv[3],32u<<20);r.flash=input(argv[4],FLASH);uint8_t*next=input(argv[5],FLASH);
+ const uint8_t*inputs[]={g.rom,g.flash,r.rom,r.flash,next};size_t sizes[]={32u<<20,FLASH,32u<<20,FLASH,FLASH};
+ for(unsigned i=0;i<5;i++)hashcheck(inputs[i],sizes[i],argv[6+i]);
+ g.flash_size=r.flash_size=FLASH;XgbaProviderSha256(g.rom,32u<<20,g.digest);XgbaProviderSha256(r.rom,32u<<20,r.digest);
+ mount(&r,6);r.core->rtc.override=RTC_FIXED;r.core->rtc.value=1797991200000LL;warm_rr(&r);
+ mount(&g,3);g.core->rtc.override=RTC_FIXED;g.core->rtc.value=1797991200000LL;
+ need(XgbaTardisArm(&g.device,g.digest,1u<<6,1),"arm authenticated native request");
+ struct World*active=&g;bool traveled=false;unsigned idx=0,fcount=0;char op[16],arg[4096],dir[4096]={0};unsigned n;
+ uint8_t *source_state=NULL,*source_check=NULL;size_t source_sz=0;
+ while(scanf("%15s",op)==1){
+  if(!strcmp(op,"quit"))break;
+  if(!strcmp(op,"p")){rs_state(active);continue;}
+  if(!strcmp(op,"shot")){need(scanf("%4095s",arg)==1,"shot file");rs_shot(active,arg,16);continue;}
+  if(!strcmp(op,"record")){need(scanf("%4095s",dir)==1,"record dir");continue;}
+  if(!strcmp(op,"stop")){*dir=0;continue;}
+  if(!strcmp(op,"video-dump")){need(scanf("%4095s",arg)==1,"video dump path");FILE*f=fopen(arg,"wbx");need(f!=NULL,"dump refused");const unsigned regions[][2]={{0x06000000,0x06018000},{0x07000000,0x07000400},{0x05000000,0x05000400}};for(unsigned j=0;j<3;j++)for(unsigned a=regions[j][0];a<regions[j][1];a++){unsigned char v=active->core->busRead8(active->core,a);need(fwrite(&v,1,1,f)==1,"video dump write");}need(!fclose(f),"dump close");continue;}
+  if(!strcmp(op,"dump")){need(scanf("%4095s",arg)==1,"dump path");FILE*f=fopen(arg,"wbx");need(f!=NULL,"dump refused");for(unsigned a=0x02000000;a<0x02040000;a++){unsigned char v=active->core->busRead8(active->core,a);need(fwrite(&v,1,1,f)==1,"dump write");}need(!fclose(f),"dump close");continue;}
+  if(!strcmp(op,"verify")){need(traveled&&g.core->saveState(g.core,source_check)&&!memcmp(source_state,source_check,source_sz)&&flash_eq(&g,g.flash)&&flash_eq(&r,next),"native source suspension or diagnostic Flash changed");puts("PASS SAME-PROCESS SOURCE SUSPENDED EXACT, NATIVE DESTINATION FLASH EXACT");continue;}
+  need(scanf("%4095s %u",arg,&n)==2&&n&&n<=10000,"step args");unsigned key=keymask(arg);need(key!=UINT32_MAX,"key");
+  unsigned total=!strcmp(op,"tap")?n*25:n;need(!strcmp(op,"tap")||!strcmp(op,"step"),"unknown op");
+  for(unsigned i=0;i<total;i++){
+   unsigned k=!strcmp(op,"tap")?(i%25?0:key):key;
+   hidden_frames(active,k,1);if(++fcount%4==0)next_frame(active,dir,&idx,16);
+   struct XgbaTardisRequest req={0};
+   if(active==&g&&XgbaTardisTake(&g.device,&req)){
+    need(!traveled&&req.target==6&&req.generation==1&&!memcmp(req.source_sha256,g.digest,32),"native request mismatch");
+    need(!XgbaTardisTake(&g.device,&req),"duplicate travel request");
+    commit_native(&g,&r,next);source_sz=g.core->stateSize(g.core);source_state=malloc(source_sz);source_check=malloc(source_sz);need(source_state&&source_check&&g.core->saveState(g.core,source_state),"suspend source");
+    /* Continuous display transition using only actual resident LCD images. */
+    for(int fade=15;fade>=0;fade--)next_frame(&g,dir,&idx,fade);
+    active=&r;traveled=true;for(unsigned fade=0;fade<=16;fade++)next_frame(&r,dir,&idx,fade);
+    puts("PASS RESIDENT DISPLAY HANDOFF: no initialization or Continue after guest request");break; /* Do not forward the source confirmation input into RR. */
+   }
+  }
+  rs_state(active);
+ }
+ need(traveled,"no authenticated route witnessed");
+ g.core->deinit(g.core);r.core->deinit(r.core);free(source_state);free(source_check);free(g.rom);free(r.rom);free(g.flash);free(r.flash);free(g.lcd);free(r.lcd);free(next);return 0;
+}

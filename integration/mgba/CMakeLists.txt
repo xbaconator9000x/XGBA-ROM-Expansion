@@ -185,3 +185,8 @@ add_executable(xgba-foreign-rr-battle-diagnostic "${XGBA_ROOT}/tests/xgba_foreig
 target_link_libraries(xgba-foreign-rr-battle-diagnostic PRIVATE mgba)
 target_compile_definitions(xgba-foreign-rr-battle-diagnostic PRIVATE ${_mgba_defs})
 target_include_directories(xgba-foreign-rr-battle-diagnostic PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+add_executable(xgba-rr-resident-showcase "${XGBA_ROOT}/tests/xgba_rr_resident_showcase_probe.c")
+target_link_libraries(xgba-rr-resident-showcase PRIVATE mgba)
+target_compile_definitions(xgba-rr-resident-showcase PRIVATE ${_mgba_defs})
+target_include_directories(xgba-rr-resident-showcase PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")

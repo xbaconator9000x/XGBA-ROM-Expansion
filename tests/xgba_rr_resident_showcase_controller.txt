@@ -1,0 +1,73 @@
+step - 300
+step Start 1
+step - 30
+tap A 1
+step - 180
+tap A 8
+step - 600
+tap A 12
+step - 600
+tap B 6
+step - 100
+shot source.ppm
+record frames
+step Right 16
+step - 30
+shot source-gold-walk.ppm
+step Left 16
+step - 30
+step Up 8
+step - 40
+step A 8
+step - 120
+tap A 3
+shot menu.ppm
+tap Down 4
+shot selected.ppm
+step A 8
+step - 120
+step A 8
+step - 160
+shot arrived.ppm
+step - 90
+step Down 10
+step - 30
+shot gold-walk-down.ppm
+step Left 30
+step - 30
+shot gold-walk-left.ppm
+step Down 70
+step - 100
+step Left 16
+step - 20
+step Down 90
+step - 180
+shot rival-trigger.ppm
+tap A 10
+step - 300
+shot trainer-intro.ppm
+video-dump video.bin
+step A 8
+step - 160
+shot trainer-pelagecko.ppm
+step A 8
+step - 160
+shot both.ppm
+step - 100
+step A 8
+step - 60
+shot moves.ppm
+step - 90
+step A 8
+step - 180
+shot impact.ppm
+step A 8
+step - 150
+shot impact2.ppm
+step A 8
+step - 140
+shot turn.ppm
+stop
+dump battle.bin
+verify
+quit
