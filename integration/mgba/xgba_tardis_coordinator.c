@@ -41,6 +41,7 @@ static const struct Profile { const char *name,*rom,*flash; size_t size; } profi
 #define UB_WALK_ROM "1cfc98a9e2afc1912ca4786b821176f64fba4bd79e2ffdbb5cae44200a024275"
 #define HNS_WALK_SAVE "9aadc50e37550f43cb8df381df09b978218fa008b12a029c55ac76baaa348f12"
 #define UB_WALK_SAVE "c8b6bb720a84b85dc50e3beca3df13c16f82bfcd38d782d2953c05519e4a2f31"
+#define MIXED_HNS_SEED "cfec754a68c2c38226c2e3011cdf110ac02d47b2030e33ddd660bda6cf153b0b"
 #define MIXED_FR_ROM "4f18d158e2183eab71b81410f6526c6f45d72eebcc995c9acb03d9fc1ebfa7e7"
 #define MIXED_FR_SEED "ff77697b6afb8b26479b70c572e4cc0f3bde542c2e7a0285f01d5d67e043ff69"
 #define PAIR_GG_ROM "c630efd2e8e26f60c3cbd3a131ec996b1046ac28586c9d4e52df42f18cc2404e"
@@ -68,7 +69,7 @@ struct World {
  bool entered,gated,warmed;
 };
 struct Session {struct World world[N+1];uint32_t configured;unsigned active;uint64_t generation;
- const char *bridge;char work[64];bool checkpoint,sealed,seamless,resume_proof,pair_proof,mixed_proof,object_warp,inside_warp,exiting;unsigned exit_frames;unsigned warp_frames,pending_dest,pending_source;uint64_t pending_generation;uint8_t checkpoint_sha[32];uint8_t *warp_audio;FILE *warp_pcm;size_t warp_samples;};
+ const char *bridge;char work[64];bool checkpoint,sealed,seamless,resume_proof,pair_proof,mixed_proof,hns_mixed,object_warp,inside_warp,exiting;unsigned exit_frames;unsigned warp_frames,pending_dest,pending_source;uint64_t pending_generation;uint8_t checkpoint_sha[32];uint8_t *warp_audio;FILE *warp_pcm;size_t warp_samples;};
 
 static void fail(const char *why){fprintf(stderr,"TARDIS: %s\n",why);exit(2);}
 static void need(bool ok,const char *why){if(!ok)fail(why);}
@@ -140,12 +141,12 @@ static void manifest(struct Session *s,const char *path){
   w->rom=input(rom,p->size);XgbaProviderSha256(w->rom,p->size,w->digest);
   char h[65];hex(w->digest,h);
   w->gated=s->bridge&&id==4&&(!strcmp(h,UB_GATE_ROM)||!strcmp(h,UB_GATE_AVATAR_ROM)||!strcmp(h,UB_GATE_BATTLE_AVATAR_ROM)||!strcmp(h,UB_WARP_ROM)||!strcmp(h,UB_WALK_ROM));
-  if(s->pair_proof)need((id==3&&!strcmp(h,PAIR_GG_ROM))||(id==6&&!strcmp(h,PAIR_RR_ROM))||(s->mixed_proof&&id==1&&!strcmp(h,MIXED_FR_ROM)),"pair proof exact native cartridge required");
+  if(s->pair_proof)need((id==3&&!strcmp(h,PAIR_GG_ROM))||(id==6&&!strcmp(h,PAIR_RR_ROM))||(s->mixed_proof&&id==1&&!strcmp(h,MIXED_FR_ROM))||(s->hns_mixed&&id==7&&!strcmp(h,HNS_WALK_ROM)),"pair proof exact native cartridge required");
   else if(strcmp(h,p->rom)&&!(s->bridge&&id==2&&(!strcmp(h,EE_WALK_ROM)||!strcmp(h,EE_WALK_AVATAR_ROM)))&&!(s->bridge&&id==5&&(!strcmp(h,"0817decd6f7c8d2876643c47443edc453c1d8365f8e0e556ff0252324db0dfca")||!strcmp(h,"7e7ac97dec9dd0743ee52c396b2bd2be0fdbd8af15c4370ce2a273925fff65f6")))&&!(s->bridge&&id==7&&(!strcmp(h,"b70356d779c12404b18e35e2a8614117094fadcd1dfb3568bda7084fcc8e9d45")||!strcmp(h,HNS_D_WARP_ROM)||!strcmp(h,HNS_D_WARP_REVISED_ROM)||!strcmp(h,HNS_WALK_ROM)))&&!w->gated&&!(s->bridge&&id==1&&(!strcmp(h,"0251e560d500708d4e52a298dfbd69abc7074053799eb40be2b2f7ee7977018f")||!strcmp(h,"c8d8f859ac6a8b8541a4f409950f47245b50daab839fd80fedfd201235b61b6b")||!strcmp(h,FR_WALK_ROM)))){fprintf(stderr,"TARDIS: %s ROM does not match its reviewed build\n",p->name);exit(2);}
   for(unsigned i=1;i<=N;i++)if(s->configured&(1u<<i))
    need(memcmp(w->digest,s->world[i].digest,32)!=0,"duplicate executable fingerprint");
   uint8_t digest[32];w->flash=input(flash,FLASH);w->flash_size=FLASH;XgbaProviderSha256(w->flash,FLASH,digest);hex(digest,h);
-  if(s->pair_proof)need((id==3&&!strcmp(h,PAIR_GG_ACTIVE))||(id==6&&!strcmp(h,PAIR_RR_BOOT))||(s->mixed_proof&&id==1&&!strcmp(h,MIXED_FR_SEED)),"pair proof exact native active and dormant saves required");
+  if(s->pair_proof)need((id==3&&!strcmp(h,PAIR_GG_ACTIVE))||(id==6&&!strcmp(h,PAIR_RR_BOOT))||(s->mixed_proof&&id==1&&!strcmp(h,MIXED_FR_SEED))||(s->hns_mixed&&id==7&&!strcmp(h,MIXED_HNS_SEED)),"pair proof exact native active and dormant saves required");
   else if(s->resume_proof){
    const char *expected=id==7?HNS_WALK_SAVE:id==1?"d36d6dddf77b09ba2d95424a37d552a3bfa9b37748461572ae833102c5efec71":id==5?"a733ec20fcdf5e21415d932273a41968a8312f61288f003933bb7603eb1237b4":NULL;
    need(expected&&!strcmp(h,expected),"resume proof requires exact reviewed native Flash");
@@ -157,7 +158,12 @@ static void manifest(struct Session *s,const char *path){
 static uint32_t ready(const struct Session *s){
  uint32_t mask=s->configured&~(1u<<s->active);
  /* Pilot only; never advertise an unreviewed invisible-boot route. */
- if(s->mixed_proof)mask&=s->active==3||s->active==1?(1u<<6):((s->world[3].entered?(1u<<3):0)|(s->world[1].warmed?(1u<<1):0));
+ if(s->mixed_proof){
+  if(s->active==3)mask&=1u<<6;
+  else if(s->active==1)mask&=(1u<<6)|(s->hns_mixed&&s->world[7].warmed?(1u<<7):0);
+  else if(s->active==7)mask&=(1u<<6)|(s->world[1].warmed?(1u<<1):0);
+  else mask&=(s->world[3].entered?(1u<<3):0)|(s->world[1].warmed?(1u<<1):0)|(s->hns_mixed&&s->world[7].warmed?(1u<<7):0);
+ }
  else if(s->pair_proof)mask&=(s->world[3].warmed||s->world[3].entered?(1u<<3):0)|(s->world[6].warmed||s->world[6].entered?(1u<<6):0);
  else if(s->seamless)mask&=(s->world[7].entered||!s->resume_proof?(1u<<7):0)|(s->world[4].warmed?(1u<<4):0)|(s->world[1].warmed?(1u<<1):0)|(s->world[2].warmed?(1u<<2):0)|(s->world[5].warmed?(1u<<5):0);
  return s->sealed?0:mask;
@@ -535,6 +541,18 @@ static bool pair_party_plan(struct World *w,unsigned route_id,const uint8_t *old
   !append_change(c,&candidate,0x02024284u+i,a[0x38+i],b[0x38+i]))return false;
  *plan=candidate;return true;
 }
+static bool mixed_hns_exact_plan(struct World*w,const uint8_t*old,const uint8_t*next,struct LivePlan*plan){
+ char h[65];hex(w->digest,h);if(strcmp(h,HNS_WALK_ROM)||memcmp(old,next,FLASH))return false;
+ const uint8_t *a=native_section(old,1,0x08012025u),*a2=native_section(old,2,0x08012025u);
+ if(!a||!a2||a[0x238]!=1||!(a2[0x1a9e - 3968]&1))return false;
+ struct mCore*c=w->core;uint32_t sb1=c->busRead32(c,0x030041d8u);
+ if(sb1<0x02000000u||sb1+0x3d00u>=0x02040000u||c->busRead8(c,sb1+0x238)!=1||c->busRead8(c,0x020342a4u)!=1)return false;
+ if(c->busRead8(c,sb1+0x1a9e)!=a2[0x1a9e - 3968])return false;
+ struct LivePlan candidate={0};
+ for(unsigned i=0;i<600;i++)if(!append_change(c,&candidate,sb1+0x23c+i,a[0x23c+i],a[0x23c+i])||
+ !append_change(c,&candidate,0x02034764u+i,a[0x23c+i],a[0x23c+i]))return false;
+ *plan=candidate;return true;
+}
 static bool apply_plan(struct mCore *c,const struct LivePlan *p,bool forward){
  for(size_t i=0;i<p->n;i++)c->busWrite8(c,p->bytes[i].addr,forward?p->bytes[i].after:p->bytes[i].before);
  for(size_t i=0;i<p->n;i++)if(c->busRead8(c,p->bytes[i].addr)!=(forward?p->bytes[i].after:p->bytes[i].before))return false;
@@ -621,7 +639,7 @@ static bool shared_trip(struct Session *s,unsigned dest){
  if(!from||!to||!s->checkpoint)goto done;
  XgbaProviderSha256(from,from_len,sha);if(memcmp(sha,s->checkpoint_sha,32))goto done;
  if(s->pair_proof){struct LivePlan source_plan={0};
-  if(!pair_party_plan(s->world+s->active,s->active,from,from,&source_plan)||source_plan.n){
+  if(!(s->hns_mixed&&s->active==7?mixed_hns_exact_plan(s->world+7,from,from,&source_plan):pair_party_plan(s->world+s->active,s->active,from,from,&source_plan))||source_plan.n){
    puts("RESIDENT PAIR REFUSED active source party differs from saved native aliases");goto done;
   }
  }
@@ -649,7 +667,7 @@ static bool shared_trip(struct Session *s,unsigned dest){
    /* Exactly one destination adapter is selected; no partially rejected plan
     * can fall through into a second adapter. */
    switch(dest){
-    case 7:approved=hns_party_plan(resident,live,projected,&plan);break;
+    case 7:approved=s->hns_mixed?mixed_hns_exact_plan(resident,live,projected,&plan):hns_party_plan(resident,live,projected,&plan);break;
     case 2:approved=ee_party_plan(resident,live,projected,&plan);break;
     case 4:approved=ub_party_plan(resident,live,projected,&plan);break;
     case 1:approved=s->mixed_proof?pair_party_plan(resident,1,live,projected,&plan):fr_party_bag_plan(resident,live,projected,&plan);break;
@@ -916,7 +934,7 @@ static void commands(struct Session *s){
 /* Reviewable paired bootstrap, not a generic load-anything path. The
  * source starts at the actual native progressed checkpoint; the original
  * normal Ghost snapshot is used only to seed canonical provenance. */
-static bool pair_prewarm(struct Session*s,const char*boot,const char*fr_boot){
+static bool pair_prewarm(struct Session*s,const char*boot,const char*fr_boot,const char*hns_boot){
  char h[65],state[128],dst[128];uint8_t sha[32];
  uint8_t*original=input(boot,FLASH);XgbaProviderSha256(original,FLASH,sha);hex(sha,h);free(original);
  if(strcmp(h,PAIR_GG_BOOT))return false;
@@ -927,11 +945,15 @@ static bool pair_prewarm(struct Session*s,const char*boot,const char*fr_boot){
   if(s->mixed_proof){
    char active[128],projected[128];childpath(s,"source.flash",active);childpath(s,"projected.flash",projected);
    if(!private_bytes(active,s->world[3].flash,FLASH)||!private_bytes(projected,s->world[1].flash,FLASH))_exit(126);
-   execlp("python3","python3",s->bridge,"--mixed-initialize",boot,dst,fr_boot,active,projected,"1",state,(char*)NULL);
+   if(s->hns_mixed){
+    char hns[128];childpath(s,"hns.flash",hns);if(!private_bytes(hns,s->world[7].flash,FLASH))_exit(126);
+    execlp("python3","python3",s->bridge,"--mixed-hns-initialize",boot,dst,fr_boot,hns_boot,active,projected,hns,"1",state,(char*)NULL);
+   }else execlp("python3","python3",s->bridge,"--mixed-initialize",boot,dst,fr_boot,active,projected,"1",state,(char*)NULL);
   }else execlp("python3","python3",s->bridge,"--pair-initialize",boot,dst,"ghost-grey","1",state,(char*)NULL);
   _exit(127);
  }
  int st;pid_t got;do{got=waitpid(pid,&st,0);}while(got<0&&errno==EINTR);
+ if(s->hns_mixed){char hns[128];childpath(s,"hns.flash",hns);unlink(hns);}
  if(got!=pid||!WIFEXITED(st)||WEXITSTATUS(st))return false;
  cleanup_pending(s);
  struct World*g=s->world+3,*r=s->world+6;struct mCore*c=r->core;
@@ -979,6 +1001,34 @@ static bool pair_prewarm(struct Session*s,const char*boot,const char*fr_boot){
   if(!f->device.tardis_inside||native_tardis_oam(f,1)<0){printf("MIXED FR boarding %u OAM %d pos %u,%u callbacks %08x %08x\n",f->device.tardis_inside,native_tardis_oam(f,1),c->busRead16(c,UB_LIVE_PLAYER+16),c->busRead16(c,UB_LIVE_PLAYER+18),c->busRead32(c,UB_CB1),c->busRead32(c,UB_CB2));return false;}
   f->warmed=true;puts("RESIDENT MIXED PREWARM native stock FireRed boarded; only Cyndaquil compatible, Rowlet stays explicitly in canonical custody on FR trips");
  }
+ if(s->hns_mixed){
+  struct World*w=s->world+7;struct mCore*c=w->core;c->rtc.override=RTC_FIXED;c->rtc.value=1797991200000LL;
+  hidden_frames(w,0,1500);hidden_frames(w,8,8);hidden_frames(w,0,90);hidden_frames(w,1,8);hidden_frames(w,0,180);
+  void*actual=NULL;size_t n=c->savedataClone(c,&actual);struct LivePlan p={0};
+  bool verified=actual&&n==FLASH&&!memcmp(actual,w->flash,FLASH)&&mixed_hns_exact_plan(w,w->flash,w->flash,&p)&&!p.n;free(actual);
+  uint32_t sb=c->busRead32(c,0x030041d8u);
+  if(!verified||sb<0x02000000u||sb+0x3d00u>=0x02040000u||c->busRead16(c,sb+4)!=20||c->busRead16(c,sb+6)!=12){printf("MIXED HNS native seed aliases/position %d sb=%08x pos=%u,%u\n",verified,sb,c->busRead16(c,sb+4),c->busRead16(c,sb+6));return false;}
+  // Native home entry/exit refreshes the previously unmodified map templates.
+  hidden_frames(w,64,12);hidden_frames(w,0,100);hidden_frames(w,128,14);hidden_frames(w,0,180);
+  // The exact D introduction carries the player to the box. Stop as soon
+  // as the native one-time variable is set; never advance unrelated dialogue.
+  bool introduced=false;
+  for(unsigned i=0;i<80;i++){
+   sb=c->busRead32(c,0x030041d8u);
+   if(sb<0x02000000u||sb+0x3d00u>=0x02040000u)return false;
+   unsigned v=c->busRead16(c,sb+0x1abc+2*0xf7);
+   if(v==1){introduced=true;break;}
+   if(v!=2)return false;
+   hidden_frames(w,1,1);hidden_frames(w,0,180);
+  }
+  hidden_frames(w,0,90);sb=c->busRead32(c,0x030041d8u);
+  if(sb<0x02000000u||sb+0x3d00u>=0x02040000u)return false;
+  if(!introduced||c->busRead16(c,sb+4)!=23||c->busRead16(c,sb+6)!=12||c->busRead16(c,sb+0x1abc+2*0x75)!=2||native_tardis_oam(w,7)<0){printf("MIXED HNS intro gate pos %u,%u var %u story %u\n",c->busRead16(c,sb+4),c->busRead16(c,sb+6),c->busRead16(c,sb+0x1abc+2*0xf7),c->busRead16(c,sb+0x1abc+2*0x75));return false;}
+  w->device.tardis_walk_enabled=1;w->device.tardis_walk_phase=1;
+  for(unsigned i=0;i<5&&!w->device.tardis_inside;i++){hidden_frames(w,1,1);hidden_frames(w,0,120);}
+  if(!w->device.tardis_inside||native_tardis_oam(w,7)<0){printf("MIXED HNS boarding %u OAM %d pos %u,%u\n",w->device.tardis_inside,native_tardis_oam(w,7),c->busRead16(c,sb+4),c->busRead16(c,sb+6));return false;}
+  w->warmed=true;puts("RESIDENT MIXED HNS PREWARM native New Bark boarded; Cyndaquil projected and other record explicitly held");
+ }
  return true;
 }
 int main(int argc,char **argv){
@@ -987,7 +1037,8 @@ int main(int argc,char **argv){
   for(unsigned i=1;i<=N;i++)printf("%s\t%s\t%s\n",profiles[i].name,profiles[i].rom?profiles[i].rom:"not-reviewed",profiles[i].flash?profiles[i].flash:"not-reviewed");
   return 0;
  }
- bool mixed=argc==7&&!strcmp(argv[1],"--shared-mixed-resident");
+ bool hns_mixed=argc==8&&!strcmp(argv[1],"--shared-mixed-hns-resident");
+ bool mixed=hns_mixed||(argc==7&&!strcmp(argv[1],"--shared-mixed-resident"));
  bool pair=mixed||(argc==6&&!strcmp(argv[1],"--shared-pair-resident"));
  bool resume=argc==6&&!strcmp(argv[1],"--shared-resume-proof");
  bool seamless=pair||resume||(argc==5&&!strcmp(argv[1],"--shared-resident"));
@@ -996,7 +1047,7 @@ int main(int argc,char **argv){
   fprintf(stderr,"Usage: %s --local-only manifest.tsv start-campaign\nUse --profiles for reviewed identities. Optional --shared-saved manifest.tsv heart-soul bridge.py is a local saved-checkpoint proof (H&S/EE/FR/UB/Odyssey only). --shared-pair-resident manifest.tsv ghost-grey bridge.py original-ghost-save selects the exact reviewed pair continuation. All session changes are temporary.\n",argv[0]);return 2;
  }
  struct Session *s=calloc(1,sizeof(*s));need(s!=NULL,"out of memory");
- s->seamless=seamless;s->resume_proof=resume;s->pair_proof=pair;s->mixed_proof=mixed;
+ s->seamless=seamless;s->resume_proof=resume;s->pair_proof=pair;s->mixed_proof=mixed;s->hns_mixed=hns_mixed;
  const char *audio=getenv("XGBA_WARP_AUDIO"),*pcm=getenv("XGBA_WARP_PCM_CAPTURE");
  if(audio||pcm){
   need(audio&&pcm&&seamless,"warp audio requires local resident input and capture");
@@ -1007,7 +1058,7 @@ int main(int argc,char **argv){
  }
  if(shared){s->bridge=argv[4];strcpy(s->work,"/tmp/xgba-shared-XXXXXX");need(mkdtemp(s->work)!=NULL,"create private transaction directory");}
  manifest(s,argv[2]);unsigned start=route(argv[3]);need(start&&(s->configured&(1u<<start)),"start campaign is not configured");
- if(pair)need(start==3&&s->configured==((1u<<3)|(1u<<6)|(mixed?(1u<<1):0)),"pair proof requires only reviewed Ghost and RR (and FR in mixed mode)");
+ if(pair)need(start==3&&s->configured==((1u<<3)|(1u<<6)|(mixed?(1u<<1):0)|(hns_mixed?(1u<<7):0)),"pair proof requires only exact reviewed topology");
  else if(shared)need((resume?start==5:start==7)&&!(s->configured&~((1u<<7)|(1u<<2)|(1u<<1)|(1u<<4)|(1u<<5)))&&s->configured!=(1u<<7),"shared checkpoint mode requires reviewed Johto plus Hoenn/Kanto/Borrius/Talrega");
  if(seamless&&!pair)need((resume?start==5:start==7)&&!(s->configured&~((1u<<7)|(1u<<4)|(1u<<2)|(1u<<1)|(1u<<5)))&&(!(s->configured&(1u<<4))||s->world[4].gated),"resident pilot requires reviewed H&S and exact native destination builds");
  if(resume){
@@ -1019,7 +1070,7 @@ int main(int argc,char **argv){
  mLogSetDefaultLogger(&logger);
  for(unsigned i=1;i<=N;i++)if(s->configured&(1u<<i))mount(s->world+i,i);
  if(pair){
-  need(pair_prewarm(s,argv[5],mixed?argv[6]:NULL),"pair proof native destination prewarm refused");
+  need(pair_prewarm(s,argv[5],mixed?argv[6]:NULL,hns_mixed?argv[7]:NULL),"pair proof native destination prewarm refused");
  }else if(seamless){
   char h[65],u[65],f[65],e[65],o[65];hex(s->world[7].digest,h);hex(s->world[4].digest,u);hex(s->world[1].digest,f);hex(s->world[2].digest,e);hex(s->world[5].digest,o);
   s->inside_warp=!strcmp(h,HNS_WALK_ROM)&&(!(s->configured&(1u<<4))||!strcmp(u,UB_WALK_ROM))&&(!(s->configured&(1u<<1))||!strcmp(f,FR_WALK_ROM))&&(!(s->configured&(1u<<2))||!strcmp(e,EE_WALK_ROM)||!strcmp(e,EE_WALK_AVATAR_ROM))&&(!(s->configured&(1u<<5))||!strcmp(o,"7e7ac97dec9dd0743ee52c396b2bd2be0fdbd8af15c4370ce2a273925fff65f6"));
@@ -1029,7 +1080,8 @@ int main(int argc,char **argv){
   if(resume){need(s->inside_warp,"resume proof requires exact boarding builds");for(unsigned i=1;i<=N;i++)if(s->configured&(1u<<i))need(resume_proof_warm(s,i),"resume saved native prewarm failed; no session started");}
   else for(unsigned i=1;i<7;i++)if(s->configured&(1u<<i))need(prewarm_resident(s,i),"resident destination prewarm failed; no session started");
  }
- if(mixed)puts("LOCAL MIXED DIAGNOSTIC: RR/FR/Ghost; Ghost Rowlet non-playable canonical custody in stock FR.");
+ if(hns_mixed)puts("LOCAL MIXED HNS DIAGNOSTIC: RR/FR/Ghost/H&S; Ghost Rowlet non-playable canonical custody in FR or H&S.");
+ else if(mixed)puts("LOCAL MIXED DIAGNOSTIC: RR/FR/Ghost; Ghost Rowlet non-playable canonical custody in stock FR.");
  else if(pair)puts("LOCAL PAIR RESIDENT: exact reviewed two-card checkpoint; native local PC/bag unchanged.");
  else puts(shared?"LOCAL SHARED SAVED CHECKPOINT: native Save then checkpoint before each trip; only saved state transfers. H&S/EE/FR/UB/Odyssey, reviewed records and pockets.":"LOCAL ONLY: no shared items/party; originals read-only; quitting discards session changes.");
  activate(s,start);help();commands(s);

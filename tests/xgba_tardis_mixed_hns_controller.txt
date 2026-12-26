@@ -1,0 +1,294 @@
+step - 300
+step Start 1
+step - 30
+step A 1
+step - 24
+step - 180
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step - 600
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+step - 600
+step B 1
+step - 24
+step B 1
+step - 24
+step B 1
+step - 24
+step B 1
+step - 24
+step B 1
+step - 24
+step B 1
+step - 24
+step - 100
+shot laboratory.ppm
+step Down 96
+step - 180
+shot pallet.ppm
+step Right 64
+step - 30
+checkpoint
+digest ghost-grey
+step Up 8
+step - 40
+step A 8
+step - 120
+step A 1
+step - 24
+step A 1
+step - 24
+step A 1
+step - 24
+shot menu.ppm
+step Down 1
+step - 24
+step Down 1
+step - 24
+step Down 1
+step - 24
+step Down 1
+step - 24
+shot selected.ppm
+step A 8
+step - 120
+step A 8
+step - 160
+shot arrived.ppm
+step - 90
+step - 618
+step - 180
+status
+digest ghost-grey
+digest radical-red
+flash projected.sav
+shot arrived-final.ppm
+step Start 8
+step - 60
+step A 8
+step - 90
+shot party.ppm
+step A 8
+step - 60
+step A 8
+step - 180
+shot summary.ppm
+step Right 8
+step - 100
+shot stats.ppm
+step Right 8
+step - 100
+shot moves.ppm
+step B 1
+step - 24
+step B 1
+step - 24
+step B 1
+step - 24
+step B 1
+step - 24
+step B 1
+step - 24
+step B 1
+step - 24
+step B 1
+step - 24
+step B 1
+step - 24
+step - 100
+shot menu-save.ppm
+step Down 8
+step - 20
+step Down 8
+step - 20
+step Down 8
+step - 20
+shot save-select.ppm
+step A 8
+step - 80
+step A 8
+step - 100
+step A 8
+step - 900
+shot saved.ppm
+flash rr-native.sav
+digest ghost-grey
+checkpoint
+step Up 8
+step - 40
+step A 8
+step - 120
+step A 1
+step - 24
+step A 1
+step - 24
+shot rr-menu-travel.ppm
+step A 8
+step - 120
+step A 8
+step - 160
+step - 618
+step - 180
+status
+digest radical-red
+digest ghost-grey
+flash fr-arrival.sav
+shot fr-arrived.ppm
+step Start 8
+step - 60
+shot fr-menu.ppm
+step A 8
+step - 120
+shot fr-party.ppm
+step B 1
+step - 30
+step B 1
+step - 60
+step B 1
+step - 60
+shot fr-field.ppm
+checkpoint
+step Up 8
+step - 40
+step A 8
+step - 120
+step A 1
+step - 24
+step A 1
+step - 24
+shot fr-menu-travel.ppm
+step - 140
+step A 1
+step - 80
+shot fr-menu-open.ppm
+step Down 8
+step - 20
+step Down 8
+step - 20
+step Down 8
+step - 20
+step Down 8
+step - 20
+step Down 8
+step - 20
+shot fr-to-johto.ppm
+step A 8
+step - 120
+step A 8
+step - 160
+step - 618
+step - 180
+status
+flash hns-arrival.sav
+shot hns-arrived.ppm
+step Start 8
+step - 60
+shot hns-menu.ppm
+step A 8
+step - 120
+shot hns-party.ppm
+step A 8
+step - 70
+shot hns-party-actions.ppm
+step B 1
+step - 40
+step B 1
+step - 60
+shot hns-menu2.ppm
+step Down 8
+step - 20
+step Down 8
+step - 20
+step Down 8
+step - 20
+step Down 8
+step - 20
+step Down 8
+step - 30
+shot hns-save-selected.ppm
+step A 8
+step - 120
+step A 8
+step - 120
+step A 8
+step - 900
+step A 1
+step - 200
+shot hns-saved.ppm
+flash hns-native.sav
+step B 1
+step - 50
+step B 1
+step - 50
+step B 1
+step - 50
+checkpoint
+step Up 8
+step - 40
+step A 8
+step - 160
+step A 1
+step - 180
+step A 1
+step - 180
+step A 1
+step - 180
+shot hns-travel-menu.ppm
+step Down 8
+step - 20
+step Down 8
+step - 20
+step Down 8
+step - 20
+step Down 8
+step - 20
+step Down 8
+step - 20
+shot hns-to-rr.ppm
+step A 8
+step - 120
+step A 8
+step - 160
+step - 618
+step - 180
+status
+flash rr-return.sav
+shot rr-return.ppm
+quit

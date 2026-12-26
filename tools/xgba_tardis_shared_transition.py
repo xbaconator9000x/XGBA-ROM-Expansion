@@ -416,6 +416,13 @@ def stage(doc,source_name,target_name,generation,source,target,*,ub_story_gate=F
 if __name__=='__main__':
     try:
         args=sys.argv[1:]
+        if len(args)==10 and args[0]=='--mixed-hns-initialize':
+            from xgba_tardis_mixed_hns import initialize_hns
+            _,g,r,f,h,progress,projected,projected_hns,generation,state=args
+            expected_fr,expected_hns,ledger=initialize_hns(*(Path(p).read_bytes() for p in (g,r,f,h,progress)),int(generation))
+            if expected_fr!=Path(projected).read_bytes() or expected_hns!=Path(projected_hns).read_bytes():raise ValueError('mixed native prewarm projection drift')
+            durable_write(Path(state),(json.dumps(ledger,separators=(',',':'))+'\n').encode())
+            sys.exit(0)
         if len(args)==8 and args[0]=='--mixed-initialize':
             from xgba_tardis_mixed_fr import initialize_mixed
             _,g,r,f,progress,projected,generation,state=args
@@ -435,6 +442,9 @@ if __name__=='__main__':
         if doc and doc.get('schema')=='xgba-pair-plus-fr-custody-v1':
             from xgba_tardis_mixed_fr import mixed_stage
             if ub_story_gate:raise ValueError('unsupported mixed Unbound flag')
+            if doc.get('hns'):
+                from xgba_tardis_mixed_hns import hns_stage
+                mixed_stage=hns_stage
             projected,updated=mixed_stage(doc,source_name,target_name,int(generation),Path(source).read_bytes(),Path(target).read_bytes())
             durable_write(Path(out),projected)
             durable_write(Path(candidate),(json.dumps(updated,separators=(',',':'))+'\n').encode())
