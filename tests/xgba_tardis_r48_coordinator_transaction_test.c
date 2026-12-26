@@ -60,6 +60,40 @@ static void bag_plan_test(struct World*w,const char*dir){
  need(r43_native_commit(dir,"candidate.json","state.json",w,prior,next,&plan)==R43_COMMITTED&&pair_ram[0x25430]==4&&raw[0x430]==4&&exact_file(ledger,"new"),"common combined commit");
  free(snap);unlink(path);puts("PASS 8 paired bag host cases: exact plan, stale full snapshot, wrong hash, no unrelated/overlapping native writes, Flash scope and common commit");
 }
+/* Two independent mock native cores exercise the actual common joint
+ * production transaction and complete snapshot readback. No shared RAM alias. */
+static struct mCore jc[2];static struct GBA jgba[2];static struct World jw[2];
+static uint8_t jflash[2][FLASH],jold[2][FLASH],jnext[2][FLASH],jram[2][PAIR_SNAPSHOT_RAM];
+static unsigned jfail,jwrites[2],jrestores[2];
+static unsigned ji(struct mCore*c){need(c==jc||c==jc+1,"joint mock core");return c==jc+1;}
+static size_t jclone(struct mCore*c,void**o){*o=malloc(FLASH);need(*o!=NULL,"joint clone");memcpy(*o,jflash[ji(c)],FLASH);return FLASH;}
+static bool jrestore(struct mCore*c,const void*in,size_t n,bool writeback){unsigned i=ji(c);need(n==FLASH&&writeback,"joint restore ABI");jrestores[i]++;memcpy(jflash[i],in,n);if(jfail==1&&i==1&&jrestores[i]==1){jflash[i][0]^=1;return false;}return true;}
+static uint32_t jread8(struct mCore*c,uint32_t a){need(a>=0x02000000u&&a<0x02040000u,"joint mock address");return jram[ji(c)][a-0x02000000u];}
+static uint32_t jread32(struct mCore*c,uint32_t a){if(a==0x03005008u)return 0x02025000u;if(a==0x0300500cu)return 0x0202a000u;if(a==0x03005010u)return 0x02010000u;if(a==0x030030f0u)return 0x08056535u;if(a==0x030030f4u)return 0x080565b5u;return jread8(c,a)|jread8(c,a+1)<<8|jread8(c,a+2)<<16|jread8(c,a+3)<<24;}
+static void jwrite8(struct mCore*c,uint32_t a,uint8_t v){unsigned i=ji(c);jwrites[i]++;jram[i][a-0x02000000u]=v;if(jfail==2&&i==1&&jwrites[i]==1)jram[i][a-0x02000000u]^=1;if(jfail==3&&i==1&&jwrites[i]==1){need(!unlink(staged)&&private_bytes(staged,(const uint8_t*)"bad",3),"joint candidate substitution");}}
+static void jsetup(struct JointTransaction*x){
+ memset(x,0,sizeof *x);setup();memset(jflash,0,sizeof jflash);memset(jold,0,sizeof jold);memset(jnext,0,sizeof jnext);memset(jram,0,sizeof jram);memset(jwrites,0,sizeof jwrites);memset(jrestores,0,sizeof jrestores);jfail=0;
+ for(unsigned i=0;i<2;i++){
+  jc[i]=(struct mCore){0};jgba[i]=(struct GBA){0};jc[i].board=jgba+i;jc[i].savedataClone=jclone;jc[i].savedataRestore=jrestore;jc[i].busRead8=jread8;jc[i].busRead32=jread32;jc[i].busWrite8=jwrite8;
+  jw[i]=(struct World){.core=jc+i};jnext[i][0]=4+i;jram[i][0x10004]=1+i;
+  struct JointPeer*p=x->peer+i;p->w=jw+i;p->old=jold[i];p->next=jnext[i];p->pc=0x02010000u;p->rtc_len=0;p->expect=pair_native_snapshot(jw+i,jold[i]);p->after=malloc(PAIR_SNAPSHOT_SIZE);need(p->expect&&p->after,"joint test snapshots");
+  memcpy(p->after,p->expect,PAIR_SNAPSHOT_SIZE);XgbaProviderSha256(jnext[i],FLASH,p->after+36);p->after[PAIR_SNAPSHOT_HEAD+0x10004]=9+i;
+  p->plan=(struct LivePlan){.bytes={{0x02010004u,1+i,9+i}},.n=1};
+ }
+}
+static void jfree(struct JointTransaction*x){for(unsigned i=0;i<2;i++){free((void*)x->peer[i].expect);free(x->peer[i].after);}}
+static void joint_tests(const char*dir){
+ struct JointTransaction x;
+ jsetup(&x);need(joint_native_commit(dir,&x)==R43_COMMITTED&&joint_verify(&x,true)&&exact_file(ledger,"new"),"joint two-peer durable commit");jfree(&x);
+ jsetup(&x);jram[1][0x123]^=1;need(joint_native_commit(dir,&x)==R43_PRECHECK_FAILED&&!jrestores[0]&&!jwrites[0]&&exact_file(ledger,"old"),"joint untouched target stale byte");jfree(&x);
+ jsetup(&x);jfail=1;need(joint_native_commit(dir,&x)==R43_RESTORED&&joint_verify(&x,false)&&exact_file(ledger,"old"),"joint target partial Flash rollback");jfree(&x);
+ jsetup(&x);jfail=2;need(joint_native_commit(dir,&x)==R43_RESTORED&&joint_verify(&x,false)&&exact_file(ledger,"old"),"joint target partial RAM rollback");jfree(&x);
+ jsetup(&x);jfail=3;need(joint_native_commit(dir,&x)==R43_RESTORED&&joint_verify(&x,false)&&exact_file(ledger,"old")&&exact_file(staged,"bad"),"joint candidate substitution rollback");jfree(&x);
+ jsetup(&x);need(!unlink(ledger)&&!mkdir(ledger,0700),"joint rename failure");need(joint_native_commit(dir,&x)==R43_RESTORED&&joint_verify(&x,false)&&exact_file(staged,"new"),"joint publication failure rollback");jfree(&x);
+ need(!rmdir(ledger),"joint failed destination clean");
+ need(joint_address(3,0x02010004,0x02025000,0x02010000,true)&&!joint_address(3,0x02025038,0x02025000,0x02010000,true)&&!joint_address(6,0x02010004+58*30,0x02025000,0x02010000,true)&&joint_address(6,0x0203c354,0x02025000,0x02010000,false),"joint directional reviewed address scope");
+ puts("PASS 7 common joint host cases: dual commit, stale untouched alias, target partial Flash/RAM rollback, candidate swap, rename failure, directional address scope");
+}
 int main(void){
  char dir[]="/tmp/xgba-r48-production-XXXXXX";need(mkdtemp(dir)!=NULL,"temp dir");
  snprintf(staged,sizeof staged,"%s/candidate.json",dir);snprintf(ledger,sizeof ledger,"%s/state.json",dir);
@@ -77,6 +111,6 @@ int main(void){
  setup();need(!unlink(ledger)&&!mkdir(ledger,0700),"rename failure fixture");need(COMMIT(prior,next,&p)==R43_RESTORED&&raw[0]==0&&cell==1&&restores==2&&writes==2&&exact_file(staged,"new"),"publish failure rollback");
  setup();uint8_t saved[FLASH+16]={0};for(unsigned i=0;i<16;i++)saved[FLASH+i]=(uint8_t)(i+23);gba.memory.savedata.vf=VFileMemChunk(saved,sizeof saved);need(gba.memory.savedata.vf!=NULL,"RTC VFile");
  uint8_t rtc[16];need(COMMIT(prior,next,&p)==R43_COMMITTED&&rtc_snapshot(&w,rtc)==16&&!memcmp(rtc,saved+FLASH,16),"native trailer retained");gba.memory.savedata.vf->close(gba.memory.savedata.vf);gba.memory.savedata.vf=NULL;
- pair_test(&w,dir);bag_plan_test(&w,dir);
+ pair_test(&w,dir);bag_plan_test(&w,dir);joint_tests(dir);
  unlink(staged);unlink(ledger);need(!rmdir(dir),"clean fixture");puts("PASS 10 production coordinator transaction cases with real ledger files: changed and exact commit, stale RAM/Flash, symlink/FIFO rejection, partial write, candidate substitution, rename failure, RTC");return 0;
 }

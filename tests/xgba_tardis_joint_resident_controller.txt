@@ -1,0 +1,229 @@
+flash gg-initial.sav
+shot gg-start.ppm
+checkpoint
+step Up 8
+step - 40
+step A 8
+step - 120
+step A 1
+step - 120
+step A 1
+step - 120
+shot gg-menu.ppm
+step Down 1
+step - 30
+step Down 1
+step - 30
+step Down 1
+step - 30
+step Down 1
+step - 30
+shot gg-to-rr.ppm
+step A 8
+step - 120
+step A 8
+step - 160
+step - 618
+step - 180
+status
+flash rr-arrival.sav
+shot rr-arrival.ppm
+step Start 8
+step - 90
+shot rr-menu.ppm
+step Down 1
+step - 30
+step A 8
+step - 90
+shot rr-bag.ppm
+step B 1
+step - 90
+step Down 8
+step - 30
+shot rr-bag-choice.ppm
+step A 8
+step - 90
+shot rr-bag2.ppm
+step Right 1
+step - 90
+step Right 1
+step - 90
+shot rr-balls.ppm
+step A 8
+step - 90
+shot rr-ball-context.ppm
+step Down 1
+step - 30
+step A 8
+step - 90
+shot rr-toss-qty.ppm
+step A 1
+step - 90
+shot rr-toss-confirm.ppm
+step A 1
+step - 90
+step A 1
+step - 90
+shot rr-balls-after.ppm
+step B 1
+step - 90
+shot rr-menu2.ppm
+step Down 1
+step - 30
+step Down 1
+step - 30
+shot rr-save-choice.ppm
+step Down 8
+step - 30
+shot rr-save-selected.ppm
+step A 8
+step - 120
+step A 1
+step - 150
+step A 1
+step - 600
+step A 1
+step - 120
+step - 2000
+shot rr-saved.ppm
+flash rr-native.sav
+checkpoint
+step Up 8
+step - 40
+step A 8
+step - 120
+step A 1
+step - 120
+step A 1
+step - 120
+shot rr-travel-menu.ppm
+step Down 1
+step - 30
+step Down 1
+step - 30
+shot rr-to-gg.ppm
+step A 8
+step - 120
+step A 8
+step - 160
+step - 618
+step - 180
+status
+flash gg-return.sav
+shot gg-return.ppm
+step Start 8
+step - 90
+shot gg-menu2.ppm
+step Down 8
+step - 30
+step Down 8
+step - 30
+shot gg-bag-choice.ppm
+step A 8
+step - 90
+shot gg-bag.ppm
+step Right 8
+step - 60
+step Right 8
+step - 60
+shot gg-balls.ppm
+step A 8
+step - 60
+shot gg-ball-context.ppm
+step Down 8
+step - 30
+step A 8
+step - 90
+shot gg-toss-qty.ppm
+step A 8
+step - 60
+step A 8
+step - 60
+step A 8
+step - 60
+shot gg-balls-after.ppm
+step B 8
+step - 90
+shot gg-menu3.ppm
+step Down 8
+step - 30
+step Down 8
+step - 30
+shot gg-save-selected.ppm
+step A 8
+step - 120
+step A 8
+step - 150
+step A 8
+step - 600
+step A 8
+step - 120
+step - 2000
+shot gg-saved.ppm
+flash gg-native.sav
+checkpoint
+step Up 8
+step - 40
+step A 8
+step - 120
+step A 1
+step - 120
+step A 1
+step - 120
+shot gg-revisit-menu.ppm
+step Down 1
+step - 30
+step Down 1
+step - 30
+step Down 1
+step - 30
+step Down 1
+step - 30
+step A 8
+step - 120
+step A 8
+step - 160
+step - 618
+step - 180
+status
+flash rr-revisit.sav
+shot rr-revisit.ppm
+step Start 8
+step - 90
+step Down 8
+step - 30
+shot rr-final-menu.ppm
+step A 8
+step - 90
+shot rr-final-bag.ppm
+step B 8
+step - 90
+step Up 8
+step - 30
+step Up 8
+step - 30
+step Up 8
+step - 30
+shot rr-final-bag-choice.ppm
+step A 8
+step - 90
+shot rr-final-bag3.ppm
+step B 8
+step - 90
+step Down 8
+step - 30
+step Down 8
+step - 30
+shot rr-final-save-choice.ppm
+step A 8
+step - 120
+step A 8
+step - 150
+step A 8
+step - 600
+step A 8
+step - 120
+step - 2000
+shot rr-final-saved.ppm
+flash rr-final-native.sav
+quit

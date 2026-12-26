@@ -1,0 +1,15 @@
+# R80: native common-host party + PC + regional bag pair
+
+The opt-in `--shared-pair-joint-resident` mode joins the reviewed R78 simultaneous PC/bag transaction to the existing actual common TARDIS host. This is not a replacement for the R79 seven-world topology or a claim of universal sharing. Initial Ghost Grey and Radical Red natural normal native checkpoint fingerprints and cartridge fingerprints are pinned. Authenticated native MMIO take-once, ready route, boarding, exact native TARDIS OAM, saved checkpoint and generation gates remain in force.
+
+The canonical party and PC ledger preserves the same native evolved Quilava identity (PID/OT) and complete original Ghost Rowlet card in box slot1. The source's box record is cleared from the dormant native view, and the destination's exact independently reviewed native box codec restores that record. Source native party mirror intentionally remains non-authoritative. Bag changes use the separate reviewed semantic regional bag adapter, including Ghost's local key68. Both packet hashes bind old/new Flash and entire EWRAM snapshot; the independent C allowlists refuse writes beyond the reviewed directional native party/PC/stock pocket/extended pocket ranges. Native PC pointer and RTC must agree before and after. Both native peers restore Flash and EWRAM in one transaction; one durable candidate-ledger rename follows exact readback. A partial Flash/RAM or failed publication on either peer rolls back both; rename success with unsynced durability stops fatally rather than falsely rolling back a committed ledger.
+
+Actual native controller: Ghost Grey prewarms its natural boxed normal Save with 10 Poké Balls; native Pallet TARDIS → Radical Red (box slot1, 10 Balls); native RR bag Toss1 and ordinary Save (gen5→6, 9 Balls); actual RR native TARDIS → Ghost (box slot1, 9); native Ghost bag Toss1 and ordinary Save (gen5→6, 8); actual Ghost TARDIS → RR (box slot1, 8), final native RR ordinary Save gen6→7, both identities and exact box card retained. Source/target live writes 76/139, 37/77, 76/38; all complete peer Flash/EWRAM/RTC verified with no boot/reset/input injection during any request. Three native exits. Final canonical ledger has only one Rowlet owner on the active RR box slot; dormant Ghost has no Rowlet card. Native final Flash SHA84408aa8ea0a1839f1fe21bffdcca814a66bb2dc30f69a7871757453ab6db8b8. This new witness does not claim new acquisition/evolution or native cold replay; native storage and evolution have separate earlier proofs.
+
+Private owner inputs only. Exact prior binding receipts and original donors are required for this narrow pilot; no ROMs or assets distributed. Run:
+
+```
+xgba-tardis-coordinator --shared-pair-joint-resident PRIVATE-MANIFEST ghost-grey tools/xgba_tardis_joint_resident.py PRIVATE-RECEIPT-DIRECTORY PRIVATE-GHOST-ORIGINAL PRIVATE-RR-ORIGINAL < tests/xgba_tardis_joint_resident_controller.txt
+```
+
+Existing source manifests and seven-world mode remain intact. No Android release or universal shared inventory/PC support is implied.
