@@ -16,7 +16,9 @@ STORAGE_SHA='345779302d692654e57b1809293a4ac28285d17c36771a1762c24e5013e9ecc8'
 CUSTODY_SHA=('e49a6bfd4655802345e44dbdd4a4e5d19959498088a35f58f5e16500a573c46d','6683af0fd12a504b60b45ca7686bb2e41a2069cffc16208293e1138eb47747f0')
 NATURAL_ARRIVAL_SHA='b0ad102bc4ed84439cce8c7c027809928ea4983cf25c8a54c4317e42d427fefd'
 NATURAL_CUSTODY_SHA=('6eb93f58394c3277531b198a1dcf4fb8037bbe0c819be27d01a97786093d992b','bfc28f1319ec3d4402c6f0c25fc6afad1d4f716887e1bb0aafd1030c07d04592')
-ARRIVAL_CUSTODY={ARRIVAL_SHA:CUSTODY_SHA,NATURAL_ARRIVAL_SHA:NATURAL_CUSTODY_SHA}
+NATURAL_ARRIVAL_R50_SHA='6fc6a53a79759904ef66f2262f325f0abe3568fe5bad1c77946ba358a4915efb'
+NATURAL_CUSTODY_R50_SHA=('4bd190639388dccaf71498a1b68467d827f6e9870b75d83d9203cda38e0e465f','992464d87fbc30208a53be58117cc23be400c7a178e10d4840d4b9ca4c4ae9de')
+ARRIVAL_CUSTODY={ARRIVAL_SHA:CUSTODY_SHA,NATURAL_ARRIVAL_SHA:NATURAL_CUSTODY_SHA,NATURAL_ARRIVAL_R50_SHA:NATURAL_CUSTODY_R50_SHA}
 def require(x,msg):
     if not x:raise ValueError(msg)
 def banks(raw):
@@ -105,7 +107,7 @@ def custody(raw,source_projection):
     arrival=sha256(raw).hexdigest();require(arrival in ARRIVAL_CUSTODY,'Unreviewed occupied Odyssey arrival')
     r=roster(raw);require(len(r.party)==2 and r.boxes==(EMPTY,)*420 and [u16(m,32) for m in r.party]==[353,354],'Odyssey native Plusle/Minun arrival')
     require(tuple(sha256(m).hexdigest() for m in r.party)==ARRIVAL_CUSTODY[arrival],'Native Odyssey arrival custody drift')
-    if arrival==NATURAL_ARRIVAL_SHA:
+    if arrival in (NATURAL_ARRIVAL_SHA,NATURAL_ARRIVAL_R50_SHA):
         # The natural Guild registration requires native two-member doubles.
         # Keep both reviewed local starters visible alongside imported party,
         # with exact original source records anchored separately for review.
@@ -141,7 +143,7 @@ def validate_custody(local):
                         'Invalid Pidgey FireRed box slot')
                 native_fr_box(bytes.fromhex(wild['record']),wild.get('condition'))
         initial=tuple(bytes.fromhex(x) for x in local['initial'])
-        require(tuple(sha256(m).hexdigest() for m in initial)==NATURAL_CUSTODY_SHA,'Unreviewed initial Odyssey natural custody anchor')
+        require(tuple(sha256(m).hexdigest() for m in initial) in (NATURAL_CUSTODY_SHA,NATURAL_CUSTODY_R50_SHA),'Unreviewed initial Odyssey natural custody anchor')
         for a,b in zip(initial,records):validate_pair_mutation(a,b)
     else:
         require(set(local)=={'records','slots'} and all(type(i) is int and 0<=i<420 for i in slots),'Invalid Odyssey native PC custody placement')

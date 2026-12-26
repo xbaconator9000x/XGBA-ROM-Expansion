@@ -167,3 +167,9 @@ add_executable(xgba-tardis-r49-odyssey-live-test "${XGBA_ROOT}/tests/xgba_tardis
 target_link_libraries(xgba-tardis-r49-odyssey-live-test PRIVATE mgba)
 target_compile_definitions(xgba-tardis-r49-odyssey-live-test PRIVATE ${_mgba_defs})
 target_include_directories(xgba-tardis-r49-odyssey-live-test PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# R50: joined four resident campaign proof; private user-owned inputs only.
+add_executable(xgba-tardis-r50-four-resident "${XGBA_ROOT}/tests/xgba_tardis_r50_four_resident.c")
+target_link_libraries(xgba-tardis-r50-four-resident PRIVATE mgba)
+target_compile_definitions(xgba-tardis-r50-four-resident PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-r50-four-resident PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")

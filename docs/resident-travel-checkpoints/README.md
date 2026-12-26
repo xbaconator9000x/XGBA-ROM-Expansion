@@ -29,3 +29,5 @@ R47: [native three resident direct Johto–Hoenn–Unbound–Johto](R47-native-t
 R48: [production resident transaction](R48-production-transaction.md) unifies the actual interactive CLI with the native replay transaction, 10 new real-file/mock-core cases pass. No repeated gameplay claim.
 
 R49: [Odyssey live PC planner](R49-odyssey-coordinator-live-pc.md) extends the actual exact-natural guest adapter to all compatible native PC slots and full bank validation; compiled and new synthetic tests pass. Native joined fourth-world proof remains next.
+
+R50: [four resident direct route](R50-native-four-resident-odyssey.md) actual Johto→Hoenn→Borrius→Talrega→Johto, four authenticated native requests, exact same cores, ordinary Saves, actual natural Talrega arrival and local-pair preservation, independent byte-exact receipts. Native proof and private durable save backups completed. The full seven-game itinerary remains outstanding.
