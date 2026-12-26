@@ -1,0 +1,14 @@
+step - 300
+step Start 1
+step - 30
+tap A 1
+step - 180
+tap A 8
+step - 600
+tap A 12
+step - 600
+resident
+arm 1
+tap A 25
+resident
+quit

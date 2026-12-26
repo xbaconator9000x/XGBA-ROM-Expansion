@@ -15,14 +15,28 @@ static void gg_position(struct World*w){
  puts("");fflush(stdout);
 }
 int main(int argc,char**argv){
- if(argc!=2)return 2;mLogSetDefaultLogger(&logger);setvbuf(stdout,NULL,_IOLBF,0);
+ if(argc!=2&&argc!=3)return 2;mLogSetDefaultLogger(&logger);setvbuf(stdout,NULL,_IOLBF,0);
  struct World w={0};w.rom=input(argv[1],32u<<20);hashcheck(w.rom,32u<<20,GHOST_ROM);
- w.flash=malloc(FLASH);need(w.flash!=NULL,"blank Flash");memset(w.flash,255,FLASH);w.flash_size=FLASH;
+ if(argc==3){
+  w.flash=input(argv[2],FLASH);
+  hashcheck(w.flash,FLASH,"0eb8e50081a6b04b3ce2ca5d2b404dc51c259b8f2106a5f0c83e58fc5aec5a5f");
+ }else{w.flash=malloc(FLASH);need(w.flash!=NULL,"blank Flash");memset(w.flash,255,FLASH);}
+ w.flash_size=FLASH;
  XgbaProviderSha256(w.rom,32u<<20,w.digest);mount(&w,3);
  w.core->rtc.override=RTC_FIXED;w.core->rtc.value=1797991200000LL;
  char op[16],arg[4096];unsigned n;bool armed=false;unsigned target=0;struct XgbaTardisRequest req={0};
  while(scanf("%15s",op)==1){
   if(!strcmp(op,"quit"))break;
+  if(!strcmp(op,"resident")){
+   need(argc==3,"resident probe requires the exact seed");
+   struct mCore*c=w.core;
+   const uint32_t p=c->busRead32(c,0x03005008u);
+   need(p>=0x02000000u&&p<=0x0203fffau,"invalid live map pointer");
+   need(c->busRead32(c,0x030030f0u)==0x08056535u&&c->busRead32(c,0x030030f4u)==0x080565b5u&&c->busRead32(c,0x02036dfcu)==0x082dd4c0u&&c->busRead16(c,p)==25&&c->busRead16(c,p+2)==14&&c->busRead8(c,p+4)==3&&c->busRead8(c,p+5)==0,"not resident at Pallet phonebox");
+   uint8_t *raw=flash_now(&w);
+   need(!memcmp(raw,w.flash,FLASH),"Continue changed original Flash");free(raw);
+   puts("PASS RESIDENT PALLET WITH UNCHANGED FLASH");continue;
+  }
   if(!strcmp(op,"p")){gg_position(&w);continue;}
   if(!strcmp(op,"shot")){need(scanf("%4095s",arg)==1,"shot file");gg_lcd(&w,arg);puts("SHOT");continue;}
   if(!strcmp(op,"flash")){need(scanf("%4095s",arg)==1,"save file");uint8_t*raw=flash_now(&w);need(private_bytes(arg,raw,FLASH),"Flash capture");showhash("FLASH",raw);const uint8_t*s=native_section(raw,1,0x08012025u);if(s)printf("NATIVE SAVE gen=%u pos=%u,%u group=%u map=%u party=%u\n",rd32(s+0xffc),rd16(s),rd16(s+2),s[4],s[5],rd32(s+0x34));free(raw);continue;}

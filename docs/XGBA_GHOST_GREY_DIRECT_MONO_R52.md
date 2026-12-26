@@ -11,3 +11,16 @@ Reproduce privately: `python tools/xgba_tardis_ghost_grey_direct_mono.py DONOR A
 The exact candidate was executed in the pinned patched mGBA core, starting with blank Flash and ordinary controller input only. The actual intro, name-entry screens, bedroom (4,1), downstairs (4,0), Pallet Town (3,0), and native approach at (25,14) were traversed. The monochrome phonebox rendered beside the building and the native START → Save menu created generation 1. The exact 128 KiB save digest is `0eb8e50081a6b04b3ce2ca5d2b404dc51c259b8f2106a5f0c83e58fc5aec5a5f`; party count zero, correct native map and location. The native destination menu displayed Past Kanto, Past Hoenn, Dimension Borrius, Dimension Talrega, Dimension Kanto, Home Johto and Cancel. Choosing Past Kanto issued a single authenticated native target 1 generation 1 request; the probe rejected duplicate/mismatching requests. No ROM warp/debug seed was used. This is source-world departure evidence, not a completed six-resident transaction or proof of cross-world Pokémon/Bag transfer.
 
 To reproduce, configure the focused CMake project `integration/mgba/gg-probe` using `-DMGBA=/path/to/patched/pinned/mgba -DXGBA=/path/to/XGBA-ROM-Expansion`, build `gg-probe`, then run the binary against the locally built exact candidate from a new private output directory with `tests/xgba_tardis_ghost_r52_controller.txt` piped into stdin. Output paths are relative to the private directory and created exclusively. Expect native save generation 1, the pinned digest, and PASS AUTHENTICATED NATIVE REQUEST. No copyrighted input or save included. The private native save and raw LCD evidence were backed up separately.
+
+## R53: saved native Continue readiness
+
+The same private gg-probe accepts an optional second argument: the exact
+ordinary R52 save (hash pinned). Mounting copies it into volatile Flash. Run
+the probe with the exact candidate and seed, feeding
+`tests/xgba_tardis_ghost_r53_continue.txt` to stdin. With normal controller
+Continue (no intro replay, warp, or direct RAM writes), the core reaches the
+native field callbacks and Pallet map beside the phonebox. The readiness
+assertion checks both callbacks, map layout, coordinates and byte-exact Flash;
+the controller verifies authenticated Past Kanto selection and unchanged
+Flash again. This establishes prewarming an actual saved Ghost destination,
+not shared party/bag projection or a completed six-world handoff.
