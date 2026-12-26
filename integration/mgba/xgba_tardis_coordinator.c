@@ -500,6 +500,27 @@ static bool fr_party_bag_plan(struct World *w,const uint8_t *old,const uint8_t *
  return plan->n>0;
 }
 #include "xgba_tardis_odyssey_live.h"
+/* Pair bridge uses the same native transaction publication path as the
+ * existing pilot. Exact R67/R69 builds only, both aliases checked, no PC or
+ * bag mutation. Route/UI prewarm gates remain separately required. */
+static bool pair_party_plan(struct World *w,unsigned route_id,const uint8_t *old,const uint8_t *next,struct LivePlan *plan){
+ char h[65];hex(w->digest,h);
+ bool gg=route_id==3&&(!strcmp(h,"d927cc661dfe1aae8f2a0831b7d632797700e9ad4a6be2177d25056cbf01f4a5")||!strcmp(h,"c630efd2e8e26f60c3cbd3a131ec996b1046ac28586c9d4e52df42f18cc2404e"));
+ bool rr=route_id==6&&!strcmp(h,"26f4427e209f754ff235b6918b0e99177549374c254954594f796169ed4d8140");
+ if(!gg&&!rr)return false;
+ const uint8_t *a=native_section(old,1,0x08012025u),*b=native_section(next,1,0x08012025u);
+ if(!a||!b||a-old!=b-next||rd32(a+0x34)!=2||rd32(b+0x34)!=2)return false;
+ size_t off=a-old;
+ for(size_t i=0;i<FLASH;i++)if(old[i]!=next[i]&&
+   !((i>=off+0x38&&i<off+0x100)||(i>=off+0xff6&&i<off+0xff8)))return false;
+ struct mCore*c=w->core;uint32_t sb1=c->busRead32(c,0x03005008u);
+ if(sb1<0x02000000u||sb1>0x02040000u-0x38u-600u)return false;
+ if(c->busRead32(c,sb1+0x34u)!=2)return false;
+ struct LivePlan candidate={0};
+ for(unsigned i=0;i<600;i++)if(!append_change(c,&candidate,sb1+0x38+i,a[0x38+i],b[0x38+i])||
+  !append_change(c,&candidate,0x02024284u+i,a[0x38+i],b[0x38+i]))return false;
+ *plan=candidate;return true;
+}
 static bool apply_plan(struct mCore *c,const struct LivePlan *p,bool forward){
  for(size_t i=0;i<p->n;i++)c->busWrite8(c,p->bytes[i].addr,forward?p->bytes[i].after:p->bytes[i].before);
  for(size_t i=0;i<p->n;i++)if(c->busRead8(c,p->bytes[i].addr)!=(forward?p->bytes[i].after:p->bytes[i].before))return false;
@@ -614,6 +635,7 @@ static bool shared_trip(struct Session *s,unsigned dest){
     case 4:approved=ub_party_plan(resident,live,projected,&plan);break;
     case 1:approved=fr_party_bag_plan(resident,live,projected,&plan);break;
     case 5:approved=od_party_plan(resident,live,projected,&plan);break;
+    case 3:case 6:approved=pair_party_plan(resident,dest,live,projected,&plan);break;
    }
   }
   if(!approved){free(projected);free(live);puts("RESIDENT REFUSED changed shared native bytes; live RAM/cache reconciliation not approved");goto done;}
