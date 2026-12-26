@@ -1,0 +1,86 @@
+step - 300
+step Start 1
+step - 30
+tap A 1
+step - 180
+tap A 8
+step - 600
+tap A 12
+step - 600
+tap B 6
+step - 100
+shot source.ppm
+step Right 16
+step - 30
+shot source-gold-walk.ppm
+step Left 16
+step - 30
+step Up 8
+step - 40
+step A 8
+step - 120
+tap A 3
+shot menu.ppm
+tap Down 4
+shot selected.ppm
+step A 8
+step - 120
+step A 8
+step - 160
+shot arrived.ppm
+step - 90
+shot town.ppm
+video-dump video.bin
+step Right 16
+step - 40
+shot town-walk.ppm
+verify
+step Start 8
+step - 60
+shot start.ppm
+step A 8
+step - 90
+shot party.ppm
+step B 8
+step - 70
+shot party-menu.ppm
+step Down 8
+step - 20
+step Down 8
+step - 20
+step Down 8
+step - 20
+shot save-select.ppm
+step A 8
+step - 80
+step A 8
+step - 100
+step A 8
+step - 900
+shot saved.ppm
+native-save normal-town.sav
+escrow-return retained-rr.sav
+step Left 16
+step - 30
+step Up 8
+step - 40
+step A 8
+step - 120
+tap A 2
+shot return-menu.ppm
+tap Down 2
+shot return-selected.ppm
+step A 8
+step - 120
+step A 8
+step - 160
+shot returned.ppm
+step - 90
+return-verify
+step Start 8
+step - 60
+step A 8
+step - 90
+shot returned-party.ppm
+return-verify
+quit

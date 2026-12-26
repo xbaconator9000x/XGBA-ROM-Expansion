@@ -97,8 +97,9 @@ int main(int argc,char**argv){
  mount(&r,6);r.core->rtc.override=RTC_FIXED;r.core->rtc.value=1797991200000LL;warm_rr(&r);
  mount(&g,3);g.core->rtc.override=RTC_FIXED;g.core->rtc.value=1797991200000LL;
  g.device.tardis_walk_enabled=1;g.device.tardis_walk_phase=0;need(XgbaTardisArm(&g.device,g.digest,1u<<6,1),"arm authenticated native request");
- struct World*active=&g;bool traveled=false;unsigned idx=0,fcount=0;char op[16],arg[4096],dir[4096]={0};unsigned n;
+ struct World*active=&g;bool traveled=false,return_armed=false,returned=false;unsigned idx=0,fcount=0;char op[16],arg[4096],dir[4096]={0};unsigned n;
  uint8_t *source_state=NULL,*source_check=NULL;size_t source_sz=0;
+ uint8_t *return_flash=NULL,*return_state=NULL,*return_check=NULL;size_t return_sz=0;
  while(scanf("%15s",op)==1){
   if(!strcmp(op,"quit"))break;
   if(!strcmp(op,"p")){rs_state(active);continue;}
@@ -117,6 +118,29 @@ int main(int argc,char**argv){
    need(g.core->saveState(g.core,source_check)&&!memcmp(source_state,source_check,source_sz)&&flash_eq(&g,g.flash),"source drift during native destination Save");
    need(private_bytes(arg,raw,FLASH),"native Save receipt refused");showhash("native destination ordinary Save exact party",raw);free(raw);continue;
   }
+  /* Explicit private diagnostic only. Production full-party routing must
+   * refuse until Cyndaquil has a proven destination binding. Save the entire
+   * unmodified native RR Flash before arming this visibly limited route. */
+  if(!strcmp(op,"escrow-return")){
+   need(traveled&&active==&r&&!return_armed&&scanf("%4095s",arg)==1,"private return arguments");
+   return_flash=flash_now(&r);
+   hashcheck(return_flash,FLASH,"2a9f9abb2f1aa07425ce8aad43fdd0b514c0de21b6e355b97618f5c0bfe1f9ec");
+   const uint8_t*a=native_section(next,1,0x08012025u),*b=native_section(return_flash,1,0x08012025u);
+   uint32_t sb=r.core->busRead32(r.core,0x03005008);
+   need(a&&b&&rd32(b+0x34)==2&&!memcmp(a+0x38,b+0x38,200)&&rd16(b+0x9c+32)==155&&rd16(b+0x9c+34)==139,"exact return custody drift");
+   need(memeq(r.core,0x02024284,b+0x38,600)&&memeq(r.core,sb+0x38,b+0x38,600),"return live party aliases drift");
+   need(g.core->saveState(g.core,source_check)&&!memcmp(source_state,source_check,source_sz)&&flash_eq(&g,g.flash),"dormant Ghost drift before return");
+   need(private_bytes(arg,return_flash,FLASH),"escrow receipt must persist before private route");
+   uint8_t *persisted=input(arg,FLASH);need(!memcmp(persisted,return_flash,FLASH),"escrow receipt readback");free(persisted);
+   r.device.tardis_walk_phase=0;need(XgbaTardisArm(&r.device,r.digest,1u<<3,2),"arm private escrow route");
+   return_armed=true;puts("LIMITED PRIVATE ESCROW: Cyndaquil and held item retained in exact RR Flash; not native Ghost party");continue;
+  }
+  if(!strcmp(op,"return-verify")){
+   need(returned&&active==&g&&r.core->saveState(r.core,return_check)&&!memcmp(return_state,return_check,return_sz)&&flash_eq(&r,return_flash)&&flash_eq(&g,g.flash),"return suspended source/Flash drift");
+   uint32_t sb=g.core->busRead32(g.core,0x03005008);const uint8_t*a=native_section(g.flash,1,0x08012025u);
+   need(a&&rd32(a+0x34)==1&&g.core->busRead8(g.core,0x02024029)==1&&memeq(g.core,0x02024284,a+0x38,600)&&memeq(g.core,sb+0x38,a+0x38,600),"native restored Ghost Rowlet drift");
+   puts("PASS LIMITED NATIVE RETURN: exact Rowlet restored; complete RR source save and both cards retained, Cyndaquil not projected into Ghost");continue;
+  }
   if(!strcmp(op,"verify")){need(traveled&&g.core->saveState(g.core,source_check)&&!memcmp(source_state,source_check,source_sz)&&flash_eq(&g,g.flash)&&flash_eq(&r,next),"native source suspension or diagnostic Flash changed");puts("PASS SAME-PROCESS SOURCE SUSPENDED EXACT, NATIVE DESTINATION FLASH EXACT");continue;}
   need(scanf("%4095s %u",arg,&n)==2&&n&&n<=10000,"step args");unsigned key=keymask(arg);need(key!=UINT32_MAX,"key");
   unsigned total=!strcmp(op,"tap")?n*25:n;need(!strcmp(op,"tap")||!strcmp(op,"step"),"unknown op");
@@ -124,7 +148,21 @@ int main(int argc,char**argv){
    unsigned k=!strcmp(op,"tap")?(i%25?0:key):key;
    hidden_frames(active,k,1);if(++fcount%4==0)next_frame(active,dir,&idx,16);
    struct XgbaTardisRequest req={0};
-   if(active==&g&&XgbaTardisTake(&g.device,&req)){
+   if(active==&r&&return_armed&&!returned&&XgbaTardisTake(&r.device,&req)){
+    need(req.target==3&&req.generation==2&&!memcmp(req.source_sha256,r.digest,32),"reverse native request mismatch");
+    need(!XgbaTardisTake(&r.device,&req),"duplicate reverse request");
+    need(g.device.tardis_inside&&r.device.tardis_inside&&flash_eq(&r,return_flash)&&flash_eq(&g,g.flash),"reverse native boarding/custody drift");
+    need(g.core->saveState(g.core,source_check)&&!memcmp(source_state,source_check,source_sz),"dormant Ghost changed");
+    r.device.tardis_walk_phase=1;need(box_oam(&r,6)>=0&&box_oam(&g,3)>=0,"reverse exact phonebox missing");
+    warp_pulse(&r,6,0,WARP_SWITCH,dir,&idx);return_sz=r.core->stateSize(r.core);return_state=malloc(return_sz);return_check=malloc(return_sz);
+    need(return_state&&return_check&&r.core->saveState(r.core,return_state),"suspend RR source");
+    active=&g;returned=true;warp_pulse(&g,3,WARP_SWITCH,WARP_TOTAL,dir,&idx);g.device.tardis_walk_phase=2;
+    for(unsigned ef=0;ef<180&&g.device.tardis_inside;ef++){hidden_frames(&g,0,1);if(ef%4==0)next_frame(&g,dir,&idx,16);}
+    need(!g.device.tardis_inside,"Ghost walk-out timeout");uint32_t arrived=g.core->busRead32(g.core,0x03005008);
+    need(g.core->busRead16(g.core,arrived)==25&&g.core->busRead16(g.core,arrived+2)==14,"Ghost native exit tile mismatch");
+    puts("PASS NATIVE REVERSE WALK-OUT: no initialization or Continue after reverse request");break;
+   }
+   if(active==&g&&!traveled&&XgbaTardisTake(&g.device,&req)){
     need(!traveled&&req.target==6&&req.generation==1&&!memcmp(req.source_sha256,g.digest,32),"native request mismatch");
     need(!XgbaTardisTake(&g.device,&req),"duplicate travel request");
     need(g.device.tardis_inside&&r.device.tardis_inside,"native boarding acknowledgement refused");g.device.tardis_walk_phase=1;need(box_oam(&g,3)>=0&&box_oam(&r,6)>=0,"exact native phoneboxes unavailable");commit_native(&g,&r,next);warp_pulse(&g,3,0,WARP_SWITCH,dir,&idx);source_sz=g.core->stateSize(g.core);source_state=malloc(source_sz);source_check=malloc(source_sz);need(source_state&&source_check&&g.core->saveState(g.core,source_state),"suspend source");
@@ -136,5 +174,5 @@ int main(int argc,char**argv){
   rs_state(active);
  }
  need(traveled,"no authenticated route witnessed");
- g.core->deinit(g.core);r.core->deinit(r.core);free(source_state);free(source_check);free(g.rom);free(r.rom);free(g.flash);free(r.flash);free(g.lcd);free(r.lcd);free(next);return 0;
+ g.core->deinit(g.core);r.core->deinit(r.core);free(source_state);free(source_check);free(return_flash);free(return_state);free(return_check);free(g.rom);free(r.rom);free(g.flash);free(r.flash);free(g.lcd);free(r.lcd);free(next);return 0;
 }
