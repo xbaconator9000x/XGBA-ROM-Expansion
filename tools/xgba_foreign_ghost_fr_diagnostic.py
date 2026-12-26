@@ -19,9 +19,12 @@ def literal_lz(page):
     for i in range(0,len(page),8):b.append(0);b.extend(page[i:i+8])
     return bytes(b)
 
-def project(rom,manifest):
+def project(rom,manifest,*,shared=False):
     check(digest(rom)==TARGETS['firered-stock'],'wrong exact native FR target')
-    m=load_manifest(manifest,dict(id='firered-stock',sha256=TARGETS['firered-stock']))
+    if shared:
+        from xgba_shared_species_store import load
+        m=load(manifest)
+    else:m=load_manifest(manifest,dict(id='firered-stock',sha256=TARGETS['firered-stock']))
     def read(k):return b''.join(iter_resource_chunks(m,PREFIX+k,256))
     out=bytearray(rom);cursor=FREE
     check(all(x==255 for x in rom[FREE:]),'diagnostic reserved cartridge tail occupied')

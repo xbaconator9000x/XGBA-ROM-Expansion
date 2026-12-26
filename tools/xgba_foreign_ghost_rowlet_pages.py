@@ -75,10 +75,13 @@ def extract(rom):
     return {PREFIX+k:v for k,v in resources.items()}
 
 def build(rom,target,output):
-    check(target in TARGETS,'unreviewed destination identity')
+    check(target in TARGETS or target=='shared-origin','unreviewed destination identity')
     output=Path(output)
     check(not output.exists(),'private output must be new')
     pages=extract(rom)
+    if target=='shared-origin':
+        from xgba_shared_species_store import build as build_shared
+        return build_shared(pages,output)
     output.mkdir(mode=0o700,parents=False)
     blob=output/'resources.bin'; manifest=output/'manifest.json'
     rows=[]; at=32*1024*1024
@@ -96,5 +99,5 @@ def build(rom,target,output):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('ghost',type=Path);p.add_argument('target',choices=TARGETS);p.add_argument('output',type=Path)
+    p.add_argument('ghost',type=Path);p.add_argument('target',choices=(*TARGETS,'shared-origin'));p.add_argument('output',type=Path)
     a=p.parse_args();print(build(a.ghost.read_bytes(),a.target,a.output))
