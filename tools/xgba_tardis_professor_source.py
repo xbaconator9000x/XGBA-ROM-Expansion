@@ -38,6 +38,10 @@ XgbaProfessor_Arrived::
 \twaitmovement 0
 \tmsgbox XgbaProfessor_Text_Box, MSGBOX_DEFAULT
 \tclosemessage
+\tmsgbox XgbaProfessor_Text_Research, MSGBOX_DEFAULT
+\tclosemessage
+\tmsgbox XgbaProfessor_Text_Farewell, MSGBOX_DEFAULT
+\tclosemessage
 \tsetobjectxyperm LOCALID_XGBA_PROFESSOR, 24, 12
 \tsetvar VAR_XGBA_PROFESSOR_INTRO, 1
 XgbaProfessor_Exit::
@@ -96,26 +100,69 @@ XgbaProfessor_PlayerFromPathMovement:
 \tstep_end
 
 XgbaProfessor_Text_Greeting:
-\t.string "Ah! Just the person I was looking\\n"
-\t.string "for!\\p"
-\t.string "I'm the Professor. Don't ask\\n"
-\t.string "which university.\\p"
-\t.string "Come along. I have something\\n"
-\t.string "rather extraordinary to show you.$"
+	.string "Hey!\\p"
+	.string "You!\\p"
+	.string "Yeah, you! With the face!\\p"
+	.string "Boy, am I glad to see you.\\n"
+	.string "Just landed a minute ago, actually.\\l"
+	.string "\\p"
+	.string "Timing's immaculate.\\n"
+	.string "Completely intentional.\\p"
+	.string "The Name's D. Short for professor.\\p"
+	.string "Don't worry about it.\\p"
+	.string "C'mere a minute.\\n"
+	.string "Got somethin' to show ya.$"
 
 XgbaProfessor_Text_Box:
-\t.string "A phonebox! Not quite what you\\n"
-\t.string "were expecting, was it?\\p"
-\t.string "It travels through space, time\\n"
-\t.string "and even other dimensions.\\p"
-\t.string "Step inside and choose a place\\n"
-\t.string "when you're ready. Your adventure\\n"
-\t.string "will be waiting for you.$"
+	.string "Pretty neat, huh? It's a phonebox.\\n"
+	.string "Terrible for making phone calls.\\p"
+	.string "Outstanding for everything else.\\p"
+	.string "I've been poking around the\\n"
+	.string "multiverse, and this particular reality\\p"
+	.string "has some seriously impressive stuff\\n"
+	.string "going on. Creatures that can bend time,\\p"
+	.string "space, reality itself. Absolutely\\n"
+	.string "bonkers.\\p"
+	.string "Problem is, there's a lot of reality to\\n"
+	.string "go around, and only one of me. Well,\\p"
+	.string "technically… Never mind.\\p"
+	.string "So how'd you like to help me out?\\n"
+	.string "Wouldn't you like the chance to see the\\p"
+	.string "future, the past, or even the fu-past?\\p"
+	.string "Don't ask me what that last one's\\n"
+	.string "about. We're still workshopping it.$"
+
+XgbaProfessor_Text_Research:
+	.string "All you've gotta do is hop in the box,\\n"
+	.string "pick somewhere, and go exploring.\\p"
+	.string "Catch stuff, meet people, see what\\n"
+	.string "makes their world tick. Science!\\p"
+	.string "Now, here's where it gets a little weird.\\n"
+	.string "When you arrive, everyone will think\\p"
+	.string "you're someone who already belongs\\n"
+	.string "there.\\p"
+	.string "Some lady might call you her kid. She'll\\n"
+	.string "have memories of raising you, and\\p"
+	.string "everything. That's normal.\\p"
+	.string "Well, not NORMAL normal. But normal for\\n"
+	.string "what we're doing.\\p"
+	.string "You're still you. They just won't know\\n"
+	.string "the difference. So don't think too hard\\p"
+	.string "about it. Be cool, my guy. Just try to\\n"
+	.string "blend in.$"
+
+XgbaProfessor_Text_Farewell:
+	.string "Anyway, the box is yours to use\\n"
+	.string "whenever you want. Don't press\\p"
+	.string "anything marked 'do not press'. Or do.\\n"
+	.string "What do I care? I'm not your mother.\\p"
+	.string "Probably.$"
 
 XgbaProfessor_Text_Again:
-\t.string "Where and when to next?\\p"
-\t.string "Try the phonebox whenever you're\\n"
-\t.string "ready.$"
+	.string "Hey, traveller! Seen anything that\\n"
+	.string "makes you question the fundamental\\p"
+	.string "nature of existence? No? Get back out\\n"
+	.string "there!$"
 '''
 def supplied_ow(path):
     im=Image.open(path)

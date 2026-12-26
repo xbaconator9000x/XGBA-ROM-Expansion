@@ -1,0 +1,20 @@
+Distinct candidate e22554fa6c4b3bf968564f4cc0ef3dcfc07653e48c003865b3b779a1ebdb889d (not R30). Source pret/pokefirered ce6406d8c2eaf46d543c8a2606de0c3cb1951982 plus exact R29 source scripts xgba_tardis_firered_source.py and xgba_tardis_tall_art.py, authorized local 396272.png SHA2c3ea17fbbd75859607cd7395665d52ccbc8797a1a41afb725b18a2d9a9e07f1 and 396309.png SHAc0ae5a88fda8c718085b17ffa43c3b51bd5e7dd3e4a30cffcf82eccadfc9e676.
+The ARM 14.2.1/binutils 2.44 toolchain required explicit newlib include path, host libpng and no DEVKITARM path (avoid -lsysbase).
+Using native source checkout and PRIVATE approved PNGs:
+python XGBA/tools/xgba_tardis_firered_source.py FR --sprite PRIVATE/396272.png
+python XGBA/tools/xgba_tardis_tall_art.py FR PRIVATE/396309.png
+cd FR
+unset DEVKITARM
+# TC = ARM toolchain usr; HOST = host libpng usr;
+export PATH="$TC/bin:$HOST/bin:$PATH"
+export PKG_CONFIG_PATH="$HOST/lib/x86_64-linux-gnu/pkgconfig"
+export CPATH="$HOST/include"
+export LIBRARY_PATH="$HOST/lib/x86_64-linux-gnu"
+export LD_LIBRARY_PATH="$HOST/lib/x86_64-linux-gnu"
+libgcc=$(dirname "$(arm-none-eabi-gcc -print-file-name=libgcc.a)")
+libc=$(dirname "$(arm-none-eabi-gcc -mcpu=arm7tdmi -mthumb -print-file-name=libc.a)")
+make modern -j4 CPPFLAGS="-iquote include -Wno-trigraphs -DFIRERED -DREVISION=0 -DENGLISH -DMODERN=1 -isystem $TC/include/newlib" LIB="-L $libgcc -L $libc -lc -lgcc -lnosys"
+
+Critical: default ARM libgcc plus Thumb/nofp newlib. Default/default yielded d3f8782b… and Thumb/Thumb 4b8bb1bb… (different script/table addresses); mixed gives the reviewed addresses 0818915f and 084caa60 and anchor/table/ref/padding all pass. This still differs from R30's 6a0304ab… and must not be accepted as R30.
+Makefile calls gbafix on linked ELF first; objcopy -O binary --gap-fill 0xFF --pad-to 0x9000000 recreates every ROM byte from final ELF. No header exceptions. Verified.
+Run dedicated candidate ABI generator in separate namespace, with xgba/tools on PYTHONPATH. Compile layout static assertions against exact game source; all PASS.

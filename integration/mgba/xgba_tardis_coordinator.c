@@ -6,6 +6,8 @@
 #include <mgba-util/image.h>
 #include <mgba-util/vfs.h>
 #include "xgba_mgba_device.h"
+#include "xgba_tardis_hns_bag.h"
+#include "xgba_tardis_fr_bag.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <stdint.h>
@@ -13,24 +15,53 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
+#include <sys/wait.h>
 extern void XgbaProviderSha256(const uint8_t*,size_t,uint8_t[32]);
 
 enum { N=7, FLASH=128<<10, W=240, H=160, L=16384 };
 static const struct Profile { const char *name,*rom,*flash; size_t size; } profiles[N+1]={
- [1]={"firered","886e909b2f88566cd0f6a84ef3723267d8ca7b97439de4b7f9f810ef15d3792f","38b4c9587f5953ebd9dd857ebc839771ba7ec9a3efd1dfa91a273dacbce1f487",16u<<20},
- [2]={"emerald","a8f3ed0efc1919fefec81477857ada52a9f84c024c64fcdebcd3fa449f79c40e","a9b272953f812ccbdf077ef72092710b6c69fd4c62471b0efbe30bc31b851096",32u<<20},
- [3]={"ghost-grey","c710a0880e0a541eb664f9e098ac8698743b96f76db0875490c4415664857c19","5bd689971776149c47425ade32417877b871df6d77cda60f71a4324c9bdc2e3b",32u<<20},
- [4]={"unbound","b5abdfe1f2ee9c98a4793eca9a8fc54ee9f3905fd3481e6d828e3a3e46a36faa","45adf5519135e889d9f5ca2b384714afbd6127a9ded033e23cb8cb2f1a244b01",32u<<20},
- [5]={"odyssey",NULL,NULL,0},
- [6]={"radical-red","4b4390c126e2806a1d69e4f428b45794e048bec27dac31e21308eb97c0118feb","f88a6a851b4ef9cc042c24db81d081fdfb7273e2b3d48d2a1d5f8ad31f6cd62c",32u<<20},
- [7]={"heart-soul","d200cc8f9bb25b9872a8af789d913673a6b909178a8ab2c8bd770d961731514c","729d8868fad52b3346d741e74c7cadd4c5a9eef8071a562dd2ff4c4e7b1d2424",32u<<20}
+ [1]={"firered","d2e795694f5a29b97b9b576735cc2ecf793d0759b1a4a97b4dda6cbd85e23935","38b4c9587f5953ebd9dd857ebc839771ba7ec9a3efd1dfa91a273dacbce1f487",16u<<20},
+ [2]={"emerald","ba239f1349cc4ae662aefa5d4340ac2d6b3a32945b9f988a27ece4559486723c","ddc5dd2be02b1c82f853210ef52d5a83d62a9b4db5042f75e060cdb0171ffce0",32u<<20},
+ [3]={"ghost-grey","c710a0880e0a541eb664f9e098ac8698743b96f76db0875490c4415664857c19","699b54fbabeab9ead8142dbe865028c76285f1e3a65ea45371da3ff0476acae2",32u<<20},
+ [4]={"unbound","b5abdfe1f2ee9c98a4793eca9a8fc54ee9f3905fd3481e6d828e3a3e46a36faa","a882b695258b732ac7981f14251096068eee38aa8e854513a0f0e6690dbadc5d",32u<<20},
+ [5]={"odyssey","cf763fdf82055ff01fa78176fa2574e0eb3c3b919cef39e6d61da73fa096aad4","9e7532db80f3fc081d6654bc158ad545a59fff91e9f57059ea2e07ebb264a011",32u<<20},
+ [6]={"radical-red","4b4390c126e2806a1d69e4f428b45794e048bec27dac31e21308eb97c0118feb","75a0dc6f6551b2e34ae320f321b3495613c9e41b49e74d3f7e30c92f0825525f",32u<<20},
+ [7]={"heart-soul","2943c31b8ae129bf757a1ceb416bc8f661ed0740bcee0327f8c7afa0c7210fd5","ed9c651aa19139495d3f629177f7f1077df2541bb539354f8cf8db59c23fdc83",32u<<20}
 };
+#define UB_GATE_ROM "3aedb26c3e7c81537104a6190474c4997b59ca0b38283c6638071e610d51b6a7"
+/* Guest-only normal walk avatar; fresh Unbound character selection portrait
+ * is not part of the cold saved checkpoint proof and is not approved. */
+#define EE_WALK_AVATAR_ROM "dd9b627a56fc05e48dc7e64026242917f2b6547b88596b1ee46a6f686957e0de"
+#define EE_WALK_ROM "c81006c7c877abcf95b8e52cb6f512bfb6b86fc643117d50f293f353993471d5"
+#define EE_WALK_SAVE "f8a43a8c17b140039e5852796a3b0a6b003996b456eff7d2b7083c7db7b59761"
+#define FR_WALK_ROM "0f6020b3992c3ef5f3120f60ae1253f8cff83b3f1d26caf8ebff9ae3a16f6759"
+#define FR_WALK_SAVE "adbda77938ffd5cc1514edc786f734ff289702167d9de9d270d90ad922862403"
+#define HNS_WALK_ROM "4eba64103cd7f700e800c6a972a12b7a2368daa76e09e8790d371124deb347e0"
+#define UB_WALK_ROM "1cfc98a9e2afc1912ca4786b821176f64fba4bd79e2ffdbb5cae44200a024275"
+#define HNS_WALK_SAVE "9aadc50e37550f43cb8df381df09b978218fa008b12a029c55ac76baaa348f12"
+#define UB_WALK_SAVE "c8b6bb720a84b85dc50e3beca3df13c16f82bfcd38d782d2953c05519e4a2f31"
+#define WARP_TOTAL 618u
+#define WARP_SWITCH 309u
+#define WARP_OUT 246u
+#define WARP_IN 369u
+#define HNS_D_WARP_REVISED_ROM "3c8f0324ba02b05fd41ebb1c6374beb4e6a23cb17bea2d007a4f1f2303c574df"
+#define HNS_D_WARP_ROM "1a5a32e74c072eac29604471d071db5367349794bae64ef5918b4cdaa46f2c99"
+#define UB_WARP_ROM "ee389583cc5b605dd868aecc98ffb285caa47843c68cb28e96845396fe80a519"
+#define UB_GATE_BATTLE_AVATAR_ROM "b94e03c157ebb1e7848eb60ab04f76bc84c44996d449df4f7a8debcf1e1dea51"
+#define UB_GATE_AVATAR_ROM "22e917206dd9aeb7761863e07c3942d63ddbe18d34527b60b931edb7da25de42"
+#define UB_GATE_FRESH "87a84610e293ac4443daa316a1dabc2cbf81102ce5124730c6336509ed91a3ee"
+/* Exact separate local replay fixture produced by original native escape tail
+ * diagnostic and coordinate-only probe followed by a genuine native town Save.
+ * No diagnostic script or save is used in the production gate ROM. */
+#define UB_GATE_TOWN_DIAGNOSTIC "f12674d13a606c4cf9959aa631680711f7d7fc5e8d1cad45b515503fe7503db6"
 struct World {
- uint8_t *rom,*flash,digest[32];
+ uint8_t *rom,*flash,*resident_baseline,digest[32];size_t flash_size;
  mColor *lcd;struct mCore *core;struct XgbaGbaDevice device;
- bool entered;
+ bool entered,gated,warmed;
 };
-struct Session {struct World world[N+1];uint32_t configured;unsigned active;uint64_t generation;};
+struct Session {struct World world[N+1];uint32_t configured;unsigned active;uint64_t generation;
+ const char *bridge;char work[64];bool checkpoint,sealed,seamless,resume_proof,object_warp,inside_warp,exiting;unsigned exit_frames;unsigned warp_frames,pending_dest,pending_source;uint64_t pending_generation;uint8_t checkpoint_sha[32];uint8_t *warp_audio;FILE *warp_pcm;size_t warp_samples;};
 
 static void fail(const char *why){fprintf(stderr,"TARDIS: %s\n",why);exit(2);}
 static void need(bool ok,const char *why){if(!ok)fail(why);}
@@ -67,7 +98,7 @@ static void mount(struct World *w,unsigned id){
  struct mCore *c=w->core;need(w->lcd&&c&&c->init(c),"cannot initialise native core");
  mCoreInitConfig(c,NULL);c->setVideoBuffer(c,w->lcd,W);
  struct VFile *rom=VFileFromConstMemory(w->rom,profiles[id].size);
- struct VFile *save=VFileMemChunk(w->flash,FLASH); /* Never a file-backed VFile. */
+ struct VFile *save=VFileMemChunk(w->flash,w->flash_size); /* Never a file-backed VFile. */
  need(rom&&save&&c->loadROM(c,rom)&&c->loadSave(c,save),"native ROM or volatile Flash mount failed");
  c->reset(c);
  struct XgbaMgbaProviderV1 host={.abi_version=1,.struct_size=sizeof(host),.lookup=deny_lookup,.read=deny_read};
@@ -101,16 +132,25 @@ static void manifest(struct Session *s,const char *path){
   if(!p->rom){fprintf(stderr,"TARDIS: no reviewed direct profile for %s\n",p->name);exit(2);}
   w->rom=input(rom,p->size);XgbaProviderSha256(w->rom,p->size,w->digest);
   char h[65];hex(w->digest,h);
-  if(strcmp(h,p->rom)){fprintf(stderr,"TARDIS: %s ROM does not match its reviewed build\n",p->name);exit(2);}
+  w->gated=s->bridge&&id==4&&(!strcmp(h,UB_GATE_ROM)||!strcmp(h,UB_GATE_AVATAR_ROM)||!strcmp(h,UB_GATE_BATTLE_AVATAR_ROM)||!strcmp(h,UB_WARP_ROM)||!strcmp(h,UB_WALK_ROM));
+  if(strcmp(h,p->rom)&&!(s->bridge&&id==2&&(!strcmp(h,EE_WALK_ROM)||!strcmp(h,EE_WALK_AVATAR_ROM)))&&!(s->bridge&&id==5&&(!strcmp(h,"0817decd6f7c8d2876643c47443edc453c1d8365f8e0e556ff0252324db0dfca")||!strcmp(h,"7e7ac97dec9dd0743ee52c396b2bd2be0fdbd8af15c4370ce2a273925fff65f6")))&&!(s->bridge&&id==7&&(!strcmp(h,"b70356d779c12404b18e35e2a8614117094fadcd1dfb3568bda7084fcc8e9d45")||!strcmp(h,HNS_D_WARP_ROM)||!strcmp(h,HNS_D_WARP_REVISED_ROM)||!strcmp(h,HNS_WALK_ROM)))&&!w->gated&&!(s->bridge&&id==1&&(!strcmp(h,"0251e560d500708d4e52a298dfbd69abc7074053799eb40be2b2f7ee7977018f")||!strcmp(h,"c8d8f859ac6a8b8541a4f409950f47245b50daab839fd80fedfd201235b61b6b")||!strcmp(h,FR_WALK_ROM)))){fprintf(stderr,"TARDIS: %s ROM does not match its reviewed build\n",p->name);exit(2);}
   for(unsigned i=1;i<=N;i++)if(s->configured&(1u<<i))
    need(memcmp(w->digest,s->world[i].digest,32)!=0,"duplicate executable fingerprint");
-  uint8_t digest[32];w->flash=input(flash,FLASH);XgbaProviderSha256(w->flash,FLASH,digest);hex(digest,h);
-  if(strcmp(h,p->flash)&&!(id==4&&!strcmp(h,"a11ffbee1b188a5130d27e71572f0a3272f6606d0e3f69b8c101421a1f95b74d"))&&!(id==6&&!strcmp(h,"ee9c25a84497248673ac87586e47746ca06f5dda333e0fe281893a996d32d43d"))){fprintf(stderr,"TARDIS: %s Flash does not match its reviewed arrival save\n",p->name);exit(2);}
+  uint8_t digest[32];w->flash=input(flash,FLASH);w->flash_size=FLASH;XgbaProviderSha256(w->flash,FLASH,digest);hex(digest,h);
+  if(s->resume_proof){
+   const char *expected=id==7?HNS_WALK_SAVE:id==1?"d36d6dddf77b09ba2d95424a37d552a3bfa9b37748461572ae833102c5efec71":id==5?"a733ec20fcdf5e21415d932273a41968a8312f61288f003933bb7603eb1237b4":NULL;
+   need(expected&&!strcmp(h,expected),"resume proof requires exact reviewed native Flash");
+  }else if((w->gated&&strcmp(h,UB_GATE_FRESH)&&strcmp(h,UB_GATE_TOWN_DIAGNOSTIC)&&strcmp(h,UB_WALK_SAVE))||(!w->gated&&strcmp(h,p->flash)&&!(s->bridge&&id==2&&!strcmp(h,EE_WALK_SAVE))&&!(s->bridge&&id==1&&!strcmp(h,FR_WALK_SAVE))&&!(s->bridge&&id==5&&(!strcmp(h,"421e7cbf525e939b3e60873c120f9322e633aa6cf1f135971c2c06e873a6e32e")||!strcmp(h,"b0ad102bc4ed84439cce8c7c027809928ea4983cf25c8a54c4317e42d427fefd")))&&!(s->bridge&&id==4&&!strcmp(h,"c527a95666d007101d58628d40c22cb1d885267a5e51494277b68a922a134132"))&&!(s->bridge&&id==4&&!strcmp(h,"99c6039c4a88a082933ddbba9eb93bbb8f4820d564d919cd5fa2adfe43050180"))&&!(s->bridge&&id==2&&(!strcmp(h,"edb0ccd646d237af5136efae0be619777858d34136a42a918c7c8a86888411c9")||!strcmp(h,"58c3261e1d3e6299f963519e0f636086ec63f143914ef17ee420a26637a20907")))&&!(s->bridge&&id==7&&(!strcmp(h,HNS_WALK_SAVE)||!strcmp(h,"e09260da28d0e0a02a9a816ade29cddcf8c0ed72ac3b38e789a031c4af620012")||!strcmp(h,"f0a378fbfc6d480e1b7035473e7517c6dc53b271b6e488db5b6e294428159f02")))&&!(s->bridge&&id==7&&(!strcmp(h,"e949afdc6097c6cd745693072a78941c2905179ca98c370694b50b3268f66e02")||!strcmp(h,"ad5118ae4ad3a88a4de1525fe1ace0773352840e014eab33564e3a4b8158b4e8")))&&!(s->bridge&&id==7&&(!strcmp(h,"a309ea47ad1a35b2eb828c3080f14630f9d57be32c99690d96e4fc8733cecbe9")||(!strcmp(h,"275009e954e1ee7e3233e0ff15777842e8b808e167b688dbf0063b73d362f099")||!strcmp(h,"3f13b4a100a7d90578e4ec0d9e208da4c951a1c9b9b06aff5caafe2a9c84a8ca"))))&&!(id==4&&!strcmp(h,"a11ffbee1b188a5130d27e71572f0a3272f6606d0e3f69b8c101421a1f95b74d"))&&!(id==6&&!strcmp(h,"ee9c25a84497248673ac87586e47746ca06f5dda333e0fe281893a996d32d43d")))){fprintf(stderr,"TARDIS: %s Flash does not match its reviewed arrival save\n",p->name);exit(2);}
   s->configured|=1u<<id;
  }
  need(status==0&&!fclose(f)&&s->configured!=0,"invalid manifest or no configured campaigns");
 }
-static uint32_t ready(const struct Session *s){return s->configured&~(1u<<s->active);}
+static uint32_t ready(const struct Session *s){
+ uint32_t mask=s->configured&~(1u<<s->active);
+ /* Pilot only; never advertise an unreviewed invisible-boot route. */
+ if(s->seamless)mask&=(s->world[7].entered||!s->resume_proof?(1u<<7):0)|(s->world[4].warmed?(1u<<4):0)|(s->world[1].warmed?(1u<<1):0)|(s->world[2].warmed?(1u<<2):0)|(s->world[5].warmed?(1u<<5):0);
+ return s->sealed?0:mask;
+}
 static void activate(struct Session *s,unsigned id){
  s->active=id;struct World *w=s->world+id;++s->generation;
  if(ready(s))need(XgbaTardisArm(&w->device,w->digest,ready(s),s->generation),"failed to arm ready routes");
@@ -118,8 +158,595 @@ static void activate(struct Session *s,unsigned id){
  printf("ACTIVE %s %s generation=%"PRIu64" ready=0x%02"PRIx32"\n",profiles[id].name,w->entered?"resumed":"cold",s->generation,ready(s));
  w->entered=true;
 }
+/* Saved checkpoints are explicit in this headless proof. The native game's
+ * live state is NOT serialized into a cross-game record. No stale cached
+ * ownership can be resumed: each shared destination mounts a new native core. */
+static uint8_t *clone_flash(struct World *w){
+ if(!w->entered){uint8_t *p=malloc(FLASH);if(p)memcpy(p,w->resident_baseline?w->resident_baseline:w->flash,FLASH);return p;}
+ void *p=NULL;size_t n=w->core->savedataClone(w->core,&p);
+ if(n!=FLASH){free(p);return NULL;}return p;
+}
+/* Native RTC metadata is a 16-byte trailer on the save VFile, outside
+ * the emulated Flash. Never regenerate it or let cold remount silently drop it. */
+static int rtc_snapshot(struct World *w,uint8_t rtc[16]){
+ struct GBA *gba=w->core->board;struct VFile *vf=gba->memory.savedata.vf;
+ if(!vf)return 0;
+ ssize_t size=vf->size(vf);if(size==FLASH)return 0;if(size!=FLASH+16)return -1;
+ off_t old=vf->seek(vf,0,SEEK_CUR);if(old<0)return -1;
+ bool ok=vf->seek(vf,FLASH,SEEK_SET)==FLASH&&vf->read(vf,rtc,16)==16;
+ if(vf->seek(vf,old,SEEK_SET)!=old)return -1;
+ return ok?16:-1;
+}
+static uint8_t *complete_flash(struct World *w,size_t *length){
+ uint8_t *raw=clone_flash(w),rtc[16];int n=rtc_snapshot(w,rtc);
+ if(!raw||n<0){free(raw);return NULL;}
+ if(n){uint8_t *p=realloc(raw,FLASH+16);if(!p){free(raw);return NULL;}raw=p;memcpy(raw+FLASH,rtc,16);}
+ *length=FLASH+n;return raw;
+}
+static void childpath(struct Session *s,const char *name,char path[128]){
+ need(snprintf(path,128,"%s/%s",s->work,name)<128,"private transaction path");
+}
+static void cleanup_pending(struct Session *s){
+ const char *names[]={"source.flash","target.flash","projected.flash","candidate.json"};
+ for(unsigned i=0;i<sizeof(names)/sizeof(*names);i++){char p[128];childpath(s,names[i],p);unlink(p);}
+}
+static bool private_bytes(const char *path,const uint8_t *bytes,size_t len){
+ FILE *f=fopen(path,"wbx");if(!f)return false;
+ bool ok=fwrite(bytes,1,len,f)==len&&!fflush(f)&&!fsync(fileno(f));
+ return !fclose(f)&&ok;
+}
+/* Native Unbound v2.1.1.1 callback, ordinary field object and save
+ * geometry are pinned by the exact prepared guest ROM. Title/menu frames
+ * render into the candidate's private LCD; never the visible world buffer. */
+#define UB_CB1 0x030030f0u
+#define UB_CB2 0x030030f4u
+#define UB_LIVE_PLAYER 0x02036e38u
+#define UB_FIELD_CB1 0x08056535u
+#define UB_FIELD_CB2 0x080565b5u
+static uint32_t rd32(const uint8_t *b){return (uint32_t)b[0]|(uint32_t)b[1]<<8|(uint32_t)b[2]<<16|(uint32_t)b[3]<<24;}
+static unsigned rd16(const uint8_t *b){return b[0]|(unsigned)b[1]<<8;}
+static const uint8_t *native_section(const uint8_t *raw,unsigned id,uint32_t signature){
+ const uint8_t *best=NULL;uint32_t gen=0;
+ for(unsigned i=0;i<28;i++){const uint8_t *b=raw+i*0x1000;
+  if(rd16(b+0xff4)!=id||rd32(b+0xff8)!=signature)continue;
+  if(!best||rd32(b+0xffc)>gen){best=b;gen=rd32(b+0xffc);}
+ }
+ return best;
+}
+static bool ub_field_ready(struct World *w,const uint8_t *saved){
+ struct mCore *c=w->core;
+ if(c->busRead32(c,UB_CB1)!=UB_FIELD_CB1||c->busRead32(c,UB_CB2)!=UB_FIELD_CB2)return false;
+ const uint8_t *p=saved+0x6a0;
+ /* Ordinary active local player, native map ID/group/GFX and current
+  * coordinates including border offset, no forced warp or script writes. */
+ for(unsigned i=5;i<=10;i++)if(c->busRead8(c,UB_LIVE_PLAYER+i)!=p[i])return false;
+ for(unsigned i=16;i<=19;i++)if(c->busRead8(c,UB_LIVE_PLAYER+i)!=p[i])return false;
+ unsigned colors=0;for(unsigned i=1;i<W*H;i++)if(w->lcd[i]!=w->lcd[0]){if(++colors>100)return true;}
+ return false;
+}
+static void hidden_frames(struct World *w,unsigned key,unsigned count){
+ for(unsigned i=0;i<count;i++){w->core->setKeys(w->core,key);w->core->runFrame(w->core);}
+ w->core->setKeys(w->core,0);
+}
+static bool seamless_unbound(struct World *w){
+ const uint8_t *sb1=native_section(w->flash,1,0x01121999u),*sb2=native_section(w->flash,0,0x01121999u);
+ if(!w->gated||!sb1||!sb2||sb2[8]>1||sb1[0x6a0+5]!=7*sb2[8])return false;
+ /* Initial true native Shadow Base checkpoint only until more arrival
+  * profiles are verified. No progression flags are ever changed here. */
+ const uint8_t *row=sb1+0x6a0;
+ if(row[8]!=0xff||row[9]!=10||row[10]!=4||rd16(row+16)!=10||rd16(row+18)!=11)return false;
+ struct mCore *c=w->core;
+ hidden_frames(w,0,1000);
+ uint32_t title=c->busRead32(c,UB_CB2);
+ if(title!=0x08078b9du)return false;
+ hidden_frames(w,1u<<3,1);hidden_frames(w,0,90);
+ uint32_t menu=c->busRead32(c,UB_CB2);if(menu!=0x08078b9du)return false;
+ hidden_frames(w,1u,1);hidden_frames(w,0,180);
+ uint32_t cont=c->busRead32(c,UB_CB2);if(cont!=0x0800c2d5u)return false;
+ hidden_frames(w,1u,1);hidden_frames(w,0,180);
+ unsigned stable=0;
+ for(unsigned i=0;i<360;i++){hidden_frames(w,0,1);if(ub_field_ready(w,sb1)){if(++stable==12)break;}else stable=0;}
+ if(stable!=12)return false;
+ void *actual=NULL;size_t n=c->savedataClone(c,&actual);
+ bool unchanged=actual&&n==FLASH&&!memcmp(actual,w->flash,FLASH);free(actual);
+ if(!unchanged)return false;
+ printf("RESIDENT PREWARM UB hidden title=%08x menu=%08x continue=%08x; stable field callbacks=%08x/%08x map=%u,%u position=%u,%u gfx=%u; projected Flash exact\n",title,menu,cont,UB_FIELD_CB1,UB_FIELD_CB2,row[10],row[9],rd16(row+16)-7,rd16(row+18)-7,row[5]);
+ return true;
+}
+/* Exact stock FireRed prepared native Pallet checkpoint. Both FR and
+ * UB use the same field callback/player ABI but stock title/Continue
+ * requires an additional native A at startup. */
+static bool seamless_firered(struct World *w){
+ const uint8_t *sb1=native_section(w->flash,1,0x08012025u),*sb2=native_section(w->flash,0,0x08012025u);
+ if(!sb1||!sb2||sb2[8]>1||sb1[0x6a5]!=7*sb2[8])return false;
+ const uint8_t *row=sb1+0x6a0;
+ char hash[65];hex(w->digest,hash);bool boarded=!strcmp(hash,FR_WALK_ROM);
+ if(row[8]!=0xff||row[9]!=0||row[10]!=3||rd16(row+16)!=(boarded?27:13)||rd16(row+18)!=(boarded?21:15))return false;
+ struct mCore *c=w->core;hidden_frames(w,0,1000);
+ uint32_t title=c->busRead32(c,UB_CB2);if(title!=0x080ec9d5u)return false;
+ hidden_frames(w,1u<<3,1);hidden_frames(w,0,90);
+ if(c->busRead32(c,UB_CB2)!=0x08078b9du)return false;
+ hidden_frames(w,1u,1);hidden_frames(w,0,180);
+ if(c->busRead32(c,UB_CB2)!=0x08078b9du)return false;
+ hidden_frames(w,1u,1);hidden_frames(w,0,360);
+ if(c->busRead32(c,UB_CB2)!=0x0800c2d5u)return false;
+ hidden_frames(w,1u,1);hidden_frames(w,0,400);
+ unsigned stable=0;
+ for(unsigned i=0;i<360;i++){hidden_frames(w,0,1);if(ub_field_ready(w,sb1)){if(++stable==12)break;}else stable=0;}
+ if(stable!=12){
+  /* Exact progressed Pallet checkpoint may restore its older cached player
+   * coordinates at cold startup. Move by ordinary native controller only,
+   * before activating the proof. Never patch position or inject route input. */
+  uint8_t sha[32];char h[65];XgbaProviderSha256(w->flash,FLASH,sha);hex(sha,h);
+  if(strcmp(h,"d36d6dddf77b09ba2d95424a37d552a3bfa9b37748461572ae833102c5efec71")||c->busRead32(c,UB_CB1)!=UB_FIELD_CB1||c->busRead32(c,UB_CB2)!=UB_FIELD_CB2||c->busRead16(c,UB_LIVE_PLAYER+16)!=24||c->busRead16(c,UB_LIVE_PLAYER+18)!=21)return false;
+  for(unsigned j=0;j<3&&c->busRead16(c,UB_LIVE_PLAYER+16)<27;j++){hidden_frames(w,1u<<4,16);hidden_frames(w,0,30);}
+  if(!ub_field_ready(w,sb1)){printf("FR resume ordinary native move failed x=%u y=%u\n",c->busRead16(c,UB_LIVE_PLAYER+16),c->busRead16(c,UB_LIVE_PLAYER+18));return false;}
+  hidden_frames(w,1u<<6,1);hidden_frames(w,0,30);
+ }
+ void *actual=NULL;size_t n=c->savedataClone(c,&actual);bool exact=actual&&n==FLASH&&!memcmp(actual,w->flash,FLASH);free(actual);
+ if(exact)puts("RESIDENT PREWARM FR native Pallet field callback and exact projected Flash; startup only");else printf("FR native Flash clone mismatch n=%zu\n",n);
+ return exact;
+}
+/* Exact natural Odyssey Talrega native field. Initial local pair is held
+ * in a prewarmed private context; no canonical commitment or public gameplay
+ * starts there until the actual TARDIS projection is validated. */
+static bool seamless_odyssey(struct World *w){
+ const uint8_t *sb1=native_section(w->flash,1,0x08012025u),*sb2=native_section(w->flash,0,0x08012025u);
+ if(!sb1||!sb2||sb2[8]!=0||rd16(sb1)!=14||rd16(sb1+2)!=15||sb1[4]!=3||sb1[5]!=7)return false;
+ const uint8_t *row=sb1+0x6a0;
+ if(row[5]!=0||row[8]!=0xff||(row[9]!=19&&row[9]!=7)||row[10]!=3||rd16(row+16)!=21||rd16(row+18)!=22)return false;
+ struct mCore *c=w->core;hidden_frames(w,0,1000);
+ if(c->busRead32(c,UB_CB2)!=0x08078b9du)return false;
+ hidden_frames(w,1u<<3,1);hidden_frames(w,0,90);
+ if(c->busRead32(c,UB_CB2)!=0x08078b9du)return false;
+ hidden_frames(w,1u,1);hidden_frames(w,0,180);
+ if(c->busRead32(c,UB_CB2)!=0x08c05ef5u)return false;
+ hidden_frames(w,1u,1);hidden_frames(w,0,360);
+ unsigned stable=0;
+ for(unsigned i=0;i<360;i++){
+  hidden_frames(w,0,1);
+  bool field=ub_field_ready(w,sb1)&&c->busRead32(c,0x02036dfcu)==0x087bb25cu;
+  if(field){if(++stable==12)break;}else stable=0;
+ }
+ if(stable!=12)return false;
+ void *actual=NULL;size_t n=c->savedataClone(c,&actual);bool exact=actual&&n==FLASH&&!memcmp(actual,w->flash,FLASH);free(actual);
+ if(exact)puts("RESIDENT PREWARM OD native Talrega field, exact natural local records; startup only");
+ return exact;
+}
+/* Exact native EE source ELF symbol and map validation, separate ABI. */
+#define EE_MAIN 0x030066d0u
+#define EE_SB1_PTR 0x030051d4u
+#define EE_PLAYER_AVATAR 0x020015c4u
+#define EE_OBJECTS 0x020015f4u
+#define EE_PARTIES 0x02031b64u
+#define EE_PARTY_COUNT 0x02031b54u
+static bool seamless_ee(struct World *w){
+ const uint8_t *sb1=native_section(w->flash,1,0x08012025u),*sb2=native_section(w->flash,0,0x08012025u);
+ if(!sb1||!sb2||rd16(sb1)!=2||rd16(sb1+2)!=17||sb1[4]!=0||sb1[5]!=9||sb2[8]>1)return false;
+ struct mCore *c=w->core;hidden_frames(w,0,1000);
+ if(c->busRead32(c,EE_MAIN+4)!=0x0815f711u)return false;
+ hidden_frames(w,1u<<3,8);hidden_frames(w,0,80);
+ if(c->busRead32(c,EE_MAIN+4)!=0x08211b61u)return false;
+ hidden_frames(w,1u<<3,8);hidden_frames(w,0,80);
+ hidden_frames(w,1u,8);hidden_frames(w,0,120);
+ if(c->busRead32(c,EE_MAIN+4)!=0x0817a3a9u)return false;
+ hidden_frames(w,1u,1);hidden_frames(w,0,150);hidden_frames(w,0,120);
+ if(c->busRead32(c,EE_MAIN)!=0x08191119u||c->busRead32(c,EE_MAIN+4)!=0x08193c89u)return false;
+ uint32_t a=c->busRead8(c,EE_PLAYER_AVATAR+5);if(a>=16)return false;uint32_t p=EE_OBJECTS+36*a;
+ if(c->busRead8(c,p+8)!=0xff||c->busRead8(c,p+9)!=9||c->busRead8(c,p+10)!=0||c->busRead16(c,p+16)!=9||c->busRead16(c,p+18)!=24||c->busRead8(c,EE_PLAYER_AVATAR+7)!=sb2[8])return false;
+ if(c->busRead32(c,0x02001b0cu)!=0x08df23f8u)return false;
+ void *actual=NULL;size_t n=c->savedataClone(c,&actual);
+ bool exact=actual&&n==FLASH&&!memcmp(actual,w->flash,FLASH);free(actual);
+ if(exact)puts("RESIDENT PREWARM EE exact native Littleroot field, native callbacks and projected Flash; startup only");
+ return exact;
+}
+/* Bounded live H&S party patch. Exact native live addresses independently
+ * identified on genuine one- and five-member cold game states, including
+ * dynamic saveblock pointer and fixed live party/count. Native party bytes
+ * and native saveblock mirror must both agree with suspended saved bytes.
+ * R25 independently proved consumption of Repel, Oran Berry and TM35.
+ * Those three native pocket decreases are now independently reconciled;
+ * all other changes are refused, including unreviewed bags and PC. */
+struct LiveByte {uint32_t addr;uint8_t before,after;};
+struct LivePlan {struct LiveByte bytes[1600];size_t n;};
+static bool append_change(struct mCore *c,struct LivePlan *plan,uint32_t addr,uint8_t old,uint8_t new){
+ if(c->busRead8(c,addr)!=old)return false;
+ if(old!=new){if(plan->n>=sizeof(plan->bytes)/sizeof(*plan->bytes))return false;plan->bytes[plan->n++]=(struct LiveByte){addr,old,new};}
+ return true;
+}
+static const struct HnsBagField {unsigned offset,slots,id;} hns_fields[]={
+ {0x564,236,114},{0xaa0,160,616},{0xd20,66,520}
+};
+static bool hns_bag_byte(size_t i){
+ for(unsigned j=0;j<sizeof(hns_fields)/sizeof(*hns_fields);j++){
+  const struct HnsBagField *f=hns_fields+j;if(i>=f->offset&&i<f->offset+4*f->slots)return true;
+ }
+ return false;
+}
+static bool hns_bag_plan(struct mCore *c,struct LivePlan *plan,uint32_t sb1,const uint8_t *a,const uint8_t *b,const uint8_t *a0){
+ /* Exact shipped H&S v2.0.6 native cold field probe located SB2 at
+  * gSaveBlock2Ptr 0x030041d4. Verify trainer identity and all decoded
+  * live pocket bytes against the authenticated suspended Flash before
+  * accepting any mutation. The key is never written. */
+ uint32_t sb2=c->busRead32(c,0x030041d4u);
+ if(sb2<0x02000000u||sb2+0x100u>=0x02040000u)return false;
+ for(unsigned i=0;i<14;i++)if(c->busRead8(c,sb2+i)!=a0[i])return false;
+ unsigned sk=rd16(a0+0xac),lk=c->busRead16(c,sb2+0xac);
+ for(unsigned j=0;j<sizeof(hns_fields)/sizeof(*hns_fields);j++){
+  const struct HnsBagField *f=hns_fields+j;unsigned start=f->offset;
+  if(!hns_bag_decrease(a+start,b+start,f->slots,sk,f->id))return false;
+  for(unsigned i=0;i<f->slots;i++){
+   unsigned o=start+4*i,ai=rd16(a+o),bi=rd16(b+o),aq=rd16(a+o+2)^sk^lk,bq=rd16(b+o+2)^sk^lk;
+   if(!append_change(c,plan,sb1+o,(uint8_t)ai,(uint8_t)bi)||!append_change(c,plan,sb1+o+1,(uint8_t)(ai>>8),(uint8_t)(bi>>8))||
+      !append_change(c,plan,sb1+o+2,(uint8_t)aq,(uint8_t)bq)||!append_change(c,plan,sb1+o+3,(uint8_t)(aq>>8),(uint8_t)(bq>>8)))return false;
+  }
+ }
+ return true;
+}
+static bool hns_party_plan(struct World *w,const uint8_t *old,const uint8_t *next,struct LivePlan *plan){
+ const uint8_t *a=native_section(old,1,0x08012025u),*b=native_section(next,1,0x08012025u),*a2=native_section(old,2,0x08012025u),*b2=native_section(next,2,0x08012025u);
+ if(!a||!b||!a2||!b2||a-old!=b-next||a2-old!=b2-next||a[0x238]>6||b[0x238]>6)return false;
+ size_t off=a-old,off2=a2-old,flag=0x1a9e - 3968;
+ bool bag=false;
+ for(size_t i=0;i<FLASH;i++)if(old[i]!=next[i]){
+  bool item=i>=off&&hns_bag_byte(i-off);bag|=item;
+  bool approved=item||i==off+0x238||(i>=off+0x23c&&i<off+0x23c+600)||i==off2+flag||(i>=off+0xff6&&i<off+0xff8)||(i>=off2+0xff6&&i<off2+0xff8);
+  if(!approved)return false;
+ }
+ if(a2[flag]!=b2[flag]&&((a2[flag]^b2[flag])!=1||(b2[flag]&1)==0))return false;
+ struct mCore *c=w->core;uint32_t sb1=c->busRead32(c,0x030041d8u);
+ if(sb1<0x02000000u||sb1+0x3d00u>=0x02040000u)return false;
+ if(!append_change(c,plan,sb1+0x238,a[0x238],b[0x238])||!append_change(c,plan,0x020342a4u,a[0x238],b[0x238]))return false;
+ for(unsigned i=0;i<600;i++)if(!append_change(c,plan,sb1+0x23c+i,a[0x23c+i],b[0x23c+i])||!append_change(c,plan,0x02034764u+i,a[0x23c+i],b[0x23c+i]))return false;
+ if(!append_change(c,plan,sb1+0x1a9e,a2[flag],b2[flag]))return false;
+ if(bag){
+  const uint8_t *a0=native_section(old,0,0x08012025u),*b0=native_section(next,0,0x08012025u);
+  if(!a0||!b0||a0-old!=b0-next||memcmp(a0,b0,0x1000)||!hns_bag_plan(c,plan,sb1,a,b,a0))return false;
+ }
+ return plan->n>0;
+}
+/* EE live party plan: reviewed 100-byte modern records, exact mirror and
+ * flag in actual source-built ABI. Verify each unchanged byte, not just diffs. */
+static bool ee_party_plan(struct World *w,const uint8_t *old,const uint8_t *next,struct LivePlan *plan){
+ const uint8_t *a=native_section(old,1,0x08012025u),*b=native_section(next,1,0x08012025u),*a2=native_section(old,2,0x08012025u),*b2=native_section(next,2,0x08012025u);
+ if(!a||!b||!a2||!b2||a-old!=b-next||a2-old!=b2-next||a[0x234]>6||b[0x234]>6)return false;
+ size_t off=a-old,off2=a2-old,flag=0x137c-3968;
+ for(size_t i=0;i<FLASH;i++)if(old[i]!=next[i]){
+  bool approved=i==off+0x234||(i>=off+0x238&&i<off+0x238+600)||i==off2+flag||(i>=off+0xff6&&i<off+0xff8)||(i>=off2+0xff6&&i<off2+0xff8);
+  if(!approved)return false;
+ }
+ if(a2[flag]!=b2[flag]&&((a2[flag]^b2[flag])!=1||(b2[flag]&1)==0))return false;
+ struct mCore *c=w->core;uint32_t sb1=c->busRead32(c,EE_SB1_PTR);
+ if(sb1<0x02000000u||sb1+0x3d00u>=0x02040000u)return false;
+ if(!append_change(c,plan,sb1+0x234,a[0x234],b[0x234])||!append_change(c,plan,EE_PARTY_COUNT,a[0x234],b[0x234]))return false;
+ for(unsigned i=0;i<600;i++)if(!append_change(c,plan,sb1+0x238+i,a[0x238+i],b[0x238+i])||!append_change(c,plan,EE_PARTIES+i,a[0x238+i],b[0x238+i]))return false;
+ if(!append_change(c,plan,sb1+0x137c,a2[flag],b2[flag]))return false;
+ return plan->n>0;
+}
+/* Exact Unbound 2.1.1.1 native party ABI independently cold-verified.
+ * Whole Flash difference whitelist excludes extension sectors, other flags,
+ * story, identity, bags and PC. Both live party and SB1 mirror must match. */
+static bool ub_party_plan(struct World *w,const uint8_t *old,const uint8_t *next,struct LivePlan *plan){
+ const uint8_t *a=native_section(old,1,0x01121999u),*b=native_section(next,1,0x01121999u);
+ if(!a||!b||a-old!=b-next||rd32(a+0x34)>6||rd32(b+0x34)>6)return false;
+ size_t off=a-old,flag=0xfe5;
+ for(size_t i=0;i<FLASH;i++)if(old[i]!=next[i]){
+  bool approved=(i>=off+0x34&&i<off+0x38)||(i>=off+0x38&&i<off+0x38+600)||i==off+flag||(i>=off+0xff6&&i<off+0xff8);
+  if(!approved)return false;
+ }
+ if(a[flag]!=b[flag]&&((a[flag]^b[flag])!=1||(b[flag]&1)==0))return false;
+ struct mCore *c=w->core;uint32_t sb1=c->busRead32(c,0x03005008u);
+ if(sb1<0x02000000u||sb1+0x3d00u>=0x02040000u)return false;
+ for(unsigned i=0;i<4;i++)if(!append_change(c,plan,sb1+0x34+i,a[0x34+i],b[0x34+i]))return false;
+ if(!append_change(c,plan,0x02024029u,a[0x34],b[0x34]))return false;
+ for(unsigned i=0;i<600;i++)if(!append_change(c,plan,sb1+0x38+i,a[0x38+i],b[0x38+i])||!append_change(c,plan,0x02024284u+i,a[0x38+i],b[0x38+i]))return false;
+ if(!append_change(c,plan,sb1+flag,a[flag],b[flag]))return false;
+ return plan->n>0;
+}
+/* Stock FR party and the reviewed R25 native bag pockets. Whole Flash
+ * candidate is constrained; all live pocket bytes must match old Flash after
+ * applying the live engine's existing quantity key. */
+static bool fr_live_name(const uint8_t *name){
+ for(unsigned i=0;i<8;i++){
+  if(name[i]==255)return i!=0;
+  if(name[i]&& (name[i]<0xbb||name[i]>=0xef))return false;
+ }
+ return false;
+}
+static bool fr_party_bag_plan(struct World *w,const uint8_t *old,const uint8_t *next,struct LivePlan *plan){
+ const uint8_t *a=native_section(old,1,0x08012025u),*b=native_section(next,1,0x08012025u),*a0=native_section(old,0,0x08012025u),*b0=native_section(next,0,0x08012025u),*a2=native_section(old,2,0x08012025u),*b2=native_section(next,2,0x08012025u);
+ if(!a||!b||!a0||!b0||!a2||!b2||a-old!=b-next||a0-old!=b0-next||a2-old!=b2-next||rd32(a+0x34)>6||rd32(b+0x34)>6)return false;
+ const unsigned flag=0xee0+0x847/8,rel=flag-3968;
+ const unsigned starter=0xee0+0x828/8,startrel=starter-3968;
+ size_t off=a-old,off0=a0-old,off2=a2-old;bool bag=false;
+ bool identity=memcmp(a0,b0,0x1000)!=0,startflag=a2[startrel]!=b2[startrel];
+ bool first=identity||startflag;
+ /* Permit identity only for an unentered, same-avatar first arrival
+  * whose reviewed bridge imports a real party and unlocks its menu.
+  * No gender/graphics/template or already-owned party rewrite here. */
+ if(first&&(w->entered||rd32(a+0x34)!=0||rd32(b+0x34)==0||
+            a0[8]>1||a0[8]!=b0[8]||!fr_live_name(a0)||!fr_live_name(b0)||(a2[startrel]&1)||
+            (a2[startrel]^b2[startrel])!=1||!(b2[startrel]&1)))return false;
+ for(size_t i=0;i<FLASH;i++)if(old[i]!=next[i]){
+  bool pocket=false;
+  for(unsigned k=0;k<sizeof(fr_fields)/sizeof(*fr_fields);k++){
+   const struct FrBagField *f=fr_fields+k;
+   pocket|=i>=off+f->off&&i<off+f->off+4*f->slots;
+  }
+  bool flagbyte=i==off2+rel;bag|=pocket||flagbyte;
+  bool who=identity&&((i>=off0&&i<off0+8)||(i>=off0+10&&i<off0+14)||(i>=off0+0xff6&&i<off0+0xff8));
+  bool approved=who||(startflag&&i==off2+startrel)||pocket||flagbyte||(i>=off+0x34&&i<off+0x38+600)||(i>=off+0xff6&&i<off+0xff8)||(i>=off2+0xff6&&i<off2+0xff8);
+  if(!approved)return false;
+ }
+ struct mCore *c=w->core;uint32_t sb1=c->busRead32(c,0x03005008u),sb2=c->busRead32(c,0x0300500cu);
+ if(sb1<0x02000000u||sb1>0x02040000u-0x3d01u||sb2<0x02000000u||sb2>0x02040000u-0xf23u)return false;
+ for(unsigned i=0;i<4;i++)if(!append_change(c,plan,sb1+0x34+i,a[0x34+i],b[0x34+i]))return false;
+ if(!append_change(c,plan,0x02024029u,a[0x34],b[0x34]))return false;
+ for(unsigned i=0;i<600;i++)if(!append_change(c,plan,sb1+0x38+i,a[0x38+i],b[0x38+i])||!append_change(c,plan,0x02024284u+i,a[0x38+i],b[0x38+i]))return false;
+ {
+  unsigned sk=rd16(a0+0xf20),lk=c->busRead16(c,sb2+0xf20);
+  for(unsigned i=0;i<14;i++)if(!append_change(c,plan,sb2+i,a0[i],b0[i]))return false;
+  if(first&&!append_change(c,plan,sb1+starter,a2[startrel],b2[startrel]))return false;
+  if((bag&&!fr_bag_projection(a,b,sk,a2[rel],b2[rel]))||!append_change(c,plan,sb1+flag,a2[rel],b2[rel]))return false;
+  for(unsigned k=0;k<sizeof(fr_fields)/sizeof(*fr_fields);k++){
+   const struct FrBagField *f=fr_fields+k;
+   for(unsigned i=0;i<f->slots;i++){
+    unsigned o=f->off+4*i,ai=rd16(a+o),bi=rd16(b+o),aq=rd16(a+o+2)^sk^lk,bq=rd16(b+o+2)^sk^lk;
+    if(!append_change(c,plan,sb1+o,(uint8_t)ai,(uint8_t)bi)||!append_change(c,plan,sb1+o+1,(uint8_t)(ai>>8),(uint8_t)(bi>>8))||
+       !append_change(c,plan,sb1+o+2,(uint8_t)aq,(uint8_t)bq)||!append_change(c,plan,sb1+o+3,(uint8_t)(aq>>8),(uint8_t)(bq>>8)))return false;
+   }
+  }
+ }
+ return plan->n>0;
+}
+/* Reviewed exact Odyssey projection: native identity (same male avatar),
+ * party mirror + live party, and only the reserved final two PC cards.
+ * The natural local Plusle/Minun stay byte-exact in their reserved custody.
+ * Any unreviewed bag/flags/storage changes fail closed. */
+static bool od_party_plan(struct World *w,const uint8_t *old,const uint8_t *next,struct LivePlan *plan){
+ const uint8_t *a0=native_section(old,0,0x08012025u),*b0=native_section(next,0,0x08012025u),*a=native_section(old,1,0x08012025u),*b=native_section(next,1,0x08012025u),*ac=native_section(old,13,0x08012025u),*bc=native_section(next,13,0x08012025u);
+ if(!a0||!b0||!a||!b||!ac||!bc||a0-old!=b0-next||a-old!=b-next||ac-old!=bc-next||a0[8]!=0||b0[8]!=0||rd32(a+0x34)>6||rd32(b+0x34)>6||!rd32(b+0x34))return false;
+ size_t o0=a0-old,o=a-old,oc=ac-old;unsigned card=4+418*80-32640;
+ for(size_t i=0;i<FLASH;i++)if(old[i]!=next[i]){
+  bool approved=(i>=o0&&i<o0+8)||(i>=o0+10&&i<o0+14)||(i>=o0+0xff6&&i<o0+0xff8)||(i>=o+0x34&&i<o+0x38+600)||(i>=o+0xff6&&i<o+0xff8)||(i>=oc+card&&i<oc+card+160)||(i>=oc+0xff6&&i<oc+0xff8);
+  if(!approved)return false;
+ }
+ struct mCore *c=w->core;uint32_t sb1=c->busRead32(c,0x03005008u),sb2=c->busRead32(c,0x0300500cu),pc=c->busRead32(c,0x03005010u);
+ if(sb1<0x02000000u||sb1+0x3d00u>=0x02040000u||sb2<0x02000000u||sb2+0xf22u>=0x02040000u||pc<0x02000000u||pc+33744u>=0x02040000u)return false;
+ for(unsigned i=0;i<14;i++)if(!append_change(c,plan,sb2+i,a0[i],b0[i]))return false;
+ for(unsigned i=0;i<4;i++)if(!append_change(c,plan,sb1+0x34+i,a[0x34+i],b[0x34+i]))return false;
+ if(!append_change(c,plan,0x02024029u,a[0x34],b[0x34]))return false;
+ for(unsigned i=0;i<600;i++)if(!append_change(c,plan,sb1+0x38+i,a[0x38+i],b[0x38+i])||!append_change(c,plan,0x02024284u+i,a[0x38+i],b[0x38+i]))return false;
+ for(unsigned i=0;i<160;i++)if(!append_change(c,plan,pc+4+418*80+i,ac[card+i],bc[card+i]))return false;
+ return plan->n>0;
+}
+static bool apply_plan(struct mCore *c,const struct LivePlan *p,bool forward){
+ for(size_t i=0;i<p->n;i++)c->busWrite8(c,p->bytes[i].addr,forward?p->bytes[i].after:p->bytes[i].before);
+ for(size_t i=0;i<p->n;i++)if(c->busRead8(c,p->bytes[i].addr)!=(forward?p->bytes[i].after:p->bytes[i].before))return false;
+ return true;
+}
+/* Prepare a resident destination context once, BEFORE session activation.
+ * Canonical document is not committed: the first real route must recompute
+ * projection from the actual source Save and compare exact resident Flash.
+ * This initial pilot refuses changed shared bytes rather than incorrectly
+ * restoring a resident RAM/cache image with stale ownership. */
+static bool prewarm_resident(struct Session *s,unsigned dest){
+struct World *old=s->world+dest;
+ char src[128],tar[128],out[128],state[128],candidate[128];
+ childpath(s,"source.flash",src);childpath(s,"target.flash",tar);childpath(s,"projected.flash",out);childpath(s,"state.json",state);childpath(s,"candidate.json",candidate);
+ if(dest==5){
+  /* Natural Odyssey arrival has two original local starter records and
+   * cannot be pre-projected from an empty H&S party. Keep exact native
+   * arrival privately dormant, then project the actual acknowledged party
+   * and reserved PC custody only at the real route transaction. */
+  char rh[65],fh[65];uint8_t fsha[32];hex(old->digest,rh);XgbaProviderSha256(old->flash,FLASH,fsha);hex(fsha,fh);
+  if(strcmp(rh,"7e7ac97dec9dd0743ee52c396b2bd2be0fdbd8af15c4370ce2a273925fff65f6")||strcmp(fh,"b0ad102bc4ed84439cce8c7c027809928ea4983cf25c8a54c4317e42d427fefd")||!private_bytes(out,old->flash,FLASH))return false;
+ }else{
+  if(!private_bytes(src,s->world[7].flash,FLASH)||!private_bytes(tar,old->flash,FLASH))return false;
+  pid_t pid=fork();if(pid<0)return false;
+  if(!pid){if(dest==4)execlp("python3","python3",s->bridge,state,"heart-soul","unbound","1",src,tar,out,candidate,"--ub-story-gate",(char*)NULL);else execlp("python3","python3",s->bridge,state,"heart-soul",profiles[dest].name,"1",src,tar,out,candidate,(char*)NULL);_exit(127);}
+  int st;pid_t got;do{got=waitpid(pid,&st,0);}while(got<0&&errno==EINTR);
+  if(got!=pid||!WIFEXITED(st)||WEXITSTATUS(st))return false;
+ }
+ struct World next={0};next.rom=old->rom;next.gated=old->gated;memcpy(next.digest,old->digest,32);next.flash=input(out,FLASH);next.flash_size=FLASH;
+ uint8_t orig_rtc[16],now_rtc[16];int rtc=rtc_snapshot(old,orig_rtc);
+ if(rtc<0){free(next.flash);return false;}
+ if(rtc==16){uint8_t *p=realloc(next.flash,FLASH+16);if(!p){free(next.flash);return false;}next.flash=p;memcpy(p+FLASH,orig_rtc,16);next.flash_size=FLASH+16;}
+ mount(&next,dest);
+ bool ok=(dest==4?seamless_unbound(&next):dest==2?seamless_ee(&next):dest==5?seamless_odyssey(&next):seamless_firered(&next))&&rtc_snapshot(&next,now_rtc)==rtc&&(!rtc||!memcmp(orig_rtc,now_rtc,16));
+ if(ok&&s->inside_warp){
+  next.device.tardis_walk_enabled=1;next.device.tardis_walk_phase=1;
+  if(dest==1){hidden_frames(&next,1u<<1,1);hidden_frames(&next,0,180);hidden_frames(&next,1u<<6,1);hidden_frames(&next,0,30);}
+  hidden_frames(&next,1,1);
+  for(unsigned i=0;i<180&&!next.device.tardis_inside;i++)hidden_frames(&next,0,1);
+  ok=next.device.tardis_inside;
+  if(!ok){printf("RESIDENT PREWARM boarding not acknowledged world=%u position=%u,%u field=%08x\n",dest,next.core->busRead16(next.core,UB_LIVE_PLAYER+16),next.core->busRead16(next.core,UB_LIVE_PLAYER+18),next.core->busRead32(next.core,UB_CB2));const char *p=getenv("XGBA_PREWARM_DEBUG_LCD");if(p){FILE *f=fopen(p,"wbx");if(f){fwrite(next.lcd,sizeof(mColor),W*H,f);fclose(f);}}}
+  if(ok)puts("RESIDENT PREWARM native destination boarded and hidden");
+ }
+ if(!ok){((struct GBA*)next.core->board)->xgbaDevice=NULL;mCoreConfigDeinit(&next.core->config);next.core->deinit(next.core);free(next.flash);free(next.lcd);return false;}
+ ((struct GBA*)old->core->board)->xgbaDevice=NULL;mCoreConfigDeinit(&old->core->config);old->core->deinit(old->core);free(old->lcd);
+ next.resident_baseline=old->flash;next.warmed=true;*old=next;((struct GBA*)old->core->board)->xgbaDevice=&old->device;
+ cleanup_pending(s);puts("RESIDENT PREWARM COMPLETE before session activation; no canonical ownership commit, native field suspended");
+ return true;
+}
+/* Exact owner/checkpoint acceptance replay only, not a generic save import.
+ * Earlier resident process stopped; this creates new resident contexts once,
+ * before activation. During actual travel the normal transaction runs unchanged.
+ * No arbitrary sidecar or Flash is accepted by this diagnostic option. */
+static bool resume_proof_warm(struct Session *s,unsigned id){
+ struct World *w=s->world+id;bool ok=false;
+ if(id==5)ok=seamless_odyssey(w);
+ else if(id==1)ok=seamless_firered(w);
+ else if(id==7){
+  hidden_frames(w,0,1500);hidden_frames(w,1u<<3,8);hidden_frames(w,0,90);hidden_frames(w,1,8);hidden_frames(w,0,180);
+  void *actual=NULL;size_t n=w->core->savedataClone(w->core,&actual);
+  ok=actual&&n==FLASH&&!memcmp(actual,w->flash,FLASH);free(actual);
+ }
+ if(!ok){printf("RESUME PROOF prewarm field failed world=%u CB=%08x/%08x\n",id,w->core->busRead32(w->core,UB_CB1),w->core->busRead32(w->core,UB_CB2));return false;}
+ w->device.tardis_walk_enabled=1;
+ if(id!=5){
+  w->device.tardis_walk_phase=1;
+  for(unsigned k=0;k<8&&!w->device.tardis_inside;k++){hidden_frames(w,1,1);hidden_frames(w,0,100);}
+  if(!w->device.tardis_inside){printf("RESUME PROOF prewarm boarding failed world=%u\n",id);return false;}
+ }
+ w->warmed=true;
+ /* clone_flash must use live native Flash after the prewarm, not a newly
+  * written game file. Exact startup Flash was verified above. */
+ w->entered=true;
+ printf("RESUME PROOF PREWARM world=%s boarded=%u native saved Flash exact\n",profiles[id].name,(unsigned)w->device.tardis_inside);
+ return true;
+}
+static bool shared_trip(struct Session *s,unsigned dest){
+ size_t from_len=0,to_len=0;uint8_t *from=complete_flash(s->world+s->active,&from_len),*to=complete_flash(s->world+dest,&to_len),sha[32];
+ bool ok=false;char src[128],tar[128],out[128],state[128],candidate[128],gen[32];
+ childpath(s,"source.flash",src);childpath(s,"target.flash",tar);childpath(s,"projected.flash",out);
+ childpath(s,"state.json",state);childpath(s,"candidate.json",candidate);
+ snprintf(gen,sizeof(gen),"%"PRIu64,s->generation);
+ if(!from||!to||!s->checkpoint)goto done;
+ XgbaProviderSha256(from,from_len,sha);if(memcmp(sha,s->checkpoint_sha,32))goto done;
+ cleanup_pending(s);
+ if(!private_bytes(src,from,FLASH)||!private_bytes(tar,to,FLASH))goto done;
+ pid_t pid=fork();if(pid<0)goto done;
+ if(!pid){
+  if(s->world[s->active].gated||s->world[dest].gated)
+   execlp("python3","python3",s->bridge,state,profiles[s->active].name,profiles[dest].name,gen,src,tar,out,candidate,"--ub-story-gate",(char*)NULL);
+  else execlp("python3","python3",s->bridge,state,profiles[s->active].name,profiles[dest].name,gen,src,tar,out,candidate,(char*)NULL);
+  _exit(127);
+ }
+ int status;pid_t got;do{got=waitpid(pid,&status,0);}while(got<0&&errno==EINTR);
+ if(got!=pid||!WIFEXITED(status)||WEXITSTATUS(status))goto done;
+ if(s->seamless){
+  /* Keep native contexts resident: no mount/reset/boot or controller
+   * injection. Only exact allow-listed live RAM/Flash projection. */
+  struct World *resident=s->world+dest;
+  uint8_t *projected=input(out,FLASH);void *live=NULL;size_t n=resident->core->savedataClone(resident->core,&live);
+  uint8_t actual_rtc[16];int rtc=rtc_snapshot(resident,actual_rtc);
+  bool metadata=live&&n==FLASH&&rtc==(int)(to_len-FLASH)&&(!rtc||rtc==16&&!memcmp(actual_rtc,to+FLASH,16));
+  bool exact=metadata&&!memcmp(live,projected,FLASH);struct LivePlan plan={0};bool changed=false;
+  if(!exact&&metadata&&((dest==7&&hns_party_plan(resident,live,projected,&plan))||(dest==2&&ee_party_plan(resident,live,projected,&plan))||(dest==4&&ub_party_plan(resident,live,projected,&plan))||(dest==1&&fr_party_bag_plan(resident,live,projected,&plan))||(dest==5&&od_party_plan(resident,live,projected,&plan)))){
+   struct mCore *c=resident->core;
+   changed=c->savedataRestore(c,projected,FLASH,true)&&apply_plan(c,&plan,true);
+   void *audit=NULL;size_t m=c->savedataClone(c,&audit);uint8_t rtc_check[16];int tr=rtc_snapshot(resident,rtc_check);
+   changed=changed&&audit&&m==FLASH&&!memcmp(audit,projected,FLASH)&&tr==rtc&&(!rtc||!memcmp(actual_rtc,rtc_check,16));free(audit);
+   if(!changed){need(c->savedataRestore(c,live,FLASH,true)&&apply_plan(c,&plan,false),"resident rollback failed");}
+  }
+  if(!exact&&!changed){free(projected);free(live);puts("RESIDENT REFUSED changed shared native bytes; live RAM/cache reconciliation not approved");goto done;}
+  if(rename(candidate,state)){
+   if(changed)need(resident->core->savedataRestore(resident->core,live,FLASH,true)&&apply_plan(resident->core,&plan,false),"resident rollback failed");
+   free(projected);free(live);goto done;
+  }
+  printf("RESIDENT COMMIT %s existing native context; %s; live RAM byte writes=%zu; boot/reset/input injection=0\n",profiles[dest].name,exact?"exact projected Flash and RTC":"verified native party, mirror, count, flag/Bag and Flash",plan.n);
+  free(projected);free(live);ok=true;goto done;
+ }
+ /* Both projected Flash and proposed canonical owner are prepared before any
+  * mutation of a mounted core. Original ROM/Flash files are never writes. */
+ struct stat st;if(stat(out,&st)||st.st_size!=FLASH||stat(candidate,&st)||st.st_size<1)goto done;
+ struct World *old=s->world+dest;struct World next={0};
+ next.rom=old->rom;next.gated=old->gated;memcpy(next.digest,old->digest,32);next.flash=input(out,FLASH);next.flash_size=FLASH;
+ if(to_len==FLASH+16){uint8_t *p=realloc(next.flash,to_len);need(p!=NULL,"preserve native RTC trailer");next.flash=p;memcpy(next.flash+FLASH,to+FLASH,16);next.flash_size=to_len;}
+ mount(&next,dest);
+ uint8_t verified_rtc[16];int verified=rtc_snapshot(&next,verified_rtc);
+ if(verified!=(int)(to_len-FLASH)||(verified&&memcmp(verified_rtc,to+FLASH,16))){
+  ((struct GBA*)next.core->board)->xgbaDevice=NULL;mCoreConfigDeinit(&next.core->config);next.core->deinit(next.core);free(next.flash);free(next.lcd);goto done;
+ }
+ if(verified)puts("SHARED RTC preserved exact native 16-byte trailer");
+ /* Commit local canonical state only after the prepared native core mounts. */
+ if(rename(candidate,state)){
+  ((struct GBA*)next.core->board)->xgbaDevice=NULL;mCoreConfigDeinit(&next.core->config);next.core->deinit(next.core);free(next.flash);free(next.lcd);goto done;
+ }
+ ((struct GBA*)old->core->board)->xgbaDevice=NULL;mCoreConfigDeinit(&old->core->config);old->core->deinit(old->core);
+ free(old->flash);free(old->lcd);*old=next;((struct GBA*)old->core->board)->xgbaDevice=&old->device;
+ ok=true;
+done:
+ free(from);free(to);cleanup_pending(s);s->checkpoint=false;return ok;
+}
+static void checkpoint(struct Session *s){
+ size_t n=0;uint8_t *raw=complete_flash(s->world+s->active,&n);
+ if(!raw||s->sealed){free(raw);puts("ERROR no unsealed native Flash checkpoint");return;}
+ XgbaProviderSha256(raw,n,s->checkpoint_sha);free(raw);s->checkpoint=true;
+ puts("CHECKPOINT saved Flash only; unsaved gameplay is not part of shared travel");
+}
+extern bool XgbaSoftwareHideOam(struct GBAVideoRenderer*, int);
+static int native_tardis_oam(struct World *w,unsigned world){
+ size_t desc=0;
+ if(world==7)desc=0x50416c;
+ else if(world==2)desc=0x48fbf8;
+ else if(world==4){uint32_t p=rd32(w->rom+0x8110e0+234*4);if(p<0x08000000u||p>=0x0a000000u)return -1;desc=p-0x08000000u;}
+ else if(world==5)desc=0x1fda83c;
+ else if(world==1){uint32_t t=rd32(w->rom+0x5f2f4);if(t<0x08000000u||t>0x08ffffffu-152*4-4)return -1;uint32_t p=rd32(w->rom+t-0x08000000u+152*4);if(p<0x08000000u||p>0x08ffffffu-36)return -1;desc=p-0x08000000u;}
+ else return -1;
+ if(rd16(w->rom+desc+6)!=2048||rd16(w->rom+desc+8)!=64||rd16(w->rom+desc+10)!=64)return -1;
+ uint32_t table=rd32(w->rom+desc+28);if(table<0x08000000u||table>=0x0a000000u)return -1;
+ uint32_t art=rd32(w->rom+table-0x08000000u);if(art<0x08000000u||art>0x0a000000u-2048)return -1;
+ struct mCore *c=w->core;if(!(c->busRead16(c,0x04000000u)&0x40))return -1;
+ int found=-1;
+ for(int i=0;i<128;i++){
+  uint32_t off=0x07000000u+8*i;unsigned a=c->busRead16(c,off),b=c->busRead16(c,off+2),t=c->busRead16(c,off+4);
+  if((a&0x2300)||a>>14||b>>14!=3)continue; /* active, regular, 4bpp square64 */
+  unsigned tile=t&1023;if(tile>1024-64)continue;
+  const uint8_t *want=w->rom+art-0x08000000u;unsigned j;
+  for(j=0;j<2048;j++)if(c->busRead8(c,0x06010000u+tile*32+j)!=want[j])break;
+  if(j==2048){if(found>=0)return -1;found=i;}
+ }
+ return found;
+}
+/* Optional headless PCM sink: exact user-approved local cue. The sink
+ * receives only actual transition frames, not a separately rendered soundtrack.
+ * A frontend can consume the same 22050Hz mono PCM stream; this CLI is silent. */
+static void warp_audio_frame(struct Session *s,unsigned elapsed){
+ if(!s->warp_audio||!s->warp_pcm)return;
+ size_t start=(uint64_t)elapsed*220500000u/597275u;
+ size_t end=(uint64_t)(elapsed+1)*220500000u/597275u;
+ if(start>228012u)start=228012u;if(end>228012u)end=228012u;
+ need(start==s->warp_samples,"warp audio timeline discontinuity");
+ need(fwrite(s->warp_audio+44+2*start,2,end-start,s->warp_pcm)==end-start,"warp PCM sink write");
+ s->warp_samples=end;
+}
+static bool warp_frame(struct Session *s){
+ unsigned elapsed=WARP_TOTAL-s->warp_frames;
+ warp_audio_frame(s,elapsed);
+ if(elapsed==WARP_SWITCH){
+  printf("TRANSFER %s %s generation=%"PRIu64" released_input=1\n",profiles[s->pending_source].name,profiles[s->pending_dest].name,s->pending_generation);
+  activate(s,s->pending_dest);puts("RESIDENT WARP destination existing context activated at black midpoint; boot/reset/input injection=0");
+ }
+ struct World *w=s->world+s->active;struct GBA *g=w->core->board;
+ bool hide=elapsed<WARP_SWITCH?((elapsed>=WARP_OUT-20)||(elapsed/20)%2==1):((elapsed<WARP_IN)||((elapsed-WARP_IN)/20)%2==1);
+ if(elapsed>=WARP_TOTAL-20)hide=false;
+ int idx=native_tardis_oam(w,s->active);
+ if(idx<0||!XgbaSoftwareHideOam(g->video.renderer,hide?idx:-1)){
+  /* Never hide another sprite; native art mismatch disables effect safely. */
+  XgbaSoftwareHideOam(g->video.renderer,-1);hide=false;
+ }
+ hidden_frames(w,0,1);
+ XgbaSoftwareHideOam(g->video.renderer,-1);
+ if(elapsed%20==0||elapsed==WARP_SWITCH||elapsed==WARP_IN)printf("RESIDENT WARP frame=%u world=%s OAM=%d hidden=%u\n",elapsed,profiles[s->active].name,idx,(unsigned)hide);
+ if(elapsed%123==0&&elapsed<615)printf("RESIDENT WARP AUDIO_CUE pulse=%u frame=%u sample=%u\n",elapsed/123+1,elapsed,(unsigned)((uint64_t)elapsed*220500000u/597275u));
+ s->warp_frames--;
+ if(!s->warp_frames){s->pending_dest=0;
+  if(s->warp_pcm){need(s->warp_samples==228012u&&!fflush(s->warp_pcm),"warp PCM timeline length");puts("RESIDENT WARP PCM exact cue emitted, 228012 native-clock samples");}
+  if(s->inside_warp){w->device.tardis_walk_phase=2;s->exiting=true;s->exit_frames=0;puts("RESIDENT WARP reveal complete; native exit unlocked");}
+  else puts("RESIDENT WARP complete; input unlocked");
+ }
+ return true;
+}
 static void advance(struct Session *s,unsigned keys,unsigned frames){
+ if(s->warp_frames&&s->object_warp&&s->pending_dest){
+  for(unsigned i=0;i<frames&&s->warp_frames;i++)warp_frame(s);return;
+ }
+ if(s->warp_frames){
+  unsigned spent=frames<s->warp_frames?frames:s->warp_frames;
+  s->warp_frames-=spent;
+  /* Deliberately consume the entire input packet. No held user key
+   * crosses the runtime transition, even when the overlay expires. */
+  if(!s->warp_frames)puts("SEAMLESS REVEAL native field control ready; transition input discarded");
+  return;
+ }
  struct World *w=s->world+s->active;
+ if(s->exiting){
+  for(unsigned i=0;i<frames&&w->device.tardis_inside;i++){hidden_frames(w,0,1);need(++s->exit_frames<180,"native walk-out timed out");}
+  if(!w->device.tardis_inside){s->exiting=false;puts("RESIDENT WARP native walk-out complete; input unlocked");}
+  return;
+ }
  for(unsigned i=0;i<frames;i++){
   w->core->setKeys(w->core,keys);w->core->runFrame(w->core);w->core->setKeys(w->core,0);
   struct XgbaTardisRequest request={0};
@@ -129,8 +756,21 @@ static void advance(struct Session *s,unsigned keys,unsigned frames){
   struct XgbaTardisRequest duplicate={0};
   need(!XgbaTardisTake(&w->device,&duplicate),"unexpected duplicate request");
   XgbaTardisDisarm(&w->device);
+  if(s->inside_warp)need(w->device.tardis_inside&&s->world[request.target].device.tardis_inside,"native boarding acknowledgement missing");
+  if(s->object_warp&&(native_tardis_oam(w,s->active)<0||native_tardis_oam(s->world+request.target,request.target)<0)){
+   s->sealed=true;if(s->inside_warp){w->device.tardis_walk_phase=2;s->exiting=true;s->exit_frames=0;}puts("RESIDENT WARP REFUSED exact native TARDIS OAM not found; source unchanged");return;
+  }
+  if(s->bridge&&!shared_trip(s,request.target)){s->sealed=true;if(s->inside_warp){w->device.tardis_walk_phase=2;s->exiting=true;s->exit_frames=0;}puts("SHARED REFUSED; current native world unchanged, routes sealed until restart");return;}
+  if(s->object_warp){
+   if(s->inside_warp)w->device.tardis_walk_phase=1;
+   s->warp_samples=0;
+   s->pending_source=s->active;s->pending_dest=request.target;s->pending_generation=request.generation;s->warp_frames=WARP_TOTAL;
+   puts("RESIDENT WARP begin exact native object flicker; user input locked; audio cue 90e6ae958c4499fe00c1b647f292885109c0510fac73125902ed242192aeeba9 22050Hz mono 228012 samples; headless silent");return;
+  }
   printf("TRANSFER %s %s generation=%"PRIu64" released_input=1\n",profiles[s->active].name,profiles[request.target].name,request.generation);
   activate(s,request.target);
+  if(s->seamless)s->warp_frames=24;
+  if(s->bridge)puts(s->seamless?"SHARED COMMIT seamless native destination ready; canonical owner advanced":"SHARED COMMIT cold native destination mounted; canonical owner advanced");
   return; /* Neither this key nor the remaining batch crosses a route. */
  }
 }
@@ -146,10 +786,26 @@ static void rgb(mColor value,unsigned char c[3]){
  c[0]=value&255u;c[1]=(value>>8)&255u;c[2]=(value>>16)&255u;
 #endif
 }
+/* This is the runtime-visible LCD boundary, not a recorded-video edit.
+ * While native input is locked, fade in the already verified destination
+ * from a dark indigo tint. Hidden native boot LCD is never returned. */
+static void display_rgb(const struct Session *s,unsigned i,unsigned char color[3]){
+ rgb(s->world[s->active].lcd[i],color);
+ if(s->warp_frames&&s->object_warp&&s->pending_dest){
+  unsigned e=WARP_TOTAL-s->warp_frames;
+  unsigned a=e<WARP_OUT?256:e<=WARP_SWITCH?(WARP_SWITCH-e)*256/(WARP_SWITCH-WARP_OUT):e<WARP_IN?(e-WARP_SWITCH)*256/(WARP_IN-WARP_SWITCH):256;
+  for(unsigned j=0;j<3;j++)color[j]=(color[j]*a)/256;
+ }else if(s->warp_frames){
+  unsigned a=24-s->warp_frames;
+  color[0]=(color[0]*a+16*(24-a))/24;
+  color[1]=(color[1]*a+13*(24-a))/24;
+  color[2]=(color[2]*a+36*(24-a))/24;
+ }
+}
 static bool shot(const struct Session *s,const char *path){
  FILE *f=fopen(path,"wbx");if(!f)return false;
  fprintf(f,"P6\n%d %d\n255\n",W,H);
- for(unsigned i=0;i<W*H;i++){unsigned char color[3];rgb(s->world[s->active].lcd[i],color);if(fwrite(color,1,3,f)!=3)break;}
+ for(unsigned i=0;i<W*H;i++){unsigned char color[3];display_rgb(s,i,color);if(fwrite(color,1,3,f)!=3)break;}
  bool ok=!ferror(f);return !fclose(f)&&ok;
 }
 static void fingerprint(struct World *w,unsigned id){
@@ -182,6 +838,17 @@ static void commands(struct Session *s){
  while((result=line_from(stdin,line))!=0){
   if(result<0){if(ferror(stdin))fail("command input failed");puts("ERROR invalid command line");continue;}
   char *rest=NULL,*cmd=strtok_r(line," \t",&rest);if(!cmd||cmd[0]=='#')continue;
+  if(s->bridge&&(!strcmp(cmd,"flash")||!strcmp(cmd,"fullflash"))){
+   while(rest&&(*rest==' '||*rest=='\t'))rest++;
+   size_t n=FLASH;uint8_t *raw=!strcmp(cmd,"fullflash")?complete_flash(s->world+s->active,&n):clone_flash(s->world+s->active);
+   puts(rest&&*rest&&raw&&private_bytes(rest,raw,n)?"FLASH CAPTURED private active world":"ERROR cannot capture private Flash");free(raw);continue;
+  }
+  if(!strcmp(cmd,"lcdhex")){
+   static const char digits[]="0123456789abcdef";
+   char line[W*H*6+1];size_t n=0;
+   for(unsigned i=0;i<W*H;i++){unsigned char c[3];display_rgb(s,i,c);for(unsigned j=0;j<3;j++){line[n++]=digits[c[j]>>4];line[n++]=digits[c[j]&15];}}
+   line[n]=0;puts(line);continue;
+  }
   if(!strcmp(cmd,"shot")){
    while(rest&&(*rest==' '||*rest=='\t'))rest++;
    puts(rest&&*rest&&shot(s,rest)?"CAPTURED":"ERROR cannot create screenshot (target must not exist)");
@@ -189,7 +856,8 @@ static void commands(struct Session *s){
   }
   char *arg=strtok_r(NULL," \t",&rest),*val=strtok_r(NULL," \t",&rest),*extra=strtok_r(NULL," \t",&rest);
   if(!arg&&!strcmp(cmd,"quit"))break;
-  if(!arg&&!strcmp(cmd,"help")){help();continue;}
+  if(!arg&&!strcmp(cmd,"checkpoint")&&s->bridge){checkpoint(s);continue;}
+  if(!arg&&!strcmp(cmd,"help")){help();if(s->bridge)puts("Shared witness: checkpoint | flash PRIVATE_OUTPUT_PATH (active world only)");continue;}
   if(!arg&&!strcmp(cmd,"status")){
    printf("STATUS %s generation=%"PRIu64"\n",profiles[s->active].name,s->generation);
    for(unsigned i=1;i<=N;i++)printf("  %s %s\n",profiles[i].name,i==s->active?"current":(ready(s)&(1u<<i))?"ready":"not configured");
@@ -209,24 +877,55 @@ static void commands(struct Session *s){
  }
 }
 int main(int argc,char **argv){
+ setvbuf(stdout,NULL,_IOLBF,0);
  if(argc==2&&!strcmp(argv[1],"--profiles")){
   for(unsigned i=1;i<=N;i++)printf("%s\t%s\t%s\n",profiles[i].name,profiles[i].rom?profiles[i].rom:"not-reviewed",profiles[i].flash?profiles[i].flash:"not-reviewed");
   return 0;
  }
- if(argc!=4||strcmp(argv[1],"--local-only")){
-  fprintf(stderr,"Usage: %s --local-only manifest.tsv start-campaign\nUse --profiles for reviewed identities. Shared party/items are unsupported; all session changes are temporary.\n",argv[0]);return 2;
+ bool resume=argc==6&&!strcmp(argv[1],"--shared-resume-proof");
+ bool seamless=resume||(argc==5&&!strcmp(argv[1],"--shared-resident"));
+ bool shared=seamless||(argc==5&&!strcmp(argv[1],"--shared-saved"));
+ if(!shared&&(argc!=4||strcmp(argv[1],"--local-only"))){
+  fprintf(stderr,"Usage: %s --local-only manifest.tsv start-campaign\nUse --profiles for reviewed identities. Optional --shared-saved manifest.tsv heart-soul bridge.py is a local saved-checkpoint proof (H&S/EE/FR/UB/Odyssey only). All session changes are temporary.\n",argv[0]);return 2;
  }
  struct Session *s=calloc(1,sizeof(*s));need(s!=NULL,"out of memory");
+ s->seamless=seamless;s->resume_proof=resume;
+ const char *audio=getenv("XGBA_WARP_AUDIO"),*pcm=getenv("XGBA_WARP_PCM_CAPTURE");
+ if(audio||pcm){
+  need(audio&&pcm&&seamless,"warp audio requires local resident input and capture");
+  s->warp_audio=input(audio,456068);uint8_t sha[32];char h[65];
+  XgbaProviderSha256(s->warp_audio,456068,sha);hex(sha,h);
+  need(!strcmp(h,"90e6ae958c4499fe00c1b647f292885109c0510fac73125902ed242192aeeba9"),"wrong approved warp audio");
+  s->warp_pcm=fopen(pcm,"wbx");need(s->warp_pcm!=NULL,"create warp PCM capture");
+ }
+ if(shared){s->bridge=argv[4];strcpy(s->work,"/tmp/xgba-shared-XXXXXX");need(mkdtemp(s->work)!=NULL,"create private transaction directory");}
  manifest(s,argv[2]);unsigned start=route(argv[3]);need(start&&(s->configured&(1u<<start)),"start campaign is not configured");
+ if(shared)need((resume?start==5:start==7)&&!(s->configured&~((1u<<7)|(1u<<2)|(1u<<1)|(1u<<4)|(1u<<5)))&&s->configured!=(1u<<7),"shared checkpoint mode requires reviewed Johto plus Hoenn/Kanto/Borrius/Talrega");
+ if(seamless)need((resume?start==5:start==7)&&!(s->configured&~((1u<<7)|(1u<<4)|(1u<<2)|(1u<<1)|(1u<<5)))&&(!(s->configured&(1u<<4))||s->world[4].gated),"resident pilot requires reviewed H&S and exact native destination builds");
+ if(resume){
+  need(s->configured==((1u<<7)|(1u<<1)|(1u<<5)),"resume proof requires exact Johto/Kanto/Talrega routes");
+  uint8_t *raw=input(argv[5],344342),sha[32];char hash[65],path[128];XgbaProviderSha256(raw,344342,sha);hex(sha,hash);
+  need(!strcmp(hash,"2f106dc15fc73b8d282fb9d038bbba262b3669135bbf0bc8afadecfef3c3b43b"),"resume proof owner checkpoint mismatch");
+  childpath(s,"state.json",path);need(private_bytes(path,raw,344342),"private owner checkpoint copy");free(raw);s->generation=5;
+ }
  mLogSetDefaultLogger(&logger);
  for(unsigned i=1;i<=N;i++)if(s->configured&(1u<<i))mount(s->world+i,i);
- setvbuf(stdout,NULL,_IOLBF,0);
- puts("LOCAL ONLY: no shared items/party; originals read-only; quitting discards session changes.");
+ if(seamless){
+  char h[65],u[65],f[65],e[65],o[65];hex(s->world[7].digest,h);hex(s->world[4].digest,u);hex(s->world[1].digest,f);hex(s->world[2].digest,e);hex(s->world[5].digest,o);
+  s->inside_warp=!strcmp(h,HNS_WALK_ROM)&&(!(s->configured&(1u<<4))||!strcmp(u,UB_WALK_ROM))&&(!(s->configured&(1u<<1))||!strcmp(f,FR_WALK_ROM))&&(!(s->configured&(1u<<2))||!strcmp(e,EE_WALK_ROM)||!strcmp(e,EE_WALK_AVATAR_ROM))&&(!(s->configured&(1u<<5))||!strcmp(o,"7e7ac97dec9dd0743ee52c396b2bd2be0fdbd8af15c4370ce2a273925fff65f6"));
+  if((s->configured&((1u<<2)|(1u<<5)))||s->configured==((1u<<7)|(1u<<4)|(1u<<1)))need(s->inside_warp,"multi-world resident pilot requires exact independent boarding builds");
+  s->object_warp=s->inside_warp||((!strcmp(h,HNS_D_WARP_ROM)||!strcmp(h,HNS_D_WARP_REVISED_ROM))&&!strcmp(u,UB_WARP_ROM));
+  if(s->inside_warp)s->world[7].device.tardis_walk_enabled=1;
+  if(resume){need(s->inside_warp,"resume proof requires exact boarding builds");for(unsigned i=1;i<=N;i++)if(s->configured&(1u<<i))need(resume_proof_warm(s,i),"resume saved native prewarm failed; no session started");}
+  else for(unsigned i=1;i<7;i++)if(s->configured&(1u<<i))need(prewarm_resident(s,i),"resident destination prewarm failed; no session started");
+ }
+ puts(shared?"LOCAL SHARED SAVED CHECKPOINT: native Save then checkpoint before each trip; only saved state transfers. H&S/EE/FR/UB/Odyssey, reviewed records and pockets.":"LOCAL ONLY: no shared items/party; originals read-only; quitting discards session changes.");
  activate(s,start);help();commands(s);
  for(unsigned i=1;i<=N;i++)if(s->configured&(1u<<i)){
   struct World *w=s->world+i;((struct GBA*)w->core->board)->xgbaDevice=NULL;
-  mCoreConfigDeinit(&w->core->config);w->core->deinit(w->core);free(w->rom);free(w->flash);free(w->lcd);
+  mCoreConfigDeinit(&w->core->config);w->core->deinit(w->core);free(w->rom);free(w->flash);free(w->resident_baseline);free(w->lcd);
  }
- free(s);puts("CLOSED local session (no save files written)");return 0;
+ if(shared){char state[128];childpath(s,"state.json",state);unlink(state);cleanup_pending(s);rmdir(s->work);}
+ if(s->warp_pcm)need(!fclose(s->warp_pcm),"PCM capture close");free(s->warp_audio);free(s);puts("CLOSED local session (no save files written)");return 0;
 }
 

@@ -2,8 +2,8 @@
 
 Profiles are source-derived by xgba_tardis_machine_profiles.py. A machine is
 identified by MOVE name and consumption policy, not TM/HM slot or raw item ID.
-HMs are campaign-local progression items in this proof. Only TMs and Potion
-are shared; all unknown IDs are refused, not guessed. The coordinator must
+HMs are campaign-local progression items in this proof. TMs and a source-reviewed common consumable list are shared; unknown IDs
+are refused, not guessed. The coordinator must
 authenticate the active generation before using a projection or reconciling
 native quantities; this module deliberately does not mount/save cartridges.
 """
@@ -14,6 +14,18 @@ import json
 
 PROFILE_PATH = Path(__file__).resolve().parents[1] / "semantic-snapshots/curated/xgba_tardis_machine_profiles.json"
 MAX_QTY = 65535  # Reference ledger, not a claim about native pocket capacity.
+# Named, source-reviewed ordinary consumables. Their numerical effect follows
+# the destination's native game (e.g. modern vs Gen III Super Potion HP).
+MEDICINE = frozenset(("POTION","SUPER_POTION","HYPER_POTION","MAX_POTION",
+                      "FULL_RESTORE","REVIVE","MAX_REVIVE","ANTIDOTE",
+                      "PARALYZE_HEAL","AWAKENING","BURN_HEAL","ICE_HEAL",
+                      "FULL_HEAL","ETHER","MAX_ETHER","ELIXIR","MAX_ELIXIR"))
+BALLS = frozenset(("POKE_BALL","GREAT_BALL","ULTRA_BALL","MASTER_BALL"))
+BERRIES = frozenset(name+"_BERRY" for name in "CHERI CHESTO PECHA RAWST ASPEAR LEPPA ORAN PERSIM LUM SITRUS".split())
+REPELS = frozenset(("REPEL","SUPER_REPEL","MAX_REPEL"))
+STONES = frozenset(("FIRE_STONE","WATER_STONE","THUNDER_STONE","LEAF_STONE","MOON_STONE","SUN_STONE"))
+ORDINARY = REPELS | STONES
+SHARED_ITEMS = frozenset("item:"+name for name in MEDICINE|BALLS|BERRIES|ORDINARY)
 
 
 def refuse(message):
@@ -92,7 +104,7 @@ def load_profiles(path=PROFILE_PATH):
 def _ledger(rows):
     result = {}
     for semantic, policy, qty in rows:
-        if not isinstance(semantic, str) or (not semantic.startswith("tm:") and semantic != "item:POTION"):
+        if not isinstance(semantic, str) or (not semantic.startswith("tm:") and semantic not in SHARED_ITEMS):
             refuse("Unknown shared semantic")
         if policy not in ("single-use", "reusable"):
             refuse("Unknown shared consumption policy")

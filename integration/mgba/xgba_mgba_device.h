@@ -40,6 +40,8 @@
 #define XGBA_TARDIS_REG_TARGET (XGBA_TARDIS_MMIO_BASE + 12u)
 #define XGBA_TARDIS_REG_COMMAND (XGBA_TARDIS_MMIO_BASE + 16u)
 #define XGBA_TARDIS_REG_STATUS (XGBA_TARDIS_MMIO_BASE + 20u)
+#define XGBA_TARDIS_REG_WALK_STATUS (XGBA_TARDIS_MMIO_BASE + 24u)
+#define XGBA_TARDIS_REG_WALK_ACK (XGBA_TARDIS_MMIO_BASE + 28u)
 #define XGBA_TARDIS_READY_MASK 0xFEu /* routes 1..6 outward; 7 = Home Johto */
 
 enum XgbaTardisState { XGBA_TARDIS_DISABLED=0, XGBA_TARDIS_ARMED=1,
@@ -108,6 +110,7 @@ struct XgbaGbaDevice {
     /* Append-only host lane; no serialized guest save data. */
     uint32_t tardis_state, tardis_ready, tardis_target, tardis_status;
     uint64_t tardis_generation;
+    unsigned tardis_walk_enabled, tardis_inside, tardis_walk_phase;
 
 };
 

@@ -79,7 +79,9 @@ def apply(checkout: Path):
         "\t\treturn;\n"
         "\t}",
     )
-    print("PASS R7 patched pinned mGBA core GBA struct/init/Load32/Store32")
+    from apply_warp_renderer import apply as apply_warp_renderer
+    apply_warp_renderer(checkout)
+    print("PASS R7 patched pinned mGBA core GBA struct/init/Load32/Store32 and scoped renderer-only OAM mask")
 
 
 def main():

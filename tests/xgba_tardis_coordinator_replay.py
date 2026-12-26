@@ -31,7 +31,7 @@ class Driver:
 
     def cmd(self, command):
         stdin, stdout = self.process.stdin, self.process.stdout
-        stdin.write(command+"\nstatus\n")
+        stdin.write(command+"\n"+("" if command=="status" else "status\n"))
         stdin.flush()
         lines = []
         for line in stdout:
@@ -62,8 +62,13 @@ class Driver:
 
     def shot(self, name):
         path = self.output/(name+".ppm")
+        attempt = 1
+        while path.exists():
+            attempt += 1
+            path = self.output/(f"{name}-attempt{attempt}.ppm")
         _, _, lines, _ = self.cmd("shot "+str(path))
         check("CAPTURED" in lines and path.read_bytes().startswith(b"P6\n240 160\n255\n"), "native LCD not captured")
+        return path
 
     def digest(self, name):
         _, _, lines, _ = self.cmd("digest "+name)

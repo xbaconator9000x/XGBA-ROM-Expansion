@@ -1,0 +1,15 @@
+R34 final native repeat EXIT 0. The original failed attempt is retained separately, and the subsequent actual native repeat with the narrow inactive-slot-preserving bridge succeeded.
+Exact H&S/R32 FR source build and native mGBA identities unchanged. Both resident native cores created once before route; actual H&S input through Route29, D intro, native Save and genuine target 1/gen1; same existing FR core accepted 195 byte native projection. In real native Bag menu entered Potion, Use, chose Cyndaquil (HP14/20); actual animation and text restored six HP. Live RAM verified HP20/Potion0. Normal native FR Save confirmed generation3 and SHA aa8f92783df5a02e675cf96bd08d09953c87d1f0df57dca438c685cb9048c6a3. Genuine native target7/gen2, exact canonical bridge with inactive record preservation, H&S existing native context accepted six changed RAM bytes, exact Flash verified and native walk-out completed. No boot/reset/title/Continue or context replacement during trips.
+
+Independent native sector checksum validation and semantic records:
+H&S gen6 departure SHA60520add64a24c3ec434d96f0d59f5be2e94aef4c83e3ff08b1b522802d1852f
+HP14/20, Potion native28×1, original Cyndaquil record SHA7ab469c11ad43b1522f1b7e56f1db8f0b099963363a6b5a226e32eb95bb2791d, original met63.
+FR gen3 SHAaa8f92783df5a02e675cf96bd08d09953c87d1f0df57dca438c685cb9048c6a3
+HP20/20, no items, foreign met197, actual Cyndaquil record SHAd77a44da52f30301c96a822ec165af6a4e7984a526f7975ea31e6ed0dae58f49.
+Returned H&S gen6 SHA7b2f253aa5116f7f9b69613631be9b0d179e9327b8ac57947a2f2c7714073648
+HP20/20, no items, original met63, Cyndaquil record SHA698eaabc0c306b6f5bad3bbad2ed17426ac776db13d6824add658ccefc6f46ab exactly restore_fr_mon(original,actual native FR).
+All three same species155, PID/OT, trainer identity, level5, XP149, Tackle/Growl move IDs33/43 PP32/30, IVs29/10/28/1/29/7, EVs0/0/0/1/0/0, maxHP20. Original H&S inactive 500-byte party tail exactly preserved. Entire H&S raw Flash differs only five bytes at SB1-relative 0x25a missingHP, 0x292 currentHP, 0xe28 Potion ID, 0xe2a quantity, 0xff6 checksum. Resident native plan verified six RAM writes including duplicated party mirror, genuine encryption key encoding, exact Flash/RTC. No other native bytes lost. This verifies one imported genuine Pokémon and actual consumption/healing reconciled from FR to H&S, not every item/party mutation or other world.
+
+Build and run as preliminary README with native source tools copied into base XGBA tree. Run actual successful native controller stdin:
+./r34 PRIVATE/hns-walk.gba PRIVATE/firered-r32.gba PRIVATE/hns-route29-one-potion.private.sav fr-prewarm.controller.txt hns-party-departure.controller.txt fr-return.controller.txt XGBA/tools/xgba_tardis_r34_bridge.py < fr-use-and-save.controller.txt
+Final controller recorded exactly from real native menu walkthrough; screenshot/debug reads omitted (no frames advanced). No raw Flash, ROM, ELF, game art/audio uploaded. No production pins modified or repository writes.

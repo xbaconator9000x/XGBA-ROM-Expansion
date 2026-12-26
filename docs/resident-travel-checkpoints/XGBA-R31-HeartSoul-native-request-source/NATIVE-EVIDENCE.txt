@@ -1,0 +1,6 @@
+PASS exact source tree and exact H&S walk ROM reconstruction
+PASS native Save generation=3 SHA-256=bc11a086dbf376e3bbfe7df82ea4e79123c919045ba9f3ba788b50f0cd94ce67
+FIELD mark=2 map=0,0 pos=23,12 vars=1/2
+PASS native guest request H&S -> FireRed authenticated on exact walk ROM
+PASS cold native field New Bark (23,12), D flags 1/2, exact Flash, 37806 nonuniform LCD pixels
+PASS original Flash unchanged (ed9c651aa19139495d3f629177f7f1077df2541bb539354f8cf8db59c23fdc83)

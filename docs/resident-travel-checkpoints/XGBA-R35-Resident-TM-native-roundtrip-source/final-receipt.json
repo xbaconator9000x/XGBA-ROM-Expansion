@@ -1,0 +1,27 @@
+{
+  "meaning": "save-level R35 receipt only; residency independently witnessed",
+  "generations": [
+    2,
+    3,
+    6,
+    6
+  ],
+  "sha256": [
+    "877a58013448018f935ef8e19caddba764ac506fc0fc9f8266112c165e5ad7b8",
+    "b70bba690ff8458852a6945b771ea83f72a3a10508dfcab6e19b9d1bcd5c1db2",
+    "d32f81bcf047b16471c8cfc3172a04de4f82c2590798974f730aa18070f42b77",
+    "d5351d30874b43ffc754a4f7c585f4ab8b1c2880db37f6511d89eb1683bb02d7"
+  ],
+  "moves": [
+    33,
+    43,
+    53,
+    0
+  ],
+  "pp": [
+    32,
+    30,
+    15,
+    0
+  ]
+}

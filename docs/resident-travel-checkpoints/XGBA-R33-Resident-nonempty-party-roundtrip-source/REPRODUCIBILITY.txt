@@ -1,0 +1,19 @@
+Exact R32 build recovered after cloud reset. The initial R33 clean rebuild had
+SHA a65fe583773a02cbb75593773fba9dbd5d27a92e6e3a9539c4dcf8b973afe3e5
+with exact callback/anchor/table addresses. ROM stores a build timestamp:
+pret/pokefirered ce6406d8c2eaf46d543c8a2606de0c3cb1951982 src/main.c
+const char BuildDateTime[] = __DATE__ " " __TIME__;
+R32 verified timestamp Dec 26 2026 13:18:16 UTC at ROM offset 0x1eacb0
+(ELF symbol 081eacb0, size 21). Set:
+    export SOURCE_DATE_EPOCH=1798291096 TZ=UTC
+BEFORE clean make modern. If relinking an existing build, remove main.o,
+the ELF and GBA so the object is recompiled with fixed epoch.
+Use R32 mixed-link recipe ARM default libgcc and Thumb/nofp newlib,
+same reviewed local sprites and exact source. Actual rebuild produced:
+ROM e22554fa6c4b3bf968564f4cc0ef3dcfc07653e48c003865b3b779a1ebdb889d
+ELF 122f4ab25068b3b6fdb6e6b12dbed2a995afcc0cdb6bbb46603b62aed4a94f8e
+Exact byte-wise objcopy ELF->ROM and R32 native anchor/table/both refs/padding
+checks PASS, generated candidate ABI header byte-identical. No production pin
+widening or source binary supplied. H&S exact R29 4eba6410... recovered.
+This establishes reproducibility of the distinct R32 candidate, not exact
+R30 candidate recovery or continuous travel proof.

@@ -1,0 +1,9 @@
+test_exact_native_byte_boundary (test_xgba_tardis_r35_tm_guard.ResidentTMGuard.test_exact_native_byte_boundary) ... ok
+test_native_transition_shape (test_xgba_tardis_r35_tm_guard.ResidentTMGuard.test_native_transition_shape) ... ok
+test_refuses_other_move_pp_or_identity_changes (test_xgba_tardis_r35_tm_guard.ResidentTMGuard.test_refuses_other_move_pp_or_identity_changes) ... ok
+test_refuses_retained_duplicated_or_wrong_entitlement (test_xgba_tardis_r35_tm_guard.ResidentTMGuard.test_refuses_retained_duplicated_or_wrong_entitlement) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.061s
+
+OK

@@ -1,0 +1,20 @@
+FIELD mark=161 callback=00000000/080e9d05 map=0,0 pos=-7,-7
+FIELD mark=263 callback=080f04c9/080f0569 map=4,1 pos=6,6
+FIELD mark=285 callback=080f04c9/080f0569 map=4,1 pos=10,2
+PASS native Save generation=1 SHA-256=72df9db1722a1e6d662b4a0a4d312fa1267d95df224a72f01b7dc4be0bf5e612
+FIELD mark=1 callback=080f04c9/080f0569 map=4,1 pos=10,3
+FIELD mark=2 callback=080f04c9/080f0569 map=4,1 pos=10,2
+FIELD mark=3 callback=080f04c9/080f0569 map=4,1 pos=11,2
+FIELD mark=4 callback=080f04c9/080f0569 map=4,1 pos=10,2
+FIELD mark=5 callback=080f04c9/080f0569 map=4,0 pos=10,2
+FIELD mark=6 callback=080f04c9/080f0569 map=4,0 pos=10,8
+FIELD mark=70 callback=080f04c9/080f0569 map=4,0 pos=4,8
+FIELD mark=71 callback=080f04c9/080f0569 map=3,0 pos=6,8
+FIELD mark=8 callback=080f04c9/080f0569 map=3,0 pos=12,9
+FIELD mark=9 callback=080f04c9/080f0569 map=3,0 pos=12,14
+FIELD mark=10 callback=080f04c9/080f0569 map=3,0 pos=20,14
+PASS native Save generation=2 SHA-256=56f6c2253f283e3fd544d65282d902bf797bdf44c4d0bd20f301172afe109123
+PASS native guest request FireRed -> Johto authenticated on experimental candidate
+FIELD mark=11 callback=080f04c9/080f0569 map=3,0 pos=20,14
+PASS native encryption key validated semantically; cold key rotated
+PASS cold Pallet (20,14) exact Flash and RAM trainer, party, money, bag and key mirrors; LCD pixels=33354

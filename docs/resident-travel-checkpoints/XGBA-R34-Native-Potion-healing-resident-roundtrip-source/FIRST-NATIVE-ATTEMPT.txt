@@ -1,0 +1,75 @@
+native saved checkpoint SHA256=72df9db1722a1e6d662b4a0a4d312fa1267d95df224a72f01b7dc4be0bf5e612
+native saved checkpoint SHA256=56f6c2253f283e3fd544d65282d902bf797bdf44c4d0bd20f301172afe109123
+PASS destination native Pallet prewarmed once, BEFORE beginning source route
+native saved checkpoint SHA256=d4d9b5ea0f2ba53c607deb5ebbeb6ce8e7a616cef195999b816c003d411fdfbd
+PASS authenticated native request target=1 generation=1
+SHARED FR escrowed incompatible records=0
+PASS resident H&S -> FR committed exact native Flash, RAM writes=195, boot/reset=0
+FR projected SHA256=afc620d5334eb2709867a8302abaa556f17b0639a19b320fda5607f28aca98b3
+FR ACTIVE: native Potion use and native Save required. Commands: i/a/b/t/r/l/u/d number, v 1 (private LCD), p 1 (native live HP and potion count), c 1 (verify saved heal and leave input).
+FR native live HP=14 Potion=1
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+FR native live HP=14 Potion=1
+READY
+READY
+READY
+FR native live HP=14 Potion=1
+READY
+READY
+READY
+READY
+FR native live HP=20 Potion=0
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+READY
+PASS ordinary FR post-Potion Save SHA256=aa8f92783df5a02e675cf96bd08d09953c87d1f0df57dca438c685cb9048c6a3
+PASS authenticated native request target=7 generation=2
+
+Native process exit2: reviewed H&S healing/materia return plan refused.

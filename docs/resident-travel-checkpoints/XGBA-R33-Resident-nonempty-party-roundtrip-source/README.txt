@@ -1,0 +1,13 @@
+R33 supplemental nonempty party roundtrip, separately verified. Preserve base R33 empty party checkpoint unchanged.
+Use the same exact R29 XGBA source tree, pinned modified mGBA native build and reconstructed H&S/R32 ROMs as R33. Copy tests/ into XGBA tests, build xgba_tardis_r33_party_pair.c using identical coordinator CMake flags/include paths and static mGBA library.
+Run:
+./party-pair PRIVATE/hns-walk.gba PRIVATE/firered-r32.gba PRIVATE/hns-route29-one-potion.private.sav fr-prewarm.controller.txt hns-party-departure.controller.txt fr-return.controller.txt XGBA/tools/xgba_tardis_shared_transition.py
+Input seed is genuine independently authored previous native H&S gameplay, SHA bfe458abb9ea12a05bd264e3af4a94de8b1ff322458ac928a50c55a71ea813e1 gen5.
+Actual controller: native boot/Continue BEFORE travel (source), avoids grass encounter on route29 by walking north then east, enters New Bark, activates D introduction, cancels first native TARDIS menu, normal Save gen6 at the box, returns to menu and requests target1. Destination FR prewarmed once before H&S activation (native gen2 exact baseline); no boot/reset/title/Continue, core replacement or remount during actual trip. Actual bridge commits 195 validated native RAM writes, Flash+RTC, exact guest request and native FR return script. Actual H&S return request target7/gen2, original resident source walk-out. Native H&S returning raw Flash byte-identical to native departure.
+Independent readback across actual latest native bank sections checksum-validated:
+H&S gen6 party1 (Cyndaquil) Potion28 x1 SHA2068301aff793e45cb7fb381664444838ab76ddf6522925c951650a7b5b9129e
+FR gen2 party1 Potion13 x1 SHAafc620d5334eb2709867a8302abaa556f17b0639a19b320fda5607f28aca98b3
+H&S return gen6 same entire Flash hash as departure.
+Exact same species155, PID and OT, trainer identity, Lv5, HP14/20, XP149, moves IDs33/43 (Tackle/Growl), remaining PP32/30, IVs29/10/28/1/29/7, EVs0/0/0/1/0/0 across all 3 native records.
+FR native projected 100-byte record SHA211dd88b03eccc2f4f10798e0a9526845f2fce3b48c96f89a6a02035ce5efcdd equals exact reviewed project_fr_mon transform; FR foreign met-location197 preserves original H&S met-location63 in canonical sidecar; exact original 100-byte H&S record SHA7ab469c11ad43b1522f1b7e56f1db8f0b099963363a6b5a226e32eb95bb2791d restored on return.
+No trainer/creature identity changes, no actual destination Potion use, no cross-world changes to party HP verified; this remains the next gap. No other worlds, production changed pins or public release asserted. No raw Flash, ROM, ELF, music or game graphics included. Native headless gameplay muted. 142 broader applicable tests passed, 17 fixture skips.

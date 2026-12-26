@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from xgba_tardis_machine_bag import PROFILE_PATH
+from xgba_tardis_machine_bag import PROFILE_PATH, MEDICINE, BALLS, BERRIES, ORDINARY, REPELS
 
 PINS = {
     "firered": "ce6406d8c2eaf46d543c8a2606de0c3cb1951982",
@@ -63,10 +63,33 @@ def extract(name, root):
         for k, row in items.items():
             if k in ids and row.get("pocket") == "POCKET_KEY_ITEMS":
                 rules.append((ids[k], f"key:{k[5:]}", "local", True))
-        if items["ITEM_POTION"]["pocket"] != "POCKET_ITEMS":
-            raise ValueError("Potion pocket differs")
+        for item in sorted(MEDICINE|BALLS|BERRIES|ORDINARY):
+            row=items["ITEM_"+item]
+            pocket="POCKET_BERRY_POUCH" if item in BERRIES else "POCKET_POKE_BALLS" if item in BALLS else "POCKET_ITEMS"
+            if row["pocket"]!=pocket or row["importance"]!=0:
+                raise ValueError(f"Unreviewed FireRed consumable pocket: {item}")
+            if item in BALLS and row["battleUseFunc"]!="BattleUseFunc_PokeBallEtc":
+                raise ValueError(f"Unreviewed FireRed ball: {item}")
+            if item in BERRIES and (row["battleUsage"]!=1 or row["battleUseFunc"]!=("BattleUseFunc_Ether" if item=="LEPPA_BERRY" else "BattleUseFunc_Medicine")):
+                raise ValueError(f"Unreviewed FireRed berry: {item}")
+            if item in ORDINARY and (row["battleUsage"]!=0 or row["fieldUseFunc"]!=("FieldUseFunc_Repel" if item in REPELS else "FieldUseFunc_EvoItem")):
+                raise ValueError(f"Unreviewed FireRed ordinary item: {item}")
+        pouch=items["ITEM_BERRY_POUCH"]
+        if ids["ITEM_BERRY_POUCH"]!=365 or pouch["pocket"]!="POCKET_KEY_ITEMS" or pouch["fieldUseFunc"]!="FieldUseFunc_BerryPouch":
+            raise ValueError("FireRed Berry Pouch identity differs")
+        item_code=source("src/item.c")
+        flags=source("include/constants/flags.h")
+        if "quantity + count <= 999" not in item_code:
+            raise ValueError("FireRed native stack capacity differs")
+        if not re.search(r"pocket == POCKET_BERRY_POUCH - 1[^{}]*\{[^}]*ITEM_BERRY_POUCH[^}]*FlagSet\(FLAG_SYS_GOT_BERRY_POUCH\)",item_code,re.S) or not re.search(r"^#define SYS_FLAGS .*// 0x800",flags,re.M) or not re.search(r"^#define FLAG_SYS_GOT_BERRY_POUCH\s+\(SYS_FLAGS \+ 0x47\)",flags,re.M):
+            raise ValueError("FireRed Berry Pouch native acquisition differs")
     else:
         ids = {k: int(v) for k, v in re.findall(r"^\s*(ITEM_\w+)\s*=\s*(\d+),", constants, re.M)}
+        if not re.search(r"\bITEM_CHERI_BERRY\s*=\s*FIRST_BERRY_INDEX\s*,",constants):
+            raise ValueError("Expansion first berry alias differs")
+        ids["ITEM_CHERI_BERRY"]=int(re.search(r"^\s*FIRST_BERRY_INDEX\s*=\s*(\d+),",constants,re.M)[1])
+        if not re.search(r"^#define MAX_BAG_ITEM_CAPACITY\s+999\b",constants,re.M) or "min(MAX_BAG_ITEM_CAPACITY" not in source("src/item.c"):
+            raise ValueError("Expansion native stack capacity differs")
         tm_header = source("include/constants/tms_hms.h")
         if name == "johto":
             tm_header = tm_header.split("#if IS_HNS", 1)[1].split("#else", 1)[0]
@@ -106,16 +129,61 @@ def extract(name, root):
             if k in ids and all(re.search(r"\.pocket\s*=\s*POCKET_KEY_ITEMS\s*,", v) for v in blocks):
                 rules.append((ids[k], f"key:{k[5:]}", "local", True))
         expected_pocket = "POCKET_MEDICINE" if name == "johto" else "POCKET_ITEMS"
-        if not all(re.search(rf"\.pocket\s*=\s*{expected_pocket}\s*,", v) for v in entries["ITEM_POTION"]):
-            raise ValueError("Potion pocket differs")
+        for item in sorted(MEDICINE|BALLS|BERRIES|ORDINARY):
+            pocket="POCKET_BERRIES" if item in BERRIES else "POCKET_POKE_BALLS" if item in BALLS else "POCKET_ITEMS" if item in ORDINARY else expected_pocket
+            blocks=entries["ITEM_"+item]
+            if not all(re.search(rf"\.pocket\s*=\s*{pocket}\s*,",v)
+                       and not re.search(r"\.importance\s*=\s*1\s*,",v)
+                       and (item not in BALLS or re.search(r"\.battleUsage\s*=\s*EFFECT_ITEM_THROW_BALL\s*,",v))
+                       for v in blocks):
+                raise ValueError(f"Unreviewed expansion consumable: {item}")
+            if item in ORDINARY:
+                handler="ItemUseOutOfBattle_Repel" if item in REPELS else "ItemUseOutOfBattle_EvolutionStone"
+                if not all(re.search(rf"\.fieldUseFunc\s*=\s*{handler}\s*,",v) and not re.search(r"\.battleUsage\s*=",v) for v in blocks):
+                    raise ValueError(f"Unreviewed expansion ordinary item: {item}")
+            if item in BERRIES:
+                effect="RESTORE_PP" if item=="LEPPA_BERRY" else "RESTORE_HP" if item in ("ORAN_BERRY","SITRUS_BERRY") else "CURE_STATUS"
+                if not all(re.search(rf"\.battleUsage\s*=\s*EFFECT_ITEM_{effect}\s*,",v) for v in blocks):
+                    raise ValueError(f"Unreviewed expansion berry: {item}")
+    # Native pocket geometry, anchored to previously verified item/TM
+    # offsets and checked against the pinned source struct and counts.
+    bag_layout=source("include/global.h")
+    limits=source("include/constants/global.h")
+    def has_define(symbol,value):
+        return re.search(r"^#define "+symbol+r"\s+"+re.escape(value)+r"(?:\s|$)",limits,re.M)
+    if name=="firered":
+        expected=(("BAG_ITEMS_COUNT","42"),("BAG_POKEBALLS_COUNT","13"),("BAG_TMHM_COUNT","58"),("BAG_BERRIES_COUNT","43"))
+        for offset,member,count in (("0x0310","bagPocket_Items","BAG_ITEMS_COUNT"),("0x0430","bagPocket_PokeBalls","BAG_POKEBALLS_COUNT"),("0x0464","bagPocket_TMHM","BAG_TMHM_COUNT"),("0x054c","bagPocket_Berries","BAG_BERRIES_COUNT")):
+            if f"/*{offset}*/ struct ItemSlot {member}[{count}];" not in bag_layout:
+                raise ValueError("FireRed native pocket struct drift")
+        if "/*0x0EE0*/ u8 flags[NUM_FLAG_BYTES];" not in bag_layout:
+            raise ValueError("FireRed flags ABI differs")
+        pockets={"items":[0x310,42],"balls":[0x430,13],"machines":[0x464,58],"berries":[0x54c,43]}
+    else:
+        fields=re.findall(r"struct ItemSlot (\w+)\[(BAG_\w+_COUNT)\];",bag_layout.split("struct Bag",1)[1].split("};",1)[0])
+        filtered=[v for v,_ in fields if v not in ("treasures","battleItems")]
+        if name=="johto":
+            if not re.search(r"^#define I_COMBINE_BAG_POCKETS\s+TRUE",config,re.M) or filtered!=["items","keyItems","pokeBalls","TMsHMs","berries","medicine"]:
+                raise ValueError("H&S combined native bag struct drift")
+            expected=(("BAG_ITEMS_COUNT","(200 + 36)"),("BAG_KEYITEMS_COUNT","60"),("BAG_POKEBALLS_COUNT","39"),("BAG_TMHM_COUNT","160"),("BAG_BERRIES_COUNT","66"),("BAG_MEDICINE_COUNT","(60 + 32)"))
+            # Native 0xaa0 TM base is independently witnessed; earlier/later
+            # arrays are contiguous in this exact source.
+            pockets={"items":[0xaa0+4*(160+66),92],"balls":[0xaa0-4*39,39],"machines":[0xaa0,160],"berries":[0xaa0+4*160,66],"ordinary":[0xaa0-4*(39+60+236),236]}
+        else:
+            if filtered!=["items","keyItems","pokeBalls","TMsHMs","berries"]:
+                raise ValueError("EE native bag struct drift")
+            expected=(("BAG_ITEMS_COUNT","30"),("BAG_KEYITEMS_COUNT","30"),("BAG_POKEBALLS_COUNT","16"),("BAG_TMHM_COUNT","64"),("BAG_BERRIES_COUNT","46"))
+            pockets={"items":[0x560,30],"balls":[0x690-4*16,16],"machines":[0x690,64],"berries":[0x690+4*64,46]}
+    if not all(has_define(k,v) for k,v in expected):
+        raise ValueError("Pinned native bag counts differ")
     moves_header = source("include/constants/moves.h")
     if any(not re.search(r"\bMOVE_" + move + r"\b", moves_header) for move in tm + hm):
         raise ValueError("Undeclared native move symbol")
-    rules.append((ids["ITEM_POTION"], "item:POTION", "single-use", False))
+    rules.extend((ids["ITEM_"+item], "item:"+item, "single-use", False) for item in sorted(MEDICINE|BALLS|BERRIES|ORDINARY))
     # Alias or ambiguous numeric IDs fail closed. All known key IDs stay local.
     if len({r[0] for r in rules}) != len(rules):
         raise ValueError("Duplicate native item ID")
-    return {"pin": pin, "fingerprints": fingerprints, "machine_counts": [len(tm), len(hm)], "rules": sorted(rules)}
+    return {"pin": pin, "fingerprints": fingerprints, "machine_counts": [len(tm), len(hm)], "native_pockets": pockets, "rules": sorted(rules)}
 
 
 def main():

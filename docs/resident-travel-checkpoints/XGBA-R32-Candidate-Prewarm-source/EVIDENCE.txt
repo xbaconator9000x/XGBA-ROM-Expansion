@@ -1,0 +1,16 @@
+R32 exact R30 candidate ABI guard, source only.
+R29 base cumulative source tree 139bd6e9a31a1d0c1f85aea3ffc6611adadb186e.
+Reviewed R30 ROM 6a0304abe7a2ebea1441ba3b05823dd280f7d342de691527abc022b63c0a8910.
+Local independent rebuild d3f8782b4d74fa8bcb48c3249ef4b7dfcfa61e033de35611f3752dc3a81b8ba0 differs; rejects anchor and native menu table. Callbacks match but cannot substitute.
+Local distinct ELF shows CB1_Overworld=080f04c8 Thumb, CB2_Overworld=080f0568 Thumb, gMain=0300460c, gObjectEvents=02021a8c, gPlayerAvatar=02021ccc, gPlayerParty=0203a858, gPlayerPartyCount=0203a5fd, gPokemonStoragePtr=03006f9c, gSaveBlock1Ptr=03006f94, gSaveBlock2Ptr=03006f98.
+These observations do not attest R30 compatibility: exact candidate ROM and matching ELF required.
+Usage: copy tools and tests to R29 tree; PYTHONPATH=tools python -m unittest discover -s tests -p test_xgba_tardis_fr_r32_abi.py; 6 tests PASS.
+Run candidate ABI generator with exact reviewed R30 ROM, its native ELF, ARM bin dir, nonexistent output header. It verifies R30 hash, native anchors, ELF objcopy byte equality, unique bounded nonoverlapping symbols and exact native callbacks.
+No actual paired session, production changes, new pin, ROM, raw Flash, art or audio included.
+
+Separate R32 candidate reviewed in actual patched native mGBA:
+ROM e22554fa6c4b3bf968564f4cc0ef3dcfc07653e48c003865b3b779a1ebdb889d.
+Matching ELF byte-exact verified; native source layout ARM static assertions all passed.
+New game regular native Save gen1 72df9db1722a1e6d662b4a0a4d312fa1267d95df224a72f01b7dc4be0bf5e612 exactly matches R30 native initial save. Ordinary native controller proceeds to Pallet (20,14), second normal Save gen2 56f6c2253f283e3fd544d65282d902bf797bdf44c4d0bd20f301172afe109123. Exactly one native authenticated return request; no other world mounted or request routed.
+Fresh process native Continue: native Quest Log grayscale playback skipped with B; field resumes at actual Pallet (20,14). Exact raw Flash, correct ELF-derived callbacks and object, all trainer identity bytes (excluding nonidentity special warp flag), live party count and full 600-byte party/mirror, registered item and PC item bytes, and semantic money/coins/bag all passed. Native Continue rotates encryption key; read each native key and compare actual decoded values, not raw encrypted live quantities. No writes/destination transfer done. 33354 nonuniform native LCD pixels.
+This is a cold resident-prewarm diagnostic, not proof of uninterrupted travel, no production pin is widened. Keep candidate private; R30 exact build still unresolved.

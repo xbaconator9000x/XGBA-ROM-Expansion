@@ -1,0 +1,219 @@
+diff --git a/data/maps/LittlerootTown/map.json b/data/maps/LittlerootTown/map.json
+index 1e91f8cf..930afd02 100644
+--- a/data/maps/LittlerootTown/map.json
++++ b/data/maps/LittlerootTown/map.json
+@@ -128,6 +128,20 @@
+       "trainer_sight_or_berry_tree_id": "0",
+       "script": "0x0",
+       "flag": "FLAG_HIDE_LITTLEROOT_TOWN_BIRCH"
++    },
++    {
++      "local_id": "LOCALID_LITTLEROOT_XGBA_TARDIS",
++      "graphics_id": "OBJ_EVENT_GFX_XGBA_TARDIS",
++      "x": 2,
++      "y": 16,
++      "elevation": 3,
++      "movement_type": "MOVEMENT_TYPE_FACE_DOWN",
++      "movement_range_x": 0,
++      "movement_range_y": 0,
++      "trainer_type": "TRAINER_TYPE_NONE",
++      "trainer_sight_or_berry_tree_id": "0",
++      "script": "LittlerootTown_EventScript_XgbaTardis",
++      "flag": "0"
+     }
+   ],
+   "warp_events": [
+diff --git a/data/maps/LittlerootTown/scripts.inc b/data/maps/LittlerootTown/scripts.inc
+index 6a2c6af4..8bd5e51c 100644
+--- a/data/maps/LittlerootTown/scripts.inc
++++ b/data/maps/LittlerootTown/scripts.inc
+@@ -1014,3 +1014,75 @@ LittlerootTown_Text_BirchSomethingToShowYouAtLab:
+ 	.string "I have something to show you.\n"
+ 	.string "Let's go to my LAB.$"
+ 
++
++@ Direct all-destination TARDIS menu.
++LittlerootTown_EventScript_XgbaTardis::
++	lock
++	msgbox XgbaTardisDirectIntro, MSGBOX_DEFAULT
++	closemessage
++	dynmultichoice 0, 0, FALSE, 6, 0, DYN_MULTICHOICE_CB_NONE, XgbaTardisDirectRoute1, XgbaTardisDirectRoute3, XgbaTardisDirectRoute4, XgbaTardisDirectRoute5, XgbaTardisDirectRoute6, XgbaTardisDirectRoute7, XgbaTardisDirectCancel
++	goto_if_eq VAR_RESULT, 0, XgbaTardisDirectChoose1
++	goto_if_eq VAR_RESULT, 1, XgbaTardisDirectChoose3
++	goto_if_eq VAR_RESULT, 2, XgbaTardisDirectChoose4
++	goto_if_eq VAR_RESULT, 3, XgbaTardisDirectChoose5
++	goto_if_eq VAR_RESULT, 4, XgbaTardisDirectChoose6
++	goto_if_eq VAR_RESULT, 5, XgbaTardisDirectChoose7
++	goto XgbaTardisDirectExit
++XgbaTardisDirectChoose1::
++	setvar VAR_0x8000, 1
++	goto XgbaTardisDirectConfirm
++XgbaTardisDirectChoose3::
++	setvar VAR_0x8000, 3
++	goto XgbaTardisDirectConfirm
++XgbaTardisDirectChoose4::
++	setvar VAR_0x8000, 4
++	goto XgbaTardisDirectConfirm
++XgbaTardisDirectChoose5::
++	setvar VAR_0x8000, 5
++	goto XgbaTardisDirectConfirm
++XgbaTardisDirectChoose6::
++	setvar VAR_0x8000, 6
++	goto XgbaTardisDirectConfirm
++XgbaTardisDirectChoose7::
++	setvar VAR_0x8000, 7
++	goto XgbaTardisDirectConfirm
++XgbaTardisDirectConfirm::
++	msgbox XgbaTardisDirectConfirmText, MSGBOX_YESNO
++	goto_if_eq VAR_RESULT, YES, XgbaTardisDirectRequest
++	goto XgbaTardisDirectExit
++XgbaTardisDirectRequest::
++	closemessage
++	callnative XgbaTardisReturnRequest
++	goto_if_eq VAR_RESULT, 0, XgbaTardisDirectUnavailable
++	msgbox XgbaTardisDirectReady, MSGBOX_DEFAULT
++	goto XgbaTardisDirectExit
++XgbaTardisDirectUnavailable::
++	msgbox XgbaTardisDirectUnavailableText, MSGBOX_DEFAULT
++XgbaTardisDirectExit::
++	closemessage
++	release
++	end
++XgbaTardisDirectIntro:
++	.string "The phonebox hums...\p"
++	.string "Where would you like to go?$"
++XgbaTardisDirectConfirmText:
++	.string "Travel to this world?$"
++XgbaTardisDirectReady:
++	.string "The phonebox hums...$"
++XgbaTardisDirectUnavailableText:
++	.string "This destination is not ready.\n"
++	.string "Your adventure is safe.$"
++XgbaTardisDirectRoute1:
++	.string "Past: Kanto$"
++XgbaTardisDirectRoute3:
++	.string "Future: Kanto$"
++XgbaTardisDirectRoute4:
++	.string "Dimension: Borrius$"
++XgbaTardisDirectRoute5:
++	.string "Dimension: Talrega$"
++XgbaTardisDirectRoute6:
++	.string "Dimension: Kanto$"
++XgbaTardisDirectRoute7:
++	.string "Home: Johto$"
++XgbaTardisDirectCancel:
++	.string "Cancel$"
+diff --git a/include/constants/event_objects.h b/include/constants/event_objects.h
+index af305e85..4ce17c09 100644
+--- a/include/constants/event_objects.h
++++ b/include/constants/event_objects.h
+@@ -413,6 +413,7 @@ enum
+     OBJ_EVENT_GFX_PUSHABLE_BOULDER_FRLG,
+     OBJ_EVENT_GFX_CUTTABLE_TREE_FRLG,
+     OBJ_EVENT_GFX_BREAKABLE_ROCK_FRLG,
++    OBJ_EVENT_GFX_XGBA_TARDIS,
+     NUM_OBJ_EVENT_GFX,
+ };
+ 
+@@ -612,6 +613,7 @@ enum
+ #define OBJ_EVENT_PAL_TAG_NEON_LIGHT              0x8004
+ // Not a real OW palette tag; used for the white flash applied to followers
+ #define OBJ_EVENT_PAL_TAG_WHITE                   (OBJ_EVENT_PAL_TAG_NONE - 1)
++#define OBJ_EVENT_PAL_TAG_XGBA_TARDIS             0x116B
+ #define OBJ_EVENT_PAL_TAG_NONE                    0x11FF
+ 
+ // This + localId is used as the tileTag
+diff --git a/src/data/object_events/object_event_graphics.h b/src/data/object_events/object_event_graphics.h
+index 4e53633c..b8ee9972 100755
+--- a/src/data/object_events/object_event_graphics.h
++++ b/src/data/object_events/object_event_graphics.h
+@@ -633,3 +633,6 @@ const u16 gObjectEventPic_PidgeyOld[] = INCGFX_U16("graphics/object_events/pics/
+ const u16 gObjectEventPic_ClefairyOld[] = INCGFX_U16("graphics/object_events/pics/pokemon_old/clefairy.png", ".4bpp", "-mwidth 2 -mheight 2");
+ 
+ #endif // IS_FRLG
++
++const u32 gObjectEventPic_XgbaTardis[] = INCGFX_U32("graphics/object_events/pics/misc/xgba_tardis.png", ".4bpp");
++const u16 gObjectEventPal_XgbaTardis[] = INCGFX_U16("graphics/object_events/palettes/xgba_tardis.pal", ".gbapal");
+diff --git a/src/data/object_events/object_event_graphics_info.h b/src/data/object_events/object_event_graphics_info.h
+index d1bb7adf..3087a506 100755
+--- a/src/data/object_events/object_event_graphics_info.h
++++ b/src/data/object_events/object_event_graphics_info.h
+@@ -7225,3 +7225,13 @@ const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_SSAnne = {
+ };
+ 
+ #endif // IS_FRLG
++
++const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_XgbaTardis = {
++    .tileTag = TAG_NONE, .paletteTag = OBJ_EVENT_PAL_TAG_XGBA_TARDIS,
++    .reflectionPaletteTag = OBJ_EVENT_PAL_TAG_NONE, .size = 512,
++    .width = 32, .height = 32, .paletteSlot = PALSLOT_NPC_1,
++    .shadowSize = SHADOW_SIZE_S, .inanimate = TRUE, .compressed = FALSE,
++    .tracks = TRACKS_NONE, .oam = &gObjectEventBaseOam_32x32,
++    .subspriteTables = sOamTables_32x32, .anims = sAnimTable_Inanimate,
++    .images = sPicTable_XgbaTardis, .affineAnims = gDummySpriteAffineAnimTable,
++};
+diff --git a/src/data/object_events/object_event_graphics_info_pointers.h b/src/data/object_events/object_event_graphics_info_pointers.h
+index 90b888e6..ab2c1a9f 100755
+--- a/src/data/object_events/object_event_graphics_info_pointers.h
++++ b/src/data/object_events/object_event_graphics_info_pointers.h
+@@ -339,6 +339,7 @@ extern const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_Ruby;
+ extern const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_Sapphire;
+ extern const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_OldAmber;
+ extern const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_GymSign;
++extern const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_XgbaTardis;
+ extern const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_Sign;
+ extern const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_TrainerTips;
+ extern const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_Clipboard;
+@@ -403,6 +404,7 @@ extern const struct ObjectEventGraphicsInfo gObjectEventGraphicsInfo_ApricornTre
+ 
+ const struct ObjectEventGraphicsInfo *const gObjectEventGraphicsInfoPointers[NUM_OBJ_EVENT_GFX] = {
+     [OBJ_EVENT_GFX_BRENDAN_NORMAL] =           &gObjectEventGraphicsInfo_BrendanNormal,
++    [OBJ_EVENT_GFX_XGBA_TARDIS]               = &gObjectEventGraphicsInfo_XgbaTardis,
+     [OBJ_EVENT_GFX_BRENDAN_MACH_BIKE] =        &gObjectEventGraphicsInfo_BrendanMachBike,
+     [OBJ_EVENT_GFX_BRENDAN_SURFING] =          &gObjectEventGraphicsInfo_BrendanSurfing,
+     [OBJ_EVENT_GFX_BRENDAN_FIELD_MOVE] =       &gObjectEventGraphicsInfo_BrendanFieldMove,
+diff --git a/src/data/object_events/object_event_pic_tables.h b/src/data/object_events/object_event_pic_tables.h
+index 612f3b68..759c4e60 100755
+--- a/src/data/object_events/object_event_pic_tables.h
++++ b/src/data/object_events/object_event_pic_tables.h
+@@ -2494,3 +2494,7 @@ static const struct SpriteFrameImage sPicTable_MomFrlg[] = {
+ };
+ 
+ #endif // IS_FRLG
++
++static const struct SpriteFrameImage sPicTable_XgbaTardis[] = {
++    overworld_frame(gObjectEventPic_XgbaTardis, 4, 4, 0),
++};
+diff --git a/src/event_object_movement.c b/src/event_object_movement.c
+index 04c72346..f8fd120f 100644
+--- a/src/event_object_movement.c
++++ b/src/event_object_movement.c
+@@ -511,6 +511,7 @@ static const struct SpritePalette sObjectEventSpritePalettes[] = {
+     {gObjectEventPal_QuintyPlump,           OBJ_EVENT_PAL_TAG_QUINTY_PLUMP},
+     {gObjectEventPal_QuintyPlumpReflection, OBJ_EVENT_PAL_TAG_QUINTY_PLUMP_REFLECTION},
+     {gObjectEventPal_Truck,                 OBJ_EVENT_PAL_TAG_TRUCK},
++    {gObjectEventPal_XgbaTardis,             OBJ_EVENT_PAL_TAG_XGBA_TARDIS},
+     {gObjectEventPal_Vigoroth,              OBJ_EVENT_PAL_TAG_VIGOROTH},
+     {gObjectEventPal_EnemyZigzagoon,        OBJ_EVENT_PAL_TAG_ZIGZAGOON},
+     {gObjectEventPal_May,                   OBJ_EVENT_PAL_TAG_MAY},
+diff --git a/src/xgba_tardis_return.c b/src/xgba_tardis_return.c
+new file mode 100644
+index 00000000..483bde35
+--- /dev/null
++++ b/src/xgba_tardis_return.c
+@@ -0,0 +1,15 @@
++#include "global.h"
++#include "event_data.h"
++#define XGBA_REG(n) (*(volatile u32 *)(0x04ff8040u + (n)))
++void XgbaTardisReturnRequest(void)
++{
++    u32 target = gSpecialVar_0x8000;
++    gSpecialVar_Result = 0;
++    if (target < 1 || target > 7 || target == 2)
++        return;
++    if (XGBA_REG(0) != 0x54415244u || XGBA_REG(4) != 1 || !(XGBA_REG(8) & (1u << target)))
++        return;
++    XGBA_REG(12) = target;
++    XGBA_REG(16) = 1;
++    gSpecialVar_Result = XGBA_REG(20) == 1;
++}

@@ -106,3 +106,24 @@ target_include_directories(xgba-tardis-direct-probe PRIVATE
     "${XGBA_ROOT}/integration/mgba"
     "${XGBA_MGBA_CHECKOUT}/include"
     "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+add_executable(xgba-tardis-coordinator "${XGBA_ROOT}/integration/mgba/xgba_tardis_coordinator.c")
+target_link_libraries(xgba-tardis-coordinator PRIVATE mgba)
+target_compile_definitions(xgba-tardis-coordinator PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-coordinator PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# Scoped H&S live bag projection test; requires private diagnostic fixture.
+add_executable(xgba-tardis-hns-bag-native-probe "${XGBA_ROOT}/tests/xgba_tardis_hns_bag_native_probe.c")
+target_link_libraries(xgba-tardis-hns-bag-native-probe PRIVATE mgba)
+target_compile_definitions(xgba-tardis-hns-bag-native-probe PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-hns-bag-native-probe PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+add_executable(xgba-tardis-fr-bag-native-probe "${XGBA_ROOT}/tests/xgba_tardis_fr_bag_native_probe.c")
+target_link_libraries(xgba-tardis-fr-bag-native-probe PRIVATE mgba)
+target_compile_definitions(xgba-tardis-fr-bag-native-probe PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-fr-bag-native-probe PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# Developer witness: actual same-mounted FR diagnostic first-arrival, private inputs.
+add_executable(xgba-tardis-fr-first-live-probe "${XGBA_ROOT}/tests/xgba_tardis_fr_first_live_probe.c")
+target_link_libraries(xgba-tardis-fr-first-live-probe PRIVATE mgba)
+target_compile_definitions(xgba-tardis-fr-first-live-probe PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-fr-first-live-probe PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")

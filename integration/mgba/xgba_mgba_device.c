@@ -211,6 +211,7 @@ int XgbaTardisTake(struct XgbaGbaDevice *d, struct XgbaTardisRequest *out)
 
 static int tardis_load(struct XgbaGbaDevice *d, uint32_t address, uint32_t *value)
 {
+    if (address == XGBA_TARDIS_REG_WALK_STATUS && d->tardis_walk_enabled) { *value = 0x57414c00u | d->tardis_walk_phase; return 1; }
     if (d->tardis_state == XGBA_TARDIS_DISABLED) return 0;
     uint32_t v;
     switch (address) {
@@ -227,6 +228,11 @@ static int tardis_load(struct XgbaGbaDevice *d, uint32_t address, uint32_t *valu
 
 static int tardis_store(struct XgbaGbaDevice *d, uint32_t address, uint32_t value)
 {
+    if (address == XGBA_TARDIS_REG_WALK_ACK && d->tardis_walk_enabled) {
+        if (value == 1 && d->tardis_walk_phase < 2) d->tardis_inside = 1;
+        if (value == 0 && d->tardis_walk_phase != 1) { d->tardis_inside = 0; d->tardis_walk_phase = 0; }
+        return 1;
+    }
     if (d->tardis_state == XGBA_TARDIS_DISABLED) return 0;
     if (address != XGBA_TARDIS_REG_TARGET && address != XGBA_TARDIS_REG_COMMAND) return 0;
     if (d->tardis_state != XGBA_TARDIS_ARMED) return 1; /* duplicate rejected, status unchanged */

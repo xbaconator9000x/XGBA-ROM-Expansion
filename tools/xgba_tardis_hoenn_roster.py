@@ -16,7 +16,7 @@ BOX_START=4; BOX_COUNT=14; BOX_SLOTS=30; BOX_RECORD=80
 BOX_END=BOX_START+BOX_COUNT*BOX_SLOTS*BOX_RECORD
 COMMON_SPECIES={152:(13,(33,45)),155:(11,(33,43,52,53)),158:(12,(10,43))}
 COMMON_MOVE_PP={10:35,33:35,43:30,45:40,52:25,53:15}
-HNS_NEW_BARK_MET=63; EE_FOREIGN_MET=209 # EE MAPSEC_NONE, not METEOR_FALLS (63)
+HNS_NEW_BARK_MET=63; EE_PALLET_MET=88; EE_FOREIGN_MET=209 # EE MAPSEC_NONE, not METEOR_FALLS (63)
 STORAGE_SIZE=34144; FUSION_START=STORAGE_SIZE-400
 HNS_ACCEPTED='59b0e3e29f840a172a64b0b8a07487cbae5858c013087ec999d4e8a568065e03'
 EE_ACCEPTED='59105fe3458e1cc1d2c305bb4a4b8ebe47270261615f06dbf21350b3c1f64761'
@@ -27,48 +27,66 @@ class Roster:
     party:tuple[bytes,...]
     boxes:tuple[bytes,...]
 
-def validate_mon(raw,boxed=False):
+def validate_mon(raw,boxed=False,*,allow_pallet=False,allow_ee_pallet=False):
     if len(raw)!=(80 if boxed else 100):raise ValueError('Wrong native Pokémon record size')
     pid,ot,b=unpack_record(raw if not boxed else raw+bytes(20))
     g,a,e,m=(b[k] for k in 'GAEM')
+    if allow_ee_pallet and u16(g,0)&2047==252:
+        from xgba_tardis_ee_custody import treecko_id
+        return treecko_id(raw)
+    supported=COMMON_SPECIES
+    if allow_pallet and m[1]==20:supported={**COMMON_SPECIES,1:(13,(33,45,72,77,202,331))}
+    elif allow_ee_pallet and m[1]==EE_PALLET_MET and u16(m,2)&0x7ff==5|(4<<7):supported={**COMMON_SPECIES,1:(13,(33,45,72,77,202,331))}
+    elif allow_pallet and m[1]==31 and boxed:supported={**COMMON_SPECIES,16:(1,(33,))}
     common_chars(raw[8:18]);common_chars(raw[20:27])
     # Reviewed common native IDs and packed encoding. Refuse unreviewed
     # species, move, held item, expansion flags, egg, mail, status, ball.
-    if raw[18]!=2 or raw[19]!=2 or raw[27]&0xf0 or u16(raw,30)&0xc000 or u16(g,0)&2047 not in COMMON_SPECIES or u16(g,2) or u32(g,4)>>29 or u16(g,10)&63!=1 or u16(g,10)>>14 or u16(m,2)>>11&15 or u32(m,4)>>30 or u32(m,8)&0x78000000:raise ValueError('Unreviewed Pokémon metadata')
-    typ,allowed_moves=COMMON_SPECIES[u16(g,0)&2047]
+    if raw[18]!=2 or raw[19]!=2 or raw[27]&0xf0 or u16(raw,30)&0xc000 or u16(g,0)&2047 not in supported or u16(g,2) or u32(g,4)>>29 or u16(g,10)&63!=1 or u16(g,10)>>14 or u16(m,2)>>11&15 or u32(m,4)>>30 or u32(m,8)&0x78000000:raise ValueError('Unreviewed Pokémon metadata')
+    typ,allowed_moves=supported[u16(g,0)&2047]
     if u16(g,0)>>11!=typ:raise ValueError('Unreviewed tera type ID')
     moves=struct.unpack_from('<4H',a)
     if any(x and x not in allowed_moves for x in moves) or not moves[0] or len({x for x in moves if x})!=sum(bool(x) for x in moves):raise ValueError('Unreviewed moves')
     for i,(move,pp) in enumerate(zip(moves,a[8:])):
         base=COMMON_MOVE_PP.get(move,0);bonus=g[8]>>(2*i)&3
+        if move in (72,202,331):
+            from xgba_tardis_fr_custody import starter_moves,MEGA_FULL,GIGA_FULL,BULLET_FULL
+            if boxed or u16(g,0)&2047!=1 or g[8]:raise ValueError('Unreviewed starter move projection')
+            mode='hns' if allow_pallet else 'ee';starter_moves(a,mode,raw[84]);base={72:MEGA_FULL,202:GIGA_FULL,331:BULLET_FULL}[move][mode]
+        if move==77:
+            from xgba_tardis_fr_custody import starter_moves
+            if boxed or u16(g,0)&2047!=1 or g[8]:raise ValueError('Unreviewed Poison Powder projection')
+            starter_moves(a,'hns' if allow_pallet else 'ee',raw[84]);base=35
         if pp>base+base*bonus//5 or (not move and bonus):raise ValueError('Unreviewed PP or PP bonus')
     if not boxed:
         hp,maxhp,*_=struct.unpack_from('<7H',raw,86)
         if u32(raw,80) or not 1<=raw[84]<=100 or raw[85]!=255 or not maxhp or hp>maxhp or u16(raw,30)&0x3fff!=maxhp-hp:raise ValueError('Unsupported party condition or HP')
     return pid,ot
 
-def validate_roster(r):
-    if not 1<=len(r.party)<=6 or len(r.boxes)!=BOX_COUNT*BOX_SLOTS:raise ValueError('Invalid party or storage capacity')
-    ids=[validate_mon(m) for m in r.party]+[validate_mon(m,True) for m in r.boxes if m!=bytes(80)]
+def validate_roster(r,*,allow_pallet=False,allow_ee_pallet=False):
+    if not 0<=len(r.party)<=6 or len(r.boxes)!=BOX_COUNT*BOX_SLOTS or (not r.party and any(m!=bytes(80) for m in r.boxes)):raise ValueError('Invalid party or storage capacity')
+    ids=[validate_mon(m,allow_pallet=allow_pallet,allow_ee_pallet=allow_ee_pallet) for m in r.party]+[validate_mon(m,True,allow_pallet=allow_pallet,allow_ee_pallet=allow_ee_pallet) for m in r.boxes if m!=bytes(80)]
     if len(ids)!=len(set(ids)):raise ValueError('Duplicate trainer/personality identity; refuse ambiguous ownership')
     return len(ids)
 
 def read_roster(raw,mode):
     layout,count,party=SCHEMAS[mode];generation,s=checked_sections(raw,layout);b=s[1];n=raw[b+count]
-    if not 1<=n<=6:raise ValueError('Expected occupied native party')
+    if not 0<=n<=6:raise ValueError('Invalid native party count')
     storage=b''.join(raw[s[i]:s[i]+layout[i][1]] for i in range(5,14))
     if len(storage)!=STORAGE_SIZE or storage[0]>=BOX_COUNT or any(storage[FUSION_START:]):raise ValueError('Unreviewed fusion storage or geometry')
     # Empty trailing party records may contain engine scratch; they are not
     # projected as owned Pokémon. An occupied flag is ambiguous and refused.
     if any(raw[b+party+100*i+19]&7 for i in range(n,6)):raise ValueError('Occupied record outside party count')
     roster=Roster(tuple(raw[b+party+100*i:b+party+100*(i+1)] for i in range(n)),tuple(storage[i:i+80] for i in range(BOX_START,BOX_END,80)))
-    validate_roster(roster);return roster
+    validate_roster(roster,allow_pallet=mode=='hns',allow_ee_pallet=mode=='ee');return roster
 
 def write_roster(raw,mode,expected,replacement):
     # The caller must explicitly authenticate the previous native projection.
     # Never erase a different local party/box roster.
     if read_roster(raw,mode)!=expected:raise ValueError('Unexpected destination ownership; abort')
-    validate_roster(replacement)
+    validate_roster(replacement,allow_pallet=mode=='hns',allow_ee_pallet=mode=='ee')
+    # An exact already-native projection is a no-op. Preserve native empty
+    # party scratch/tails and checksums rather than normalizing unrelated bytes.
+    if replacement==expected:return raw
     layout,count,party=SCHEMAS[mode];generation,s=checked_sections(raw,layout);b=s[1]
     out=bytearray(raw);out[b+count]=len(replacement.party)
     out[b+party:b+party+600]=b''.join(replacement.party)+bytes(100*(6-len(replacement.party)))
@@ -186,6 +204,7 @@ def restore_johto_origins(original,destination):
     validate_roster(original);validate_roster(destination)
     def owned(r):return {validate_mon(m,len(m)==80):met_location(m) for m in (*r.party,*r.boxes) if m!=bytes(80)}
     provenance=owned(original)
+    if not provenance and not owned(destination):return original
     if set(provenance)!=set(owned(destination)) or set(provenance.values())!={HNS_NEW_BARK_MET} or set(owned(destination).values())!={EE_FOREIGN_MET}:raise ValueError('Unknown or mutated origin or identity')
     return Roster(tuple(replace_met(r,EE_FOREIGN_MET,HNS_NEW_BARK_MET) for r in destination.party),
         tuple(r if r==bytes(80) else replace_met(r,EE_FOREIGN_MET,HNS_NEW_BARK_MET) for r in destination.boxes))

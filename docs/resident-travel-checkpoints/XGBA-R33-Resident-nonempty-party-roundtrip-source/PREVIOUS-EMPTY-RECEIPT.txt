@@ -1,0 +1,11 @@
+native saved checkpoint SHA256=72df9db1722a1e6d662b4a0a4d312fa1267d95df224a72f01b7dc4be0bf5e612
+native saved checkpoint SHA256=56f6c2253f283e3fd544d65282d902bf797bdf44c4d0bd20f301172afe109123
+PASS destination native Pallet prewarmed once, BEFORE beginning source route
+native saved checkpoint SHA256=33c2b5318ab87b329ae3f13d9f7dbe0f8beb18312d6711d3e416d86fd16fa7ba
+PASS authenticated native request target=1 generation=1
+SHARED FR escrowed incompatible records=0
+PASS resident H&S -> FR committed exact native Flash, RAM writes=24, boot/reset=0
+FR projected SHA256=a7934f1d266167ba00481c33de45914fda1c4e69c6f63c268509b668272a6245
+PASS authenticated native request target=7 generation=2
+H&S returned exact native Flash SHA256=33c2b5318ab87b329ae3f13d9f7dbe0f8beb18312d6711d3e416d86fd16fa7ba
+PASS two actual authenticated guest requests, both resident contexts unchanged; H&S->FR->H&S; no title/reset/Continue during trips
