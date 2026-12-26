@@ -1,0 +1,50 @@
+step - 300
+step Start 1
+step - 30
+tap A 1
+step - 180
+tap A 8
+step - 600
+tap A 12
+step - 600
+tap B 6
+step - 100
+shot field.ppm
+dump field.bin
+step Right 96
+step - 300
+step Left 96
+step - 300
+step Right 96
+step - 300
+shot encounter.ppm
+tap B 8
+step - 180
+shot ready.ppm
+dump ready.bin
+step A 8
+step - 60
+shot moves.ppm
+dump before.bin
+step A 8
+step - 180
+shot hit.ppm
+dump hit.bin
+tap A 4
+step - 300
+shot turn.ppm
+dump turn.bin
+step A 8
+step - 60
+step Right 8
+step - 40
+shot growl-select.ppm
+step A 8
+step - 160
+shot growl.ppm
+dump growl.bin
+tap A 4
+step - 300
+shot growl-turn.ppm
+dump growl-turn.bin
+quit
