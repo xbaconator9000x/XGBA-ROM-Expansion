@@ -1,0 +1,503 @@
+{
+  "format": "xgba-d-dialogue-v1",
+  "sections": [
+    {
+      "id": "Greeting",
+      "lines": [
+        {
+          "text": "Hey!",
+          "end": "p"
+        },
+        {
+          "text": "You!",
+          "end": "p"
+        },
+        {
+          "text": "Yeah, you! With the face!",
+          "end": "p"
+        },
+        {
+          "text": "Boy, am I glad to see you.",
+          "end": "n"
+        },
+        {
+          "text": "Been lookin' all over for you.",
+          "end": "p"
+        },
+        {
+          "text": "Just landed a minute ago, actually.",
+          "end": "p"
+        },
+        {
+          "text": "My timing?",
+          "end": "n"
+        },
+        {
+          "text": "Completely intentional.",
+          "end": "p"
+        },
+        {
+          "text": "The Name's D.",
+          "end": "n"
+        },
+        {
+          "text": "Short for the professor.",
+          "end": "p"
+        },
+        {
+          "text": "Don't worry about it.",
+          "end": "p"
+        },
+        {
+          "text": "C'mere a minute.",
+          "end": "n"
+        },
+        {
+          "text": "Got somethin' to show ya.",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "Box",
+      "lines": [
+        {
+          "text": "Pretty neat, huh?",
+          "end": "n"
+        },
+        {
+          "text": "It's a phonebox.",
+          "end": "p"
+        },
+        {
+          "text": "Terrible for making phone calls.",
+          "end": "p"
+        },
+        {
+          "text": "Outstanding for everything else.",
+          "end": "p"
+        },
+        {
+          "text": "I've been poking around the",
+          "end": "n"
+        },
+        {
+          "text": "multiverse.",
+          "end": "p"
+        },
+        {
+          "text": "This particular reality?",
+          "end": "p"
+        },
+        {
+          "text": "It's got some seriously impressive stuff",
+          "end": "n"
+        },
+        {
+          "text": "going on.",
+          "end": "p"
+        },
+        {
+          "text": "Creatures that can bend time,",
+          "end": "n"
+        },
+        {
+          "text": "space, reality itself.",
+          "end": "l"
+        },
+        {
+          "text": "Absolutely bonkers stuff.",
+          "end": "p"
+        },
+        {
+          "text": "Problem is, there's a lot of reality to",
+          "end": "n"
+        },
+        {
+          "text": "go around, and only one of me.",
+          "end": "p"
+        },
+        {
+          "text": "Technically.",
+          "end": "p"
+        },
+        {
+          "text": "That's where you come in, my guy!",
+          "end": "p"
+        },
+        {
+          "text": "How'd you like to help me out?",
+          "end": "p"
+        },
+        {
+          "text": "Wouldn't you like the chance to see",
+          "end": "n"
+        },
+        {
+          "text": "the future, the past, or even",
+          "end": "l"
+        },
+        {
+          "text": "the fu-past?",
+          "end": "p"
+        },
+        {
+          "text": "...Still workshopping the last one.",
+          "end": "n"
+        },
+        {
+          "text": "Don't judge me.",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "Research",
+      "lines": [
+        {
+          "text": "All you've gotta do is hop in the box,",
+          "end": "n"
+        },
+        {
+          "text": "pick somewhere, and go exploring!",
+          "end": "p"
+        },
+        {
+          "text": "Catch stuff, meet people, see what",
+          "end": "n"
+        },
+        {
+          "text": "makes their world tick.",
+          "end": "p"
+        },
+        {
+          "text": "Science!",
+          "end": "p"
+        },
+        {
+          "text": "Now, here's where it gets a little weird.",
+          "end": "p"
+        },
+        {
+          "text": "When you show up, you might find",
+          "end": "n"
+        },
+        {
+          "text": "that some people seem really",
+          "end": "l"
+        },
+        {
+          "text": "familiar with you.",
+          "end": "p"
+        },
+        {
+          "text": "Weirdly so, you might say.",
+          "end": "p"
+        },
+        {
+          "text": "Thats normal. Don't worry about",
+          "end": "n"
+        },
+        {
+          "text": "that. As far as they're concerned,",
+          "end": "l"
+        },
+        {
+          "text": "you're someone who already",
+          "end": "l"
+        },
+        {
+          "text": "belongs there.",
+          "end": "p"
+        },
+        {
+          "text": "Some lady might call you her kid.",
+          "end": "n"
+        },
+        {
+          "text": "She'll have memories of squeezing",
+          "end": "l"
+        },
+        {
+          "text": "you out and raising you and",
+          "end": "l"
+        },
+        {
+          "text": "all that fun stuff.",
+          "end": "p"
+        },
+        {
+          "text": "Don't worry about it.",
+          "end": "n"
+        },
+        {
+          "text": "That's fine. Good, actually.",
+          "end": "l"
+        },
+        {
+          "text": "It means everything is working",
+          "end": "l"
+        },
+        {
+          "text": "as intended.",
+          "end": "p"
+        },
+        {
+          "text": "You're still you.",
+          "end": "n"
+        },
+        {
+          "text": "They just won't know the difference.",
+          "end": "p"
+        },
+        {
+          "text": "Don't think about it too hard.",
+          "end": "p"
+        },
+        {
+          "text": "Just try to blend in.",
+          "end": "p"
+        },
+        {
+          "text": "Be cool, my guy.",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "Farewell",
+      "lines": [
+        {
+          "text": "Anyway, the box is yours to use",
+          "end": "n"
+        },
+        {
+          "text": "whenever you want.",
+          "end": "p"
+        },
+        {
+          "text": "Just don't press anything marked",
+          "end": "n"
+        },
+        {
+          "text": "'do not press'.",
+          "end": "p"
+        },
+        {
+          "text": "Or do.",
+          "end": "p"
+        },
+        {
+          "text": "What do I care?",
+          "end": "n"
+        },
+        {
+          "text": "I'm not your mother.",
+          "end": "p"
+        },
+        {
+          "text": "Probably.",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "Again",
+      "lines": [
+        {
+          "text": "Sup.",
+          "end": "p"
+        },
+        {
+          "text": "Seen anything that makes you",
+          "end": "n"
+        },
+        {
+          "text": "question the fundamental nature",
+          "end": "l"
+        },
+        {
+          "text": "of existance?",
+          "end": "p"
+        },
+        {
+          "text": "Cool.",
+          "end": "p"
+        },
+        {
+          "text": "Now get back out there!",
+          "end": "p"
+        },
+        {
+          "text": "There's nothing more to say.",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "JohtoIntro",
+      "lines": [
+        {
+          "text": "It's a strange phonebox!",
+          "end": "n"
+        },
+        {
+          "text": "It looks bigger on the inside...",
+          "end": "p"
+        },
+        {
+          "text": "It lists unnecessarily complicated",
+          "end": "n"
+        },
+        {
+          "text": "instructions for how to travel",
+          "end": "l"
+        },
+        {
+          "text": "through space, time, and even",
+          "end": "l"
+        },
+        {
+          "text": "other dimensions!",
+          "end": "p"
+        },
+        {
+          "text": "When you squint, you realise that",
+          "end": "n"
+        },
+        {
+          "text": "these instructions boil down to",
+          "end": "l"
+        },
+        {
+          "text": "pressing a single button.",
+          "end": "p"
+        },
+        {
+          "text": "Convenient!",
+          "end": "p"
+        },
+        {
+          "text": "Where would you like to go?",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "SharedIntro",
+      "lines": [
+        {
+          "text": "The phonebox hums...",
+          "end": "p"
+        },
+        {
+          "text": "Where would you like to go?",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "Confirm",
+      "lines": [
+        {
+          "text": "Travel to this world?",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "Unavailable",
+      "lines": [
+        {
+          "text": "This destination is not ready.",
+          "end": "n"
+        },
+        {
+          "text": "Your adventure is safe.",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "Ready",
+      "lines": [
+        {
+          "text": "The phonebox hums...",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "PastKanto",
+      "lines": [
+        {
+          "text": "Past: Kanto",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "PastHoenn",
+      "lines": [
+        {
+          "text": "Past: Hoenn",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "FutureKanto",
+      "lines": [
+        {
+          "text": "Future: Kanto",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "DimensionBorrius",
+      "lines": [
+        {
+          "text": "Dimension: Borrius",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "DimensionTalrega",
+      "lines": [
+        {
+          "text": "Dimension: Talrega",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "DimensionKanto",
+      "lines": [
+        {
+          "text": "Dimension: Kanto",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "HomeJohto",
+      "lines": [
+        {
+          "text": "Home: Johto",
+          "end": "end"
+        }
+      ]
+    },
+    {
+      "id": "Cancel",
+      "lines": [
+        {
+          "text": "Cancel",
+          "end": "end"
+        }
+      ]
+    }
+  ]
+}

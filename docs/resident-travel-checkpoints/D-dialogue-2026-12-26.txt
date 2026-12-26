@@ -1,0 +1,137 @@
+@Greeting
+Hey! ⟦NEW BOX⟧
+You! ⟦NEW BOX⟧
+Yeah, you! With the face! ⟦NEW BOX⟧
+Boy, am I glad to see you. ⟦NEW LINE⟧
+Been lookin' all over for you. ⟦NEW BOX⟧
+Just landed a minute ago, actually. ⟦NEW BOX⟧
+My timing? ⟦NEW LINE⟧
+Completely intentional. ⟦NEW BOX⟧
+The Name's D. ⟦NEW LINE⟧
+Short for the professor. ⟦NEW BOX⟧
+Don't worry about it. ⟦NEW BOX⟧
+C'mere a minute. ⟦NEW LINE⟧
+Got somethin' to show ya. ⟦END⟧
+
+@Box
+Pretty neat, huh? ⟦NEW LINE⟧
+It's a phonebox. ⟦NEW BOX⟧
+Terrible for making phone calls. ⟦NEW BOX⟧
+Outstanding for everything else. ⟦NEW BOX⟧
+I've been poking around the ⟦NEW LINE⟧
+multiverse. ⟦NEW BOX⟧
+This particular reality? ⟦NEW BOX⟧
+It's got some seriously impressive stuff ⟦NEW LINE⟧
+going on. ⟦NEW BOX⟧
+Creatures that can bend time, ⟦NEW LINE⟧
+space, reality itself. ⟦SCROLL⟧
+Absolutely bonkers stuff. ⟦NEW BOX⟧
+Problem is, there's a lot of reality to ⟦NEW LINE⟧
+go around, and only one of me. ⟦NEW BOX⟧
+Technically. ⟦NEW BOX⟧
+That's where you come in, my guy! ⟦NEW BOX⟧
+How'd you like to help me out? ⟦NEW BOX⟧
+Wouldn't you like the chance to see ⟦NEW LINE⟧
+the future, the past, or even ⟦SCROLL⟧
+the fu-past? ⟦NEW BOX⟧
+...Still workshopping the last one. ⟦NEW LINE⟧
+Don't judge me. ⟦END⟧
+
+@Research
+All you've gotta do is hop in the box, ⟦NEW LINE⟧
+pick somewhere, and go exploring! ⟦NEW BOX⟧
+Catch stuff, meet people, see what ⟦NEW LINE⟧
+makes their world tick. ⟦NEW BOX⟧
+Science! ⟦NEW BOX⟧
+Now, here's where it gets a little weird. ⟦NEW BOX⟧
+When you show up, you might find ⟦NEW LINE⟧
+that some people seem really ⟦SCROLL⟧
+familiar with you. ⟦NEW BOX⟧
+Weirdly so, you might say. ⟦NEW BOX⟧
+Thats normal. Don't worry about ⟦NEW LINE⟧
+that. As far as they're concerned, ⟦SCROLL⟧
+you're someone who already ⟦SCROLL⟧
+belongs there. ⟦NEW BOX⟧
+Some lady might call you her kid. ⟦NEW LINE⟧
+She'll have memories of squeezing ⟦SCROLL⟧
+you out and raising you and ⟦SCROLL⟧
+all that fun stuff. ⟦NEW BOX⟧
+Don't worry about it. ⟦NEW LINE⟧
+That's fine. Good, actually. ⟦SCROLL⟧
+It means everything is working ⟦SCROLL⟧
+as intended. ⟦NEW BOX⟧
+You're still you. ⟦NEW LINE⟧
+They just won't know the difference. ⟦NEW BOX⟧
+Don't think about it too hard. ⟦NEW BOX⟧
+Just try to blend in. ⟦NEW BOX⟧
+Be cool, my guy. ⟦END⟧
+
+@Farewell
+Anyway, the box is yours to use ⟦NEW LINE⟧
+whenever you want. ⟦NEW BOX⟧
+Just don't press anything marked ⟦NEW LINE⟧
+'do not press'. ⟦NEW BOX⟧
+Or do. ⟦NEW BOX⟧
+What do I care? ⟦NEW LINE⟧
+I'm not your mother. ⟦NEW BOX⟧
+Probably. ⟦END⟧
+
+@Again
+Sup. ⟦NEW BOX⟧
+Seen anything that makes you ⟦NEW LINE⟧
+question the fundamental nature ⟦SCROLL⟧
+of existance? ⟦NEW BOX⟧
+Cool. ⟦NEW BOX⟧
+Now get back out there! ⟦NEW BOX⟧
+There's nothing more to say. ⟦END⟧
+
+@JohtoIntro
+It's a strange phonebox! ⟦NEW LINE⟧
+It looks bigger on the inside... ⟦NEW BOX⟧
+It lists unnecessarily complicated ⟦NEW LINE⟧
+instructions for how to travel ⟦SCROLL⟧
+through space, time, and even ⟦SCROLL⟧
+other dimensions! ⟦NEW BOX⟧
+When you squint, you realise that ⟦NEW LINE⟧
+these instructions boil down to ⟦SCROLL⟧
+pressing a single button. ⟦NEW BOX⟧
+Convenient! ⟦NEW BOX⟧
+Where would you like to go? ⟦END⟧
+
+@SharedIntro
+The phonebox hums... ⟦NEW BOX⟧
+Where would you like to go? ⟦END⟧
+
+@Confirm
+Travel to this world? ⟦END⟧
+
+@Unavailable
+This destination is not ready. ⟦NEW LINE⟧
+Your adventure is safe. ⟦END⟧
+
+@Ready
+The phonebox hums... ⟦END⟧
+
+@PastKanto
+Past: Kanto ⟦END⟧
+
+@PastHoenn
+Past: Hoenn ⟦END⟧
+
+@FutureKanto
+Future: Kanto ⟦END⟧
+
+@DimensionBorrius
+Dimension: Borrius ⟦END⟧
+
+@DimensionTalrega
+Dimension: Talrega ⟦END⟧
+
+@DimensionKanto
+Dimension: Kanto ⟦END⟧
+
+@HomeJohto
+Home: Johto ⟦END⟧
+
+@Cancel
+Cancel ⟦END⟧
