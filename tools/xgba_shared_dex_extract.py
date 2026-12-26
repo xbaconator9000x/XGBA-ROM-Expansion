@@ -136,9 +136,9 @@ def union(fr,gg,output,*,heart_soul=None,monomyth=None,radical_red=None,unbound=
         check(not a.keys()&pages.keys(),'origin namespace collision')
         a.update(pages);audit['origins'].append(profile);audit['definitions']+=profile['species']
     if include_items:
-        from xgba_shared_item_catalogue import extract as extract_items,FR_ID,GG_ID,RR_ID,HNS_ID
+        from xgba_shared_item_catalogue import extract as extract_items,FR_ID,GG_ID,RR_ID,HNS_ID,EE_ID,UB_ID,OD_ID
         audit['item_origins']=[];audit['item_definitions']=0
-        for donor,origin in ((fr,FR_ID),(gg,GG_ID),(heart_soul,HNS_ID),(radical_red,RR_ID)):
+        for donor,origin in ((fr,FR_ID),(gg,GG_ID),(heart_soul,HNS_ID),(radical_red,RR_ID),(unbound,UB_ID),(emerald_expansion,EE_ID),(odyssey,OD_ID)):
             if donor is None:continue
             pages,profile=extract_items(donor,origin,packed)
             check(not a.keys()&pages.keys(),'item origin namespace collision')

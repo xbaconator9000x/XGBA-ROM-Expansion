@@ -2,7 +2,7 @@ import json,os,sys,tempfile,unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from xgba_shared_dex_extract import packed,union
-from xgba_shared_item_catalogue import extract,digest,FR_ID,GG_ID,RR_ID,HNS_ID
+from xgba_shared_item_catalogue import extract,digest,FR_ID,GG_ID,RR_ID,HNS_ID,EE_ID,UB_ID,OD_ID
 from xgba_shared_species_store import load
 from xgba_resource_sidecar import iter_resource_chunks
 from xgba_foreign_rr_battle_diagnostic import decode_smol
@@ -19,7 +19,7 @@ class SharedItems(unittest.TestCase):
     @unittest.skipUnless(all(os.getenv(v) for v in INPUTS),'exact eight owned donors required')
     def test_eight_origin_union_with_items(self):
         fr,gg,hs,mono,rr,ub,ee,od=(Path(os.environ[v]).read_bytes() for v in INPUTS)
-        by_origin={FR_ID:fr,GG_ID:gg,HNS_ID:hs,RR_ID:rr}
+        by_origin={FR_ID:fr,GG_ID:gg,HNS_ID:hs,RR_ID:rr,EE_ID:ee,UB_ID:ub,OD_ID:od}
         hashes={k:digest(v) for k,v in by_origin.items()}
         decoder=os.getenv('XGBA_SMOL_DECODER')
         seen=set();n=0
@@ -27,14 +27,14 @@ class SharedItems(unittest.TestCase):
             p,audit=union(fr,gg,Path(tmp)/'catalogue',heart_soul=hs,monomyth=mono,radical_red=rr,
                 unbound=ub,emerald_expansion=ee,odyssey=od,include_items=True)
             self.assertEqual(audit['definitions'],7133)
-            self.assertEqual(audit['item_definitions'],2268)
+            self.assertEqual(audit['item_definitions'],4213)
             counts={d['origin']:(d['items'],d['held_effect_records'],d['reviewed_held_identities'],
                    d['existing_bag_rules'],d['dynamic_icons_unresolved']) for d in audit['item_origins']}
             self.assertEqual(counts,{FR_ID:(307,70,3,153,0),GG_ID:(315,78,1,0,0),
-                RR_ID:(748,340,3,0,0),HNS_ID:(898,368,3,220,108)})
+                RR_ID:(748,340,3,0,0),HNS_ID:(898,368,3,220,108),EE_ID:(873,366,3,177,108),UB_ID:(723,308,2,1,0),OD_ID:(349,90,3,3,0)})
             m=load(p);read=lambda k:b''.join(iter_resource_chunks(m,k,4096))
             defs=[json.loads(read(k)) for k in m.resources if '.item.' in k and k.endswith('.definition.json')]
-            self.assertEqual(len(defs),2268)
+            self.assertEqual(len(defs),4213)
             for d in defs:
                 rom=by_origin[d['origin']['id']]
                 self.assertEqual(d['origin']['sha256'],hashes[d['origin']['id']])
@@ -48,15 +48,15 @@ class SharedItems(unittest.TestCase):
                         if decoder and g['sha256'] not in seen:
                             self.assertEqual(len(decode_smol(Path(decoder),b,288)),288)
                             seen.add(g['sha256'])
-                    elif d['origin']['id']==HNS_ID:
+                    elif d['origin']['id'] in (HNS_ID,EE_ID):
                         off=g['address']-0x08000000
                         self.assertEqual(b,rom[off:off+32])
                     else:
                         self.assertEqual(b,lz_page(rom,g['address'],g['decoded_bytes']))
                     n+=1
-            self.assertEqual(n,4320)
+            self.assertEqual(n,7993)
             get=lambda origin,i:json.loads(read(f'{origin}.item.{i:04x}.definition.json'))
-            for origin,i in ((FR_ID,186),(GG_ID,186),(RR_ID,186),(HNS_ID,442)):
+            for origin,i in ((FR_ID,186),(GG_ID,186),(RR_ID,186),(HNS_ID,442),(EE_ID,442),(OD_ID,186)):
                 self.assertEqual(get(origin,i)['reviewed_held_identity']['key'],'held:CHOICE_BAND')
                 self.assertEqual(get(origin,i)['reviewed_held_identity']['destination_behavior'],'native-unmapped')
                 self.assertEqual(get(origin,i)['transfer_policy'],'origin-local')
@@ -71,7 +71,23 @@ class SharedItems(unittest.TestCase):
             self.assertEqual(get(HNS_ID,28)['existing_bag_rule']['semantic'],'item:POTION')
             self.assertEqual(get(FR_ID,289)['existing_bag_rule']['semantic'],'tm:FOCUS_PUNCH')
             self.assertEqual(get(HNS_ID,582)['graphics_status'],'native-dynamic-unresolved')
-        print(f'Exact item graph pages {n}; unique H&S Smol icons decoded {len(seen)}')
+            self.assertEqual(get(UB_ID,339)['native_declared_item_id'],376)
+            self.assertEqual(get(UB_ID,339)['native_slot'],339)
+            self.assertIsNone(get(UB_ID,339)['native_machine_move_id'])
+            self.assertEqual(get(UB_ID,13)['existing_bag_rule']['semantic'],'item:POTION')
+            self.assertEqual(get(UB_ID,503)['graphics_status'],'native-static-palette-unresolved')
+            self.assertNotIn('icon.palette',get(UB_ID,503)['graphics'])
+            self.assertIsNotNone(get(UB_ID,88)['native_name_pointer'])
+            self.assertEqual(get(OD_ID,297)['native_machine_move_id'],331)
+            self.assertEqual(get(OD_ID,307)['existing_bag_rule']['policy'],'reusable')
+            self.assertTrue(get(OD_ID,328)['existing_bag_rule']['regional_local'])
+            self.assertEqual(get(OD_ID,48)['native_declared_item_id'],174)
+            self.assertEqual(get(EE_ID,582)['native_machine_move_id'],264)
+            self.assertEqual(get(EE_ID,632)['native_machine_move_id'],261)
+            self.assertIsNone(get(EE_ID,632)['existing_bag_rule'])
+            self.assertEqual(get(EE_ID,632)['transfer_policy'],'origin-local')
+            self.assertEqual(get(EE_ID,442)['hold_effect_native'],25)
+        print(f'Exact item graph pages {n}; unique expansion Smol icons decoded {len(seen)}')
         if decoder:self.assertGreater(len(seen),300)
 
 if __name__=='__main__':unittest.main()

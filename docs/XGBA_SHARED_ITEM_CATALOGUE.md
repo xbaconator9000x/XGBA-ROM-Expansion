@@ -1,4 +1,4 @@
-# Shared origin item catalogue: FireRed, Ghost Grey, Radical Red, Heart & Soul
+# Shared origin item catalogue: FireRed, Ghost Grey, Radical Red, Heart & Soul (first four origins)
 
 Use `--include-items` with the existing shared dex CLI to include item records
 in the same content-addressed, origin-keyed sidecar. The eight-origin species
@@ -56,3 +56,69 @@ move-to-item mappings and dynamic H&S TM icon generation, native item
 behavior execution and portable held-item projection are not newly proven.
 No donor ROMs, source icon pixels or encoded text payloads are distributed in
 the source repository.
+
+## All seven campaign item origins
+
+The same `--include-items` option now also includes Emerald Expansion,
+Unbound and Odyssey. The resulting eight-origin species store retains 7,133
+species/form definitions and has **4,213 item records across all seven campaign
+origins**. There are 1,620 records with native nonzero held-effect bytes,
+7,993 exact static icon/palette pages, 216 unresolved dynamic machine
+icons, and one explicitly unresolved native static palette.
+
+| Added exact donor | Item records | Nonzero held-effect records | Static icon pixels | Unresolved palettes/graphics |
+|---|---:|---:|---:|---:|
+| Emerald Expansion | 873 | 366 | 765 | 108 dynamic machine icons |
+| Unbound 2.1.1.1 | 723 | 308 | 723 | 1 static palette |
+| Odyssey | 349 | 90 | 349 | 0 |
+
+**Emerald Expansion.** Source commit 79dd436920845ebc145577649de624f65298c209
+and exact build SHA256 recorded in the species catalogue are pinned.
+The linked ELF symbols gItemsInfo (0x086969b8, 41,952 bytes) and
+gTMHMItemMoveIds (0x086968c8, 240 bytes) and the compiled ARM ABI witness
+`tests/xgba_shared_item_emerald_layout.c` prove 874 48-byte ItemInfo records
+(including zero), all field offsets including native shop-criteria pointer,
+and a 60-entry machine table including its row-zero sentinel. Native
+item-to-move IDs for all 59 machine entries are preserved. The existing
+58-machine source-derived bag rules are not expanded: the additional native
+TM51 (item632, move261) remains origin-local. All 177 existing reviewed
+bag profile rows are referenced without creating new transfer policy.
+The 108 native dynamic TM/HM icon pairs have no static pointers and remain
+explicitly unresolved.
+
+**Unbound.** The exact original donated ROM header at 0x1c8 gives its
+44-byte table 0x08876200. Native name accessor 0x089f324c bounds the slot
+to 728 and tests the name field's fourth byte for 0x08/0x09 before reading
+a name pointer; 33 native long-name pointers were validated and resolved.
+Five blank/question-mark native names are excluded (including the deliberately
+blank Choice Band slot186). In 83 named records the declared native item ID
+differs from the actual slot, including extended machine rows and named
+items with declared ID zero. These are retained independently by actual slot,
+not normalized into the declared ID. Native icon registry at 0x0825a554 is
+pinned by the native accessor literal at 0x9899c. All 723 icon picture
+pages decode to 288 bytes. Slot503 has the mismatched palette header
+0a200000, so its actual palette pointer is preserved but no raw palette is
+invented. The existing native-witnessed Potion identity is referenced; all
+other transfer behavior remains local unless reviewed elsewhere.
+
+**Odyssey.** The exact owner UPS reconstruction from the prior species
+catalogue supplies the donor, with the native 44-byte item table and static
+LZ image/palette registries verified as above. Twenty-five native empty
+names are excluded; six named rows with mismatched declared IDs are
+retained by native slot. All 349 item icon pairs decode correctly.
+Only the existing native-machine witnesses TM09/Bullet Seed, TM19/Giga
+Drain and TM40/Aerial Ace receive exact machine move IDs and references to
+their existing bag rules. The native-witnessed policy (reusable for the
+first two, regional-local reusable for TM40) is not broadened.
+
+The exact held-name/description/effect identity review now covers all 18
+named origin records: Choice Band, Leftovers, and Shell Bell where the
+native name and mechanics metadata match their explicitly reviewed identity.
+The new Expansion native held codes are respectively 25, 37, 40, unlike
+older engines. Unbound's blank Choice Band slot is not mapped. All held
+effects stay origin-native-unmapped, and unknown IDs remain local.
+Full union readback verifies 7,993 item graphics pages against donor
+resources, including 565 unique Smol icon streams shared across the two
+exact Expansion-line donors; identical payloads can occupy a single shared
+content extent. No new portable held-item execution or native bag writer
+is claimed.
