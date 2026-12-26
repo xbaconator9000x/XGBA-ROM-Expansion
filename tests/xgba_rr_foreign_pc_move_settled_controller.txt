@@ -1,0 +1,102 @@
+step - 900
+step Start 15
+step - 60
+step A 8
+step - 140
+step A 12
+step - 75
+step A 10
+step - 155
+step A 10
+step - 395
+shot start-cold.ppm
+dump cold-start.bin
+unchanged
+step A 8
+step - 100
+tap A 2
+step - 120
+tap A 2
+step - 100
+shot storage-menu.ppm
+step Down 8
+step - 30
+step Down 8
+step - 30
+step A 8
+step - 120
+shot move-mode.ppm
+step Down 8
+step - 30
+shot move-selected.ppm
+step A 8
+step - 60
+shot move-menu.ppm
+step Right 8
+step - 30
+shot moving.ppm
+step A 8
+step - 100
+shot moved-slot.ppm
+dump moved-slot.bin
+step Left 8
+step - 30
+shot selected-rowlet.ppm
+step A 8
+step - 80
+shot selected-context.ppm
+dump held.bin
+step Right 8
+step - 30
+shot move-next.ppm
+step A 8
+step - 100
+shot moved2.ppm
+dump moved2.bin
+step Up 8
+step - 30
+step Left 8
+step - 30
+shot correct-slot.ppm
+step A 8
+step - 60
+shot correct-menu.ppm
+step A 8
+step - 100
+shot carrying.ppm
+step Right 8
+step - 30
+step A 8
+step - 100
+shot placed.ppm
+dump placed.bin
+step A 8
+step - 100
+shot slot2.ppm
+dump slot2.bin
+tap B 5
+step - 160
+shot exit-move.ppm
+tap B 3
+step - 100
+shot closed-move.ppm
+step Start 8
+step - 60
+shot moved-save-menu.ppm
+step Down 8
+step - 20
+step Down 8
+step - 20
+step Down 8
+step - 20
+shot moved-save-select.ppm
+step A 8
+step - 80
+step A 8
+step - 100
+step A 8
+step - 900
+shot moved-saved.ppm
+flash-settled settled-move.sav
+dump moved-saved.bin
+quit

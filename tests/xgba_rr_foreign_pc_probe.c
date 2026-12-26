@@ -33,6 +33,24 @@ int main(int argc,char**argv){
   if(!strcmp(op,"record")){need(scanf("%4095s",dir)==1,"directory");continue;}
   if(!strcmp(op,"stop")){*dir=0;continue;}
   if(!strcmp(op,"unchanged")){uint8_t*raw=flash_now(&w);need(!memcmp(raw,w.flash,FLASH),"RR private diagnostic Flash changed");free(raw);puts("PASS FLASH UNCHANGED");continue;}
+  /* Ordinary native Flash may still be programming after field UI returns.
+   * Capture only after a complete fixed extension + two unchanged snapshots.
+   * Never restore, fill or rewrite native sectors from this witness. */
+  if(!strcmp(op,"flash-settled")){need(scanf("%4095s",arg)==1,"save path");
+   uint8_t*prior=NULL,*raw=NULL;bool complete=false;
+   for(unsigned j=0;j<25;j++){
+    frame(&w,0,240,"",&idx,&frames);raw=flash_now(&w);bool match=true;
+    for(unsigned k=0;k<2;k++){
+     unsigned off=(30+k)*4096,addr=k?0x0203d028u:0x0203c038u;
+     for(unsigned a=0;a<4080;a++)if(raw[off+a]!=w.core->busRead8(w.core,addr+a)){match=false;break;}
+     for(unsigned a=4080;a<4096;a++)if(raw[off+a])match=false;
+    }
+    if(match&&prior&&!memcmp(raw,prior,FLASH)&&memcmp(raw,w.flash,FLASH)){complete=true;break;}
+    free(prior);prior=match?raw:NULL;if(!match)free(raw);raw=NULL;
+   }
+   need(complete&&raw&&private_bytes(arg,raw,FLASH),"native Save did not settle; no receipt written");
+   showhash("native settled Flash",raw);free(prior);free(raw);continue;
+  }
   if(!strcmp(op,"flash")){need(scanf("%4095s",arg)==1,"save path");uint8_t*raw=flash_now(&w);need(private_bytes(arg,raw,FLASH),"private save write");showhash("native Flash",raw);free(raw);continue;}
   if(!strcmp(op,"dump")){need(scanf("%4095s",arg)==1,"dump path");FILE*f=fopen(arg,"wbx");need(f!=NULL,"dump refused");for(unsigned a=0x02000000;a<0x02040000;a++){unsigned char v=w.core->busRead8(w.core,a);need(fwrite(&v,1,1,f)==1,"dump write");}need(!fclose(f),"dump close");continue;}
   need(scanf("%4095s %u",arg,&n)==2&&n&&n<=10000,"step args");unsigned key=keymask(arg);need(key!=UINT32_MAX,"key");

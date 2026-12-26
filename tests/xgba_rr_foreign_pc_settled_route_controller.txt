@@ -1,0 +1,68 @@
+step - 900
+step Start 15
+step - 60
+step A 8
+step - 140
+step A 12
+step - 75
+step A 10
+step - 155
+step A 10
+step - 395
+shot source-boxed-center.ppm
+dump source-start.bin
+step Down 48
+step - 30
+step Left 64
+step - 30
+step Down 64
+step - 150
+shot source-viridian.ppm
+step Left 80
+step - 30
+step Down 64
+step - 30
+step Right 32
+step - 30
+step Down 160
+step - 100
+shot source-route1.ppm
+step Left 48
+step - 30
+step Down 96
+step - 100
+shot source-route-entry.ppm
+step Down 32
+step - 30
+step Left 80
+step - 30
+step Down 192
+step - 60
+shot source-south-ledge.ppm
+step Down 96
+step - 30
+shot source-ledge2.ppm
+step Left 32
+step - 30
+step Down 64
+step - 30
+shot source-route-mid.ppm
+step Down 16
+step - 20
+step Right 240
+step - 30
+step Down 112
+step - 30
+shot source-south-route.ppm
+step Left 64
+step - 30
+step Down 80
+step - 30
+shot source-route-bottom.ppm
+step Left 48
+step - 30
+step Down 112
+step - 100
+shot source-pallet.ppm
+unchanged
+quit

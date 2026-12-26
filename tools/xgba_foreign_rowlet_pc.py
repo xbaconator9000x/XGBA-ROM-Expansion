@@ -6,6 +6,8 @@ from xgba_rr_foreign_evolved_return import *
 R73_RR='8f1e89ed75e39b638dae2e9d55391e38c62ee2a76a359d4009e1c771f5501b04'
 R74_DEPOSIT='81130b1b05e9da685c214bc4ff412e25643ee78edbe36ea6b643ad4b4547325e'
 R74_MOVE='c118d11a579322ca2e8b499b35aa9704cb3ac298ad7926edff4bab7815549b5c'
+R75_DEPOSIT='4d7255f63069035c03e42e1d49e3c457d0b6372b08307715e8e7f8a2a29ed611'
+R75_MOVE='2299b993497878734f3ff295be0fbbf446ddc27504116227a032bd3b2845d45f'
 R74_WITHDRAW='2580aad9bbbfd13b6989846cd96f39f3ed88ed8375ba8ad2b6ab09d5096a572e'
 CANON='ghost-grey.1.0.5.species.0001'
 RR_BOX_WIDTH=58
@@ -35,7 +37,7 @@ def encode_reviewed_rr_box(card):
     return b
 
 def capture_custody(prior,boxsave,ghostsave,ghost,rr):
-    check(digest(prior)==R73_RR and digest(boxsave) in (R74_DEPOSIT,R74_MOVE) and digest(ghostsave)==R71_GHOST,'unreviewed native saves')
+    check(digest(prior)==R73_RR and digest(boxsave) in (R74_DEPOSIT,R74_MOVE,R75_DEPOSIT,R75_MOVE) and digest(ghostsave)==R71_GHOST,'unreviewed native saves')
     check(digest(ghost)==SOURCE and digest(rr)==RR_SHA,'unreviewed donor')
     from xgba_tardis_rr_party_witness import RR_SECTOR_TABLE
     check(tuple(struct.iter_unpack('<HH',rr[RR_SECTOR_TABLE:RR_SECTOR_TABLE+56]))==RR_LAYOUT,'native RR save sector layout drift')
@@ -51,7 +53,7 @@ def capture_custody(prior,boxsave,ghostsave,ghost,rr):
     # offsets on the reviewed native curve, not raw XP across games.
     q=encode_reviewed_rr_box(r)
     n,_,a=storage(prior,RR_LAYOUT);b,_,z=storage(boxsave,RR_LAYOUT)
-    slot=0 if digest(boxsave)==R74_DEPOSIT else 1
+    slot=0 if digest(boxsave)in (R74_DEPOSIT,R75_DEPOSIT) else 1
     check((n,b)==(5,6+slot),'native save generations')
     off=BOX_START+RR_BOX_WIDTH*slot
     check(a[off:off+RR_BOX_WIDTH]==bytes(RR_BOX_WIDTH) and z==a[:off]+q+a[off+RR_BOX_WIDTH:],'unexpected native storage mutation')
