@@ -433,6 +433,13 @@ if __name__=='__main__':
             projected=project(regional,region(t).PROFILE)[0]
             print('SHARED PAIR BAG verified generation='+str(regional.generation)+' shared='+repr(regional.shared)+' escrow='+repr(projected.escrow),flush=True)
             sys.exit(0)
+        if len(args)==12 and args[0]=='--mixed-ee-initialize':
+            from xgba_tardis_mixed_ee import initialize_ee
+            _,g,r,f,h,e,progress,projected,projected_hns,projected_ee,generation,state=args
+            expected_fr,expected_hns,expected_ee,ledger=initialize_ee(*(Path(p).read_bytes() for p in (g,r,f,h,e,progress)),int(generation))
+            if any(v!=Path(p).read_bytes() for v,p in ((expected_fr,projected),(expected_hns,projected_hns),(expected_ee,projected_ee))):raise ValueError('mixed native Hoenn prewarm projection drift')
+            durable_write(Path(state),(json.dumps(ledger,separators=(',',':'))+'\n').encode())
+            sys.exit(0)
         if len(args)==10 and args[0]=='--mixed-hns-initialize':
             from xgba_tardis_mixed_hns import initialize_hns
             _,g,r,f,h,progress,projected,projected_hns,generation,state=args
@@ -459,7 +466,10 @@ if __name__=='__main__':
         if doc and doc.get('schema')=='xgba-pair-plus-fr-custody-v1':
             from xgba_tardis_mixed_fr import mixed_stage
             if ub_story_gate:raise ValueError('unsupported mixed Unbound flag')
-            if doc.get('hns'):
+            if doc.get('ee'):
+                from xgba_tardis_mixed_ee import ee_stage
+                mixed_stage=ee_stage
+            elif doc.get('hns'):
                 from xgba_tardis_mixed_hns import hns_stage
                 mixed_stage=hns_stage
             projected,updated=mixed_stage(doc,source_name,target_name,int(generation),Path(source).read_bytes(),Path(target).read_bytes())
