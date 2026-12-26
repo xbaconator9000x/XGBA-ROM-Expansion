@@ -1,0 +1,63 @@
+step - 300
+step Start 1
+step - 30
+tap A 1
+step - 180
+tap A 12
+tap A 20
+tap A 20
+step - 600
+tap A 20
+step - 600
+tap A 20
+step - 600
+tap A 20
+step - 1000
+tap A 20
+step - 1000
+tap A 20
+step Right 52
+step - 20
+step Up 65
+step - 100
+step Right 16
+step - 100
+step Up 20
+step - 100
+step Down 90
+step - 100
+tap A 20
+step Left 112
+step - 20
+step Down 40
+step - 100
+tap A 10
+step Right 304
+step - 20
+step Down 96
+step - 20
+step Left 16
+step - 20
+step Up 1
+step - 20
+step Start 1
+step - 30
+tap Down 2
+tap A 1
+step - 60
+shot 030.ppm
+tap A 2
+step - 400
+shot 031.ppm
+tap A 3
+step - 60
+shot 032.ppm
+flash ghost-native-seed.sav
+arm 1
+tap A 1
+step - 60
+shot 033.ppm
+tap A 3
+step - 60
+shot 034.ppm
+quit
