@@ -155,3 +155,9 @@ add_executable(xgba-tardis-r47-three-resident "${XGBA_ROOT}/tests/xgba_tardis_r4
 target_link_libraries(xgba-tardis-r47-three-resident PRIVATE mgba)
 target_compile_definitions(xgba-tardis-r47-three-resident PRIVATE ${_mgba_defs})
 target_include_directories(xgba-tardis-r47-three-resident PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# R48: production coordinator adapter and real staged-ledger failure tests.
+add_executable(xgba-tardis-r48-transaction-test "${XGBA_ROOT}/tests/xgba_tardis_r48_coordinator_transaction_test.c")
+target_link_libraries(xgba-tardis-r48-transaction-test PRIVATE mgba)
+target_compile_definitions(xgba-tardis-r48-transaction-test PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-r48-transaction-test PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")

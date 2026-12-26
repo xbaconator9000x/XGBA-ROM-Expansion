@@ -525,6 +525,7 @@ static bool apply_plan(struct mCore *c,const struct LivePlan *p,bool forward){
  for(size_t i=0;i<p->n;i++)if(c->busRead8(c,p->bytes[i].addr)!=(forward?p->bytes[i].after:p->bytes[i].before))return false;
  return true;
 }
+#include "xgba_tardis_resident_transaction.h"
 /* Prepare a resident destination context once, BEFORE session activation.
  * Canonical document is not committed: the first real route must recompute
  * projection from the actual source Save and compare exact resident Flash.
@@ -622,19 +623,27 @@ static bool shared_trip(struct Session *s,unsigned dest){
   uint8_t *projected=input(out,FLASH);void *live=NULL;size_t n=resident->core->savedataClone(resident->core,&live);
   uint8_t actual_rtc[16];int rtc=rtc_snapshot(resident,actual_rtc);
   bool metadata=live&&n==FLASH&&rtc==(int)(to_len-FLASH)&&(!rtc||rtc==16&&!memcmp(actual_rtc,to+FLASH,16));
-  bool exact=metadata&&!memcmp(live,projected,FLASH);struct LivePlan plan={0};bool changed=false;
-  if(!exact&&metadata&&((dest==7&&hns_party_plan(resident,live,projected,&plan))||(dest==2&&ee_party_plan(resident,live,projected,&plan))||(dest==4&&ub_party_plan(resident,live,projected,&plan))||(dest==1&&fr_party_bag_plan(resident,live,projected,&plan))||(dest==5&&od_party_plan(resident,live,projected,&plan)))){
-   struct mCore *c=resident->core;
-   changed=c->savedataRestore(c,projected,FLASH,true)&&apply_plan(c,&plan,true);
-   void *audit=NULL;size_t m=c->savedataClone(c,&audit);uint8_t rtc_check[16];int tr=rtc_snapshot(resident,rtc_check);
-   changed=changed&&audit&&m==FLASH&&!memcmp(audit,projected,FLASH)&&tr==rtc&&(!rtc||!memcmp(actual_rtc,rtc_check,16));free(audit);
-   if(!changed){need(c->savedataRestore(c,live,FLASH,true)&&apply_plan(c,&plan,false),"resident rollback failed");}
+  bool exact=metadata&&!memcmp(live,projected,FLASH);struct LivePlan plan={0};
+  bool approved=exact;
+  if(!exact&&metadata){
+   /* Exactly one destination adapter is selected; no partially rejected plan
+    * can fall through into a second adapter. */
+   switch(dest){
+    case 7:approved=hns_party_plan(resident,live,projected,&plan);break;
+    case 2:approved=ee_party_plan(resident,live,projected,&plan);break;
+    case 4:approved=ub_party_plan(resident,live,projected,&plan);break;
+    case 1:approved=fr_party_bag_plan(resident,live,projected,&plan);break;
+    case 5:approved=od_party_plan(resident,live,projected,&plan);break;
+   }
   }
-  if(!exact&&!changed){free(projected);free(live);puts("RESIDENT REFUSED changed shared native bytes; live RAM/cache reconciliation not approved");goto done;}
-  if(rename(candidate,state)){
-   if(changed)need(resident->core->savedataRestore(resident->core,live,FLASH,true)&&apply_plan(resident->core,&plan,false),"resident rollback failed");
-   free(projected);free(live);goto done;
-  }
+  if(!approved){free(projected);free(live);puts("RESIDENT REFUSED changed shared native bytes; live RAM/cache reconciliation not approved");goto done;}
+  /* The same tested transaction now backs the actual resident CLI, including
+   * even a zero-byte projection. The durable ledger is published only after
+   * native Flash, live-write values and RTC have all been verified. */
+  enum R43Commit result=r43_native_commit(s->work,"candidate.json","state.json",resident,live,projected,&plan);
+  if(result==R43_ROLLBACK_FAILED)fail("resident rollback could not be verified; fatal stop");
+  if(result==R43_PUBLISHED_UNSYNCED)fail("resident ledger published but directory durability uncertain; fatal stop");
+  if(result!=R43_COMMITTED){free(projected);free(live);puts(result==R43_PRECHECK_FAILED?"RESIDENT REFUSED stale transaction; no mutation":"RESIDENT REFUSED transaction; verified native rollback");goto done;}
   printf("RESIDENT COMMIT %s existing native context; %s; live RAM byte writes=%zu; boot/reset/input injection=0\n",profiles[dest].name,exact?"exact projected Flash and RTC":"verified native party, mirror, count, flag/Bag and Flash",plan.n);
   free(projected);free(live);ok=true;goto done;
  }
