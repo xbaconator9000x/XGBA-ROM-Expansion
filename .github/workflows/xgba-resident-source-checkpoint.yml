@@ -1,0 +1,69 @@
+name: XGBA resident travel source checkpoint
+on:
+  push:
+    branches: ['checkpoint/resident-travel-dec26']
+    paths:
+      - 'integration/mgba/**'
+      - 'tests/xgba_tardis_r40*'
+      - 'tests/xgba_tardis_ee_r40*'
+      - 'tests/test_xgba_tardis*.py'
+      - 'tools/xgba_tardis*'
+      - 'docs/resident-travel-checkpoints/**'
+      - '.github/workflows/xgba-resident-source-checkpoint.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xgba-resident-source-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  source-contract:
+    if: github.ref == 'refs/heads/checkpoint/resident-travel-dec26'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python3 -m pip install --disable-pip-version-check Pillow==11.3.0
+      - name: Test source-only resident travel contracts and exact dialogue
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_xgba_tardis*.py' -v
+          node tools/xgba_tardis_dialogue_test.mjs
+  public-mgba-build-and-mock-guards:
+    if: github.ref == 'refs/heads/checkpoint/resident-travel-dec26'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install host-only build requirements
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake build-essential libpng-dev pkg-config
+      - name: Fetch pinned public mGBA source and apply scoped patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p upstream
+          git clone --quiet --filter=blob:none https://github.com/mgba-emu/mgba.git upstream/mgba
+          git -C upstream/mgba checkout --quiet --detach fd9dc5c2cbf234365068855851107e762fc6211b
+          test "$(git -C upstream/mgba rev-parse HEAD)" = fd9dc5c2cbf234365068855851107e762fc6211b
+          python3 integration/mgba/apply_core_patch.py upstream/mgba
+      - name: Compile/link the resident diagnostic and execute ROM-free mock planner
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S integration/mgba -B "$RUNNER_TEMP/xgba-r40-build" -DXGBA_MGBA_CHECKOUT="$PWD/upstream/mgba"
+          cmake --build "$RUNNER_TEMP/xgba-r40-build" --target xgba-tardis-r40-three-resident xgba-tardis-r40-live-plan-test --parallel 4
+          "$RUNNER_TEMP/xgba-r40-build/xgba-tardis-r40-live-plan-test"
+          echo 'Source compile/link and synthetic bus guards only; no native ROM gameplay.'

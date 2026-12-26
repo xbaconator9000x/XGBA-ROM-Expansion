@@ -127,3 +127,13 @@ add_executable(xgba-tardis-fr-first-live-probe "${XGBA_ROOT}/tests/xgba_tardis_f
 target_link_libraries(xgba-tardis-fr-first-live-probe PRIVATE mgba)
 target_compile_definitions(xgba-tardis-fr-first-live-probe PRIVATE ${_mgba_defs})
 target_include_directories(xgba-tardis-fr-first-live-probe PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# Source-only checkpoint diagnostics. The replay requires private local exact
+# inputs; the mock target exercises the planner without any ROM or save.
+add_executable(xgba-tardis-r40-three-resident "${XGBA_ROOT}/tests/xgba_tardis_r40_three_resident.c")
+add_executable(xgba-tardis-r40-live-plan-test "${XGBA_ROOT}/tests/xgba_tardis_r40_live_plan_test.c")
+foreach(target IN ITEMS xgba-tardis-r40-three-resident xgba-tardis-r40-live-plan-test)
+    target_link_libraries(${target} PRIVATE mgba)
+    target_compile_definitions(${target} PRIVATE ${_mgba_defs})
+    target_include_directories(${target} PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+endforeach()
