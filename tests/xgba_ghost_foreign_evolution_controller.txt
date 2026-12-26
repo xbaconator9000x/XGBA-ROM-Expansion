@@ -1,0 +1,94 @@
+step - 300
+step Start 1
+step - 30
+tap A 1
+step - 180
+tap A 8
+step - 600
+tap A 12
+step - 600
+tap B 6
+step - 100
+shot lab.ppm
+step Start 8
+step - 60
+shot menu.ppm
+tap Down 2
+step - 40
+step A 8
+step - 100
+shot bag.ppm
+step Right 8
+step - 90
+shot keybag.ppm
+step A 8
+step - 60
+shot candy-menu.ppm
+step A 8
+step - 100
+shot candy-party.ppm
+step A 8
+step - 100
+shot level-up.ppm
+step - 500
+shot evolved-scene.ppm
+dump evolved.bin
+step A 8
+step - 100
+shot level-result.ppm
+step A 8
+step - 100
+shot statsup.ppm
+tap A 4
+step - 180
+shot evo-start.ppm
+step - 600
+shot evo-finished.ppm
+dump evo-finished.bin
+step - 1400
+shot evolution-result.ppm
+dump evolution-result.bin
+tap A 5
+step - 120
+shot after-evo.ppm
+tap B 2
+step - 90
+shot after-exit.ppm
+step B 8
+step - 100
+shot field-return.ppm
+step Up 8
+step - 30
+step A 8
+step - 100
+shot party-final.ppm
+step A 8
+step - 60
+step A 8
+step - 180
+shot summary.ppm
+step Right 8
+step - 100
+shot stats.ppm
+step Right 8
+step - 100
+shot moves.ppm
+tap B 8
+step - 100
+shot before-save.ppm
+step Start 8
+step - 60
+shot save-menu.ppm
+tap Down 3
+step - 30
+shot save-select.ppm
+step A 8
+step - 80
+step A 8
+step - 100
+step A 8
+step - 900
+shot saved.ppm
+flash evolved-normal.sav
+dump saved.bin
+quit
