@@ -41,6 +41,11 @@ static const struct Profile { const char *name,*rom,*flash; size_t size; } profi
 #define UB_WALK_ROM "1cfc98a9e2afc1912ca4786b821176f64fba4bd79e2ffdbb5cae44200a024275"
 #define HNS_WALK_SAVE "9aadc50e37550f43cb8df381df09b978218fa008b12a029c55ac76baaa348f12"
 #define UB_WALK_SAVE "c8b6bb720a84b85dc50e3beca3df13c16f82bfcd38d782d2953c05519e4a2f31"
+#define PAIR_GG_ROM "c630efd2e8e26f60c3cbd3a131ec996b1046ac28586c9d4e52df42f18cc2404e"
+#define PAIR_RR_ROM "26f4427e209f754ff235b6918b0e99177549374c254954594f796169ed4d8140"
+#define PAIR_GG_BOOT "8ca1eea453bc85f1cd6db132a3000012d2e68b163dc8e71948a3908f60830fe9"
+#define PAIR_GG_ACTIVE "a745928422ca7a4d78029336c48e0d0490e2d2282714f4c9bd8f0ee2f0e5dff1"
+#define PAIR_RR_BOOT "2a9f9abb2f1aa07425ce8aad43fdd0b514c0de21b6e355b97618f5c0bfe1f9ec"
 #define WARP_TOTAL 618u
 #define WARP_SWITCH 309u
 #define WARP_OUT 246u
@@ -61,7 +66,7 @@ struct World {
  bool entered,gated,warmed;
 };
 struct Session {struct World world[N+1];uint32_t configured;unsigned active;uint64_t generation;
- const char *bridge;char work[64];bool checkpoint,sealed,seamless,resume_proof,object_warp,inside_warp,exiting;unsigned exit_frames;unsigned warp_frames,pending_dest,pending_source;uint64_t pending_generation;uint8_t checkpoint_sha[32];uint8_t *warp_audio;FILE *warp_pcm;size_t warp_samples;};
+ const char *bridge;char work[64];bool checkpoint,sealed,seamless,resume_proof,pair_proof,object_warp,inside_warp,exiting;unsigned exit_frames;unsigned warp_frames,pending_dest,pending_source;uint64_t pending_generation;uint8_t checkpoint_sha[32];uint8_t *warp_audio;FILE *warp_pcm;size_t warp_samples;};
 
 static void fail(const char *why){fprintf(stderr,"TARDIS: %s\n",why);exit(2);}
 static void need(bool ok,const char *why){if(!ok)fail(why);}
@@ -133,11 +138,13 @@ static void manifest(struct Session *s,const char *path){
   w->rom=input(rom,p->size);XgbaProviderSha256(w->rom,p->size,w->digest);
   char h[65];hex(w->digest,h);
   w->gated=s->bridge&&id==4&&(!strcmp(h,UB_GATE_ROM)||!strcmp(h,UB_GATE_AVATAR_ROM)||!strcmp(h,UB_GATE_BATTLE_AVATAR_ROM)||!strcmp(h,UB_WARP_ROM)||!strcmp(h,UB_WALK_ROM));
-  if(strcmp(h,p->rom)&&!(s->bridge&&id==2&&(!strcmp(h,EE_WALK_ROM)||!strcmp(h,EE_WALK_AVATAR_ROM)))&&!(s->bridge&&id==5&&(!strcmp(h,"0817decd6f7c8d2876643c47443edc453c1d8365f8e0e556ff0252324db0dfca")||!strcmp(h,"7e7ac97dec9dd0743ee52c396b2bd2be0fdbd8af15c4370ce2a273925fff65f6")))&&!(s->bridge&&id==7&&(!strcmp(h,"b70356d779c12404b18e35e2a8614117094fadcd1dfb3568bda7084fcc8e9d45")||!strcmp(h,HNS_D_WARP_ROM)||!strcmp(h,HNS_D_WARP_REVISED_ROM)||!strcmp(h,HNS_WALK_ROM)))&&!w->gated&&!(s->bridge&&id==1&&(!strcmp(h,"0251e560d500708d4e52a298dfbd69abc7074053799eb40be2b2f7ee7977018f")||!strcmp(h,"c8d8f859ac6a8b8541a4f409950f47245b50daab839fd80fedfd201235b61b6b")||!strcmp(h,FR_WALK_ROM)))){fprintf(stderr,"TARDIS: %s ROM does not match its reviewed build\n",p->name);exit(2);}
+  if(s->pair_proof)need((id==3&&!strcmp(h,PAIR_GG_ROM))||(id==6&&!strcmp(h,PAIR_RR_ROM)),"pair proof exact native cartridge required");
+  else if(strcmp(h,p->rom)&&!(s->bridge&&id==2&&(!strcmp(h,EE_WALK_ROM)||!strcmp(h,EE_WALK_AVATAR_ROM)))&&!(s->bridge&&id==5&&(!strcmp(h,"0817decd6f7c8d2876643c47443edc453c1d8365f8e0e556ff0252324db0dfca")||!strcmp(h,"7e7ac97dec9dd0743ee52c396b2bd2be0fdbd8af15c4370ce2a273925fff65f6")))&&!(s->bridge&&id==7&&(!strcmp(h,"b70356d779c12404b18e35e2a8614117094fadcd1dfb3568bda7084fcc8e9d45")||!strcmp(h,HNS_D_WARP_ROM)||!strcmp(h,HNS_D_WARP_REVISED_ROM)||!strcmp(h,HNS_WALK_ROM)))&&!w->gated&&!(s->bridge&&id==1&&(!strcmp(h,"0251e560d500708d4e52a298dfbd69abc7074053799eb40be2b2f7ee7977018f")||!strcmp(h,"c8d8f859ac6a8b8541a4f409950f47245b50daab839fd80fedfd201235b61b6b")||!strcmp(h,FR_WALK_ROM)))){fprintf(stderr,"TARDIS: %s ROM does not match its reviewed build\n",p->name);exit(2);}
   for(unsigned i=1;i<=N;i++)if(s->configured&(1u<<i))
    need(memcmp(w->digest,s->world[i].digest,32)!=0,"duplicate executable fingerprint");
   uint8_t digest[32];w->flash=input(flash,FLASH);w->flash_size=FLASH;XgbaProviderSha256(w->flash,FLASH,digest);hex(digest,h);
-  if(s->resume_proof){
+  if(s->pair_proof)need((id==3&&!strcmp(h,PAIR_GG_ACTIVE))||(id==6&&!strcmp(h,PAIR_RR_BOOT)),"pair proof exact native active and dormant saves required");
+  else if(s->resume_proof){
    const char *expected=id==7?HNS_WALK_SAVE:id==1?"d36d6dddf77b09ba2d95424a37d552a3bfa9b37748461572ae833102c5efec71":id==5?"a733ec20fcdf5e21415d932273a41968a8312f61288f003933bb7603eb1237b4":NULL;
    need(expected&&!strcmp(h,expected),"resume proof requires exact reviewed native Flash");
   }else if((w->gated&&strcmp(h,UB_GATE_FRESH)&&strcmp(h,UB_GATE_TOWN_DIAGNOSTIC)&&strcmp(h,UB_WALK_SAVE))||(!w->gated&&strcmp(h,p->flash)&&!(s->bridge&&id==2&&!strcmp(h,EE_WALK_SAVE))&&!(s->bridge&&id==1&&!strcmp(h,FR_WALK_SAVE))&&!(s->bridge&&id==5&&(!strcmp(h,"421e7cbf525e939b3e60873c120f9322e633aa6cf1f135971c2c06e873a6e32e")||!strcmp(h,"b0ad102bc4ed84439cce8c7c027809928ea4983cf25c8a54c4317e42d427fefd")||!strcmp(h,"6fc6a53a79759904ef66f2262f325f0abe3568fe5bad1c77946ba358a4915efb")))&&!(s->bridge&&id==4&&!strcmp(h,"c527a95666d007101d58628d40c22cb1d885267a5e51494277b68a922a134132"))&&!(s->bridge&&id==4&&!strcmp(h,"99c6039c4a88a082933ddbba9eb93bbb8f4820d564d919cd5fa2adfe43050180"))&&!(s->bridge&&id==2&&(!strcmp(h,"edb0ccd646d237af5136efae0be619777858d34136a42a918c7c8a86888411c9")||!strcmp(h,"58c3261e1d3e6299f963519e0f636086ec63f143914ef17ee420a26637a20907")))&&!(s->bridge&&id==7&&(!strcmp(h,HNS_WALK_SAVE)||!strcmp(h,"e09260da28d0e0a02a9a816ade29cddcf8c0ed72ac3b38e789a031c4af620012")||!strcmp(h,"f0a378fbfc6d480e1b7035473e7517c6dc53b271b6e488db5b6e294428159f02")))&&!(s->bridge&&id==7&&(!strcmp(h,"e949afdc6097c6cd745693072a78941c2905179ca98c370694b50b3268f66e02")||!strcmp(h,"ad5118ae4ad3a88a4de1525fe1ace0773352840e014eab33564e3a4b8158b4e8")))&&!(s->bridge&&id==7&&(!strcmp(h,"a309ea47ad1a35b2eb828c3080f14630f9d57be32c99690d96e4fc8733cecbe9")||(!strcmp(h,"275009e954e1ee7e3233e0ff15777842e8b808e167b688dbf0063b73d362f099")||!strcmp(h,"3f13b4a100a7d90578e4ec0d9e208da4c951a1c9b9b06aff5caafe2a9c84a8ca"))))&&!(id==4&&!strcmp(h,"a11ffbee1b188a5130d27e71572f0a3272f6606d0e3f69b8c101421a1f95b74d"))&&!(id==6&&!strcmp(h,"ee9c25a84497248673ac87586e47746ca06f5dda333e0fe281893a996d32d43d")))){fprintf(stderr,"TARDIS: %s Flash does not match its reviewed arrival save\n",p->name);exit(2);}
@@ -148,7 +155,8 @@ static void manifest(struct Session *s,const char *path){
 static uint32_t ready(const struct Session *s){
  uint32_t mask=s->configured&~(1u<<s->active);
  /* Pilot only; never advertise an unreviewed invisible-boot route. */
- if(s->seamless)mask&=(s->world[7].entered||!s->resume_proof?(1u<<7):0)|(s->world[4].warmed?(1u<<4):0)|(s->world[1].warmed?(1u<<1):0)|(s->world[2].warmed?(1u<<2):0)|(s->world[5].warmed?(1u<<5):0);
+ if(s->pair_proof)mask&=(s->world[3].warmed||s->world[3].entered?(1u<<3):0)|(s->world[6].warmed||s->world[6].entered?(1u<<6):0);
+ else if(s->seamless)mask&=(s->world[7].entered||!s->resume_proof?(1u<<7):0)|(s->world[4].warmed?(1u<<4):0)|(s->world[1].warmed?(1u<<1):0)|(s->world[2].warmed?(1u<<2):0)|(s->world[5].warmed?(1u<<5):0);
  return s->sealed?0:mask;
 }
 static void activate(struct Session *s,unsigned id){
@@ -606,6 +614,11 @@ static bool shared_trip(struct Session *s,unsigned dest){
  snprintf(gen,sizeof(gen),"%"PRIu64,s->generation);
  if(!from||!to||!s->checkpoint)goto done;
  XgbaProviderSha256(from,from_len,sha);if(memcmp(sha,s->checkpoint_sha,32))goto done;
+ if(s->pair_proof){struct LivePlan source_plan={0};
+  if(!pair_party_plan(s->world+s->active,s->active,from,from,&source_plan)||source_plan.n){
+   puts("RESIDENT PAIR REFUSED active source party differs from saved native aliases");goto done;
+  }
+ }
  cleanup_pending(s);
  if(!private_bytes(src,from,FLASH)||!private_bytes(tar,to,FLASH))goto done;
  pid_t pid=fork();if(pid<0)goto done;
@@ -626,7 +639,7 @@ static bool shared_trip(struct Session *s,unsigned dest){
   bool metadata=live&&n==FLASH&&rtc==(int)(to_len-FLASH)&&(!rtc||rtc==16&&!memcmp(actual_rtc,to+FLASH,16));
   bool exact=metadata&&!memcmp(live,projected,FLASH);struct LivePlan plan={0};
   bool approved=exact;
-  if(!exact&&metadata){
+  if((!exact||s->pair_proof)&&metadata){
    /* Exactly one destination adapter is selected; no partially rejected plan
     * can fall through into a second adapter. */
    switch(dest){
@@ -646,7 +659,7 @@ static bool shared_trip(struct Session *s,unsigned dest){
   if(result==R43_ROLLBACK_FAILED)fail("resident rollback could not be verified; fatal stop");
   if(result==R43_PUBLISHED_UNSYNCED)fail("resident ledger published but directory durability uncertain; fatal stop");
   if(result!=R43_COMMITTED){free(projected);free(live);puts(result==R43_PRECHECK_FAILED?"RESIDENT REFUSED stale transaction; no mutation":"RESIDENT REFUSED transaction; verified native rollback");goto done;}
-  printf("RESIDENT COMMIT %s existing native context; %s; live RAM byte writes=%zu; boot/reset/input injection=0\n",profiles[dest].name,exact?"exact projected Flash and RTC":"verified native party, mirror, count, flag/Bag and Flash",plan.n);
+  printf("RESIDENT COMMIT %s existing native context; %s; live RAM byte writes=%zu; boot/reset/input injection=0\n",profiles[dest].name,exact?"exact projected Flash and RTC":s->pair_proof?"verified paired party aliases and Flash":"verified native party, mirror, count, flag/Bag and Flash",plan.n);
   free(projected);free(live);ok=true;goto done;
  }
  /* Both projected Flash and proposed canonical owner are prepared before any
@@ -684,6 +697,13 @@ static int native_tardis_oam(struct World *w,unsigned world){
  else if(world==2)desc=0x48fbf8;
  else if(world==4){uint32_t p=rd32(w->rom+0x8110e0+234*4);if(p<0x08000000u||p>=0x0a000000u)return -1;desc=p-0x08000000u;}
  else if(world==5)desc=0x1fda83c;
+ else if(world==3||world==6){
+  uint32_t table=world==3?rd32(w->rom+0x5f2f4):0x08eb1000u;
+  unsigned slot=world==3?152:239;
+  if(table<0x08000000u||table>0x0a000000u-slot*4-4)return -1;
+  uint32_t p=rd32(w->rom+table-0x08000000u+slot*4);
+  if(p<0x08000000u||p>0x0a000000u-36)return -1;desc=p-0x08000000u;
+ }
  else if(world==1){uint32_t t=rd32(w->rom+0x5f2f4);if(t<0x08000000u||t>0x08ffffffu-152*4-4)return -1;uint32_t p=rd32(w->rom+t-0x08000000u+152*4);if(p<0x08000000u||p>0x08ffffffu-36)return -1;desc=p-0x08000000u;}
  else return -1;
  if(rd16(w->rom+desc+6)!=2048||rd16(w->rom+desc+8)!=64||rd16(w->rom+desc+10)!=64)return -1;
@@ -887,20 +907,57 @@ static void commands(struct Session *s){
   puts("ERROR unknown command or arguments (try help)");
  }
 }
+/* Reviewable paired bootstrap, not a generic load-anything path. The
+ * source starts at the actual native progressed checkpoint; the original
+ * normal Ghost snapshot is used only to seed canonical provenance. */
+static bool pair_prewarm(struct Session*s,const char*boot){
+ char h[65],state[128],dst[128];uint8_t sha[32];
+ uint8_t*original=input(boot,FLASH);XgbaProviderSha256(original,FLASH,sha);hex(sha,h);free(original);
+ if(strcmp(h,PAIR_GG_BOOT))return false;
+ childpath(s,"state.json",state);childpath(s,"target.flash",dst);
+ if(!private_bytes(dst,s->world[6].flash,FLASH))return false;
+ pid_t pid=fork();if(pid<0)return false;
+ if(!pid){execlp("python3","python3",s->bridge,"--pair-initialize",boot,dst,"ghost-grey","1",state,(char*)NULL);_exit(127);}
+ int st;pid_t got;do{got=waitpid(pid,&st,0);}while(got<0&&errno==EINTR);
+ if(got!=pid||!WIFEXITED(st)||WEXITSTATUS(st))return false;
+ cleanup_pending(s);
+ struct World*g=s->world+3,*r=s->world+6;struct mCore*c=r->core;
+ g->core->rtc.override=r->core->rtc.override=RTC_FIXED;
+ g->core->rtc.value=r->core->rtc.value=1797991200000LL;
+ hidden_frames(r,0,900);hidden_frames(r,8,15);hidden_frames(r,0,60);
+ hidden_frames(r,1,8);hidden_frames(r,0,140);hidden_frames(r,1,12);hidden_frames(r,0,75);
+ hidden_frames(r,1,10);hidden_frames(r,0,155);hidden_frames(r,1,10);hidden_frames(r,0,395);
+ uint32_t sb=c->busRead32(c,0x03005008u);
+ if(sb<0x02000000u||sb>0x0203f000u||c->busRead16(c,sb)!=21||c->busRead16(c,sb+2)!=14)return false;
+ hidden_frames(r,32,80);hidden_frames(r,0,30);hidden_frames(r,64,24);hidden_frames(r,0,160);
+ hidden_frames(r,128,24);hidden_frames(r,0,160);hidden_frames(r,16,64);hidden_frames(r,0,120);
+ sb=c->busRead32(c,0x03005008u);
+ if(sb<0x02000000u||sb>0x0203f000u||c->busRead32(c,0x02036dfc)!=0x082dd4c0u||c->busRead16(c,sb)!=20||c->busRead16(c,sb+2)!=14)return false;
+ struct LivePlan p={0};void*current=NULL;size_t n=c->savedataClone(c,&current);
+ bool verified=current&&n==FLASH&&!memcmp(current,r->flash,FLASH)&&pair_party_plan(r,6,r->flash,r->flash,&p)&&!p.n;
+ free(current);if(!verified)return false;
+ s->object_warp=s->inside_warp=true;
+ g->device.tardis_walk_enabled=r->device.tardis_walk_enabled=1;
+ r->device.tardis_walk_phase=1;
+ hidden_frames(r,64,8);hidden_frames(r,0,20);hidden_frames(r,1,8);hidden_frames(r,0,100);
+ if(!r->device.tardis_inside||native_tardis_oam(r,6)<0)return false;
+ r->warmed=true;puts("RESIDENT PAIR PREWARM exact native RR boarded, canonical origin ledger seeded");return true;
+}
 int main(int argc,char **argv){
  setvbuf(stdout,NULL,_IOLBF,0);
  if(argc==2&&!strcmp(argv[1],"--profiles")){
   for(unsigned i=1;i<=N;i++)printf("%s\t%s\t%s\n",profiles[i].name,profiles[i].rom?profiles[i].rom:"not-reviewed",profiles[i].flash?profiles[i].flash:"not-reviewed");
   return 0;
  }
+ bool pair=argc==6&&!strcmp(argv[1],"--shared-pair-resident");
  bool resume=argc==6&&!strcmp(argv[1],"--shared-resume-proof");
- bool seamless=resume||(argc==5&&!strcmp(argv[1],"--shared-resident"));
+ bool seamless=pair||resume||(argc==5&&!strcmp(argv[1],"--shared-resident"));
  bool shared=seamless||(argc==5&&!strcmp(argv[1],"--shared-saved"));
  if(!shared&&(argc!=4||strcmp(argv[1],"--local-only"))){
-  fprintf(stderr,"Usage: %s --local-only manifest.tsv start-campaign\nUse --profiles for reviewed identities. Optional --shared-saved manifest.tsv heart-soul bridge.py is a local saved-checkpoint proof (H&S/EE/FR/UB/Odyssey only). All session changes are temporary.\n",argv[0]);return 2;
+  fprintf(stderr,"Usage: %s --local-only manifest.tsv start-campaign\nUse --profiles for reviewed identities. Optional --shared-saved manifest.tsv heart-soul bridge.py is a local saved-checkpoint proof (H&S/EE/FR/UB/Odyssey only). --shared-pair-resident manifest.tsv ghost-grey bridge.py original-ghost-save selects the exact reviewed pair continuation. All session changes are temporary.\n",argv[0]);return 2;
  }
  struct Session *s=calloc(1,sizeof(*s));need(s!=NULL,"out of memory");
- s->seamless=seamless;s->resume_proof=resume;
+ s->seamless=seamless;s->resume_proof=resume;s->pair_proof=pair;
  const char *audio=getenv("XGBA_WARP_AUDIO"),*pcm=getenv("XGBA_WARP_PCM_CAPTURE");
  if(audio||pcm){
   need(audio&&pcm&&seamless,"warp audio requires local resident input and capture");
@@ -911,8 +968,9 @@ int main(int argc,char **argv){
  }
  if(shared){s->bridge=argv[4];strcpy(s->work,"/tmp/xgba-shared-XXXXXX");need(mkdtemp(s->work)!=NULL,"create private transaction directory");}
  manifest(s,argv[2]);unsigned start=route(argv[3]);need(start&&(s->configured&(1u<<start)),"start campaign is not configured");
- if(shared)need((resume?start==5:start==7)&&!(s->configured&~((1u<<7)|(1u<<2)|(1u<<1)|(1u<<4)|(1u<<5)))&&s->configured!=(1u<<7),"shared checkpoint mode requires reviewed Johto plus Hoenn/Kanto/Borrius/Talrega");
- if(seamless)need((resume?start==5:start==7)&&!(s->configured&~((1u<<7)|(1u<<4)|(1u<<2)|(1u<<1)|(1u<<5)))&&(!(s->configured&(1u<<4))||s->world[4].gated),"resident pilot requires reviewed H&S and exact native destination builds");
+ if(pair)need(start==3&&s->configured==((1u<<3)|(1u<<6)),"pair proof requires only reviewed Ghost and RR");
+ else if(shared)need((resume?start==5:start==7)&&!(s->configured&~((1u<<7)|(1u<<2)|(1u<<1)|(1u<<4)|(1u<<5)))&&s->configured!=(1u<<7),"shared checkpoint mode requires reviewed Johto plus Hoenn/Kanto/Borrius/Talrega");
+ if(seamless&&!pair)need((resume?start==5:start==7)&&!(s->configured&~((1u<<7)|(1u<<4)|(1u<<2)|(1u<<1)|(1u<<5)))&&(!(s->configured&(1u<<4))||s->world[4].gated),"resident pilot requires reviewed H&S and exact native destination builds");
  if(resume){
   need(s->configured==((1u<<7)|(1u<<1)|(1u<<5)),"resume proof requires exact Johto/Kanto/Talrega routes");
   uint8_t *raw=input(argv[5],344342),sha[32];char hash[65],path[128];XgbaProviderSha256(raw,344342,sha);hex(sha,hash);
@@ -921,7 +979,9 @@ int main(int argc,char **argv){
  }
  mLogSetDefaultLogger(&logger);
  for(unsigned i=1;i<=N;i++)if(s->configured&(1u<<i))mount(s->world+i,i);
- if(seamless){
+ if(pair){
+  need(pair_prewarm(s,argv[5]),"pair proof native destination prewarm refused");
+ }else if(seamless){
   char h[65],u[65],f[65],e[65],o[65];hex(s->world[7].digest,h);hex(s->world[4].digest,u);hex(s->world[1].digest,f);hex(s->world[2].digest,e);hex(s->world[5].digest,o);
   s->inside_warp=!strcmp(h,HNS_WALK_ROM)&&(!(s->configured&(1u<<4))||!strcmp(u,UB_WALK_ROM))&&(!(s->configured&(1u<<1))||!strcmp(f,FR_WALK_ROM))&&(!(s->configured&(1u<<2))||!strcmp(e,EE_WALK_ROM)||!strcmp(e,EE_WALK_AVATAR_ROM))&&(!(s->configured&(1u<<5))||!strcmp(o,"7e7ac97dec9dd0743ee52c396b2bd2be0fdbd8af15c4370ce2a273925fff65f6"));
   if((s->configured&((1u<<2)|(1u<<5)))||s->configured==((1u<<7)|(1u<<4)|(1u<<1)))need(s->inside_warp,"multi-world resident pilot requires exact independent boarding builds");
@@ -930,7 +990,8 @@ int main(int argc,char **argv){
   if(resume){need(s->inside_warp,"resume proof requires exact boarding builds");for(unsigned i=1;i<=N;i++)if(s->configured&(1u<<i))need(resume_proof_warm(s,i),"resume saved native prewarm failed; no session started");}
   else for(unsigned i=1;i<7;i++)if(s->configured&(1u<<i))need(prewarm_resident(s,i),"resident destination prewarm failed; no session started");
  }
- puts(shared?"LOCAL SHARED SAVED CHECKPOINT: native Save then checkpoint before each trip; only saved state transfers. H&S/EE/FR/UB/Odyssey, reviewed records and pockets.":"LOCAL ONLY: no shared items/party; originals read-only; quitting discards session changes.");
+ if(pair)puts("LOCAL PAIR RESIDENT: exact reviewed two-card checkpoint; native local PC/bag unchanged.");
+ else puts(shared?"LOCAL SHARED SAVED CHECKPOINT: native Save then checkpoint before each trip; only saved state transfers. H&S/EE/FR/UB/Odyssey, reviewed records and pockets.":"LOCAL ONLY: no shared items/party; originals read-only; quitting discards session changes.");
  activate(s,start);help();commands(s);
  for(unsigned i=1;i<=N;i++)if(s->configured&(1u<<i)){
   struct World *w=s->world+i;((struct GBA*)w->core->board)->xgbaDevice=NULL;

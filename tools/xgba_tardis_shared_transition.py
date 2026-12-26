@@ -415,7 +415,14 @@ def stage(doc,source_name,target_name,generation,source,target,*,ub_story_gate=F
 
 if __name__=='__main__':
     try:
-        args=sys.argv[1:];ub_story_gate=len(args)==9 and args[-1]=='--ub-story-gate'
+        args=sys.argv[1:]
+        if len(args)==6 and args[0]=='--pair-initialize':
+            from xgba_tardis_pair_ledger import initialize
+            _,g,r,active,generation,state=args
+            ledger=initialize(Path(g).read_bytes(),Path(r).read_bytes(),active,int(generation))
+            durable_write(Path(state),(json.dumps(ledger,separators=(',',':'))+'\n').encode())
+            sys.exit(0)
+        ub_story_gate=len(args)==9 and args[-1]=='--ub-story-gate'
         state,source_name,target_name,generation,source,target,out,candidate=args[:8] if ub_story_gate else args
         if {source_name,target_name}=={'ghost-grey','radical-red'}:
             if ub_story_gate:raise ValueError('Unsupported Unbound flag for reviewed pair bridge')
