@@ -1,0 +1,55 @@
+step - 900
+step Start 15
+step - 60
+step A 8
+step - 140
+step A 12
+step - 75
+step A 10
+step - 155
+shot continue.ppm
+step A 10
+step - 155
+step - 240
+step Down 10
+step - 30
+shot a.ppm
+step Left 30
+step - 30
+shot b.ppm
+step Down 70
+step - 100
+shot c.ppm
+step Left 16
+step - 20
+step Down 90
+step - 180
+shot a5.ppm
+record frames
+tap A 10
+step - 300
+shot rivalbattle.ppm
+step A 8
+step - 160
+shot rivalmon.ppm
+step A 8
+step - 160
+shot both.ppm
+step - 100
+step A 8
+step - 60
+shot moves.ppm
+step - 90
+step A 8
+step - 180
+shot impact.ppm
+step A 8
+step - 150
+shot impact2.ppm
+step A 8
+step - 140
+shot turn.ppm
+stop
+dump battle.bin
+unchanged
+quit

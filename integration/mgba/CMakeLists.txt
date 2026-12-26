@@ -179,3 +179,9 @@ add_executable(xgba-tardis-r51-five-resident "${XGBA_ROOT}/tests/xgba_tardis_r51
 target_link_libraries(xgba-tardis-r51-five-resident PRIVATE mgba)
 target_compile_definitions(xgba-tardis-r51-five-resident PRIVATE ${_mgba_defs})
 target_include_directories(xgba-tardis-r51-five-resident PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# Private two-origin Radical Red diagnostic, not a production transfer path.
+add_executable(xgba-foreign-rr-battle-diagnostic "${XGBA_ROOT}/tests/xgba_foreign_rr_battle_diagnostic_probe.c")
+target_link_libraries(xgba-foreign-rr-battle-diagnostic PRIVATE mgba)
+target_compile_definitions(xgba-foreign-rr-battle-diagnostic PRIVATE ${_mgba_defs})
+target_include_directories(xgba-foreign-rr-battle-diagnostic PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
