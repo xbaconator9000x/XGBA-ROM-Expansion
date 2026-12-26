@@ -1,0 +1,56 @@
+step - 1000
+step Start 1
+step - 100
+tap A 6
+step - 600
+tap A 10
+step - 600
+shot field.ppm
+step Left 96
+step - 100
+step Up 144
+step - 180
+shot field2.ppm
+p
+step Left 64
+step - 80
+step Up 288
+step - 160
+shot field3.ppm
+p
+step Right 48
+step - 60
+step Up 160
+step - 240
+shot route.ppm
+p
+step Left 96
+step - 300
+step Right 96
+step - 300
+step Left 96
+step - 300
+shot encounter.ppm
+tap B 8
+step - 180
+shot ready.ppm
+dump ready.bin
+step A 8
+step - 50
+shot moves.ppm
+dump before.bin
+step Down 8
+step - 30
+shot selected.ppm
+step A 8
+step - 160
+shot hit.ppm
+dump hit.bin
+step - 180
+shot after.ppm
+dump after.bin
+tap A 5
+step - 300
+shot turn.ppm
+dump turn.bin
+quit

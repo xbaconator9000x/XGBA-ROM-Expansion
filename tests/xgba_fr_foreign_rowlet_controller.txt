@@ -1,0 +1,76 @@
+step - 1000
+step Start 1
+step - 100
+tap A 6
+step - 600
+tap A 10
+step - 600
+shot field.ppm
+step Left 96
+step - 100
+step Up 144
+step - 180
+shot field2.ppm
+p
+step Left 64
+step - 80
+step Up 288
+step - 160
+shot field3.ppm
+p
+step Right 48
+step - 60
+step Up 160
+step - 240
+shot route.ppm
+p
+step Left 96
+step - 300
+step Right 96
+step - 300
+step Left 96
+step - 300
+shot encounter.ppm
+tap B 8
+step - 180
+shot ready.ppm
+dump ready.bin
+step A 8
+step - 50
+shot moves.ppm
+dump before.bin
+step A 8
+step - 70
+shot used.ppm
+step - 300
+tap B 12
+step - 600
+shot turn.ppm
+dump turn.bin
+step Right 8
+step - 30
+step Down 8
+step - 30
+shot run-select.ppm
+step A 8
+step - 300
+tap B 6
+step - 240
+shot field-end.ppm
+step Start 8
+step - 60
+shot menu-end.ppm
+tap Down 3
+shot save-select.ppm
+step A 8
+step - 100
+tap A 4
+step - 900
+shot saved.ppm
+step A 8
+step - 120
+step A 8
+step - 1200
+shot final-saved.ppm
+flash native.sav
+quit
