@@ -1,0 +1,57 @@
+step - 300
+step Start 1
+step - 30
+tap A 1
+step - 180
+tap A 8
+step - 600
+tap A 12
+step - 600
+tap B 6
+step - 100
+step Start 8
+step - 60
+shot menu.ppm
+tap Down 1
+step - 50
+step A 8
+step - 150
+shot items.ppm
+tap Right 1
+step - 120
+shot key.ppm
+tap A 1
+step - 60
+shot context.ppm
+tap A 1
+step - 120
+shot machine.ppm
+dump machine.bin
+tap B 1
+step - 100
+tap B 2
+step - 180
+tap Start 1
+step - 80
+shot menu-return.ppm
+step - 60
+tap Start 1
+step - 80
+shot select-party.ppm
+step Up 8
+step - 50
+step A 8
+step - 120
+shot party.ppm
+tap A 1
+step - 60
+shot party-context.ppm
+tap A 1
+step - 150
+shot summary.ppm
+tap Right 2
+step - 100
+shot moves.ppm
+dump moves.bin
+unchanged
+quit

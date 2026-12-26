@@ -1,0 +1,78 @@
+step - 300
+step Start 1
+step - 30
+tap A 1
+step - 180
+tap A 8
+step - 600
+tap A 12
+step - 600
+tap B 6
+step - 100
+step Start 8
+step - 60
+shot menu.ppm
+tap Down 1
+step - 50
+step A 8
+step - 150
+shot items.ppm
+tap Right 1
+step - 120
+shot key.ppm
+tap A 1
+step - 60
+shot context.ppm
+tap A 1
+step - 120
+shot machine.ppm
+tap A 1
+step - 60
+shot use.ppm
+tap A 1
+step - 80
+shot boot.ppm
+tap A 1
+step - 80
+shot confirm.ppm
+tap A 1
+step - 120
+shot party.ppm
+tap A 3
+step - 180
+shot after-learn.ppm
+tap B 1
+step - 100
+shot after-case.ppm
+tap B 2
+step - 180
+shot field.ppm
+tap Start 1
+step - 80
+shot save-menu.ppm
+tap Down 1
+step - 60
+tap Down 1
+step - 60
+tap Down 1
+step - 60
+shot save-select.ppm
+tap A 1
+step - 100
+tap A 1
+step - 150
+tap A 1
+step - 6000
+tap A 1
+step - 120
+shot saved.ppm
+dump saved.bin
+flash normal.sav
+step - 10000
+step - 10000
+step - 10000
+tap A 1
+step - 120
+shot complete.ppm
+flash complete.sav
+quit
