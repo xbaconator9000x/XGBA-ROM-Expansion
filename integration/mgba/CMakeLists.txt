@@ -173,3 +173,9 @@ add_executable(xgba-tardis-r50-four-resident "${XGBA_ROOT}/tests/xgba_tardis_r50
 target_link_libraries(xgba-tardis-r50-four-resident PRIVATE mgba)
 target_compile_definitions(xgba-tardis-r50-four-resident PRIVATE ${_mgba_defs})
 target_include_directories(xgba-tardis-r50-four-resident PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# R51: joined five resident stock FireRed plus four previous exact worlds.
+add_executable(xgba-tardis-r51-five-resident "${XGBA_ROOT}/tests/xgba_tardis_r51_five_resident.c")
+target_link_libraries(xgba-tardis-r51-five-resident PRIVATE mgba)
+target_compile_definitions(xgba-tardis-r51-five-resident PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-r51-five-resident PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
