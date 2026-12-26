@@ -31,11 +31,18 @@ def registry(bindings=APPROVED):
         out[key]=b;occupied.update(slots)
     return out
 def resolve(rom,manifest,canonical):
-    b=registry().get((digest(rom),canonical));check(b is not None,'unreviewed canonical/target binding')
+    full_id='ghost-grey.1.0.5.species.0001'
+    alias='ghost-grey:rowlet' if canonical==full_id else canonical
+    b=registry().get((digest(rom),alias));check(b is not None,'unreviewed canonical/target binding')
     m=load_shared(manifest)
+    if canonical==full_id:
+        d=json.loads(b''.join(iter_resource_chunks(m,full_id+'.definition.json',256)))
+        check(d['canonical_id']==full_id and d['origin']['sha256']==b.origin_sha and d['native_species_id']==1,'canonical definition mismatch')
     def read(key):return b''.join(iter_resource_chunks(m,b.prefix+key,256))
     p=json.loads(read('profile.json'))
     check(p['schema']=='xgba-foreign-species-v1' and p['semantic']==b.canonical and p['origin']['sha256']==b.origin_sha,'canonical origin metadata mismatch')
+    if canonical==full_id:
+        check(d['base_stats_raw']==read('base-stats.raw').hex() and d['name_raw']==read('name.raw').hex(),'canonical native metadata disagrees with reviewed adapter profile')
     for key,expected in p['resource_sha256'].items():check(digest(read(key))==expected,'canonical profile resource mismatch')
     check((b.target,b.species,b.move)==('firered-stock',252,355),'unreviewed native execution ABI')
     image=project(rom,manifest,shared=True)
