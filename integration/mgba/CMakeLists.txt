@@ -149,3 +149,9 @@ add_executable(xgba-tardis-r46-two-resident "${XGBA_ROOT}/tests/xgba_tardis_r46_
 target_link_libraries(xgba-tardis-r46-two-resident PRIVATE mgba)
 target_compile_definitions(xgba-tardis-r46-two-resident PRIVATE ${_mgba_defs})
 target_include_directories(xgba-tardis-r46-two-resident PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# R47: joined Johto -> Hoenn -> gated Unbound -> Johto resident journey.
+add_executable(xgba-tardis-r47-three-resident "${XGBA_ROOT}/tests/xgba_tardis_r47_three_resident.c")
+target_link_libraries(xgba-tardis-r47-three-resident PRIVATE mgba)
+target_compile_definitions(xgba-tardis-r47-three-resident PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-r47-three-resident PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")

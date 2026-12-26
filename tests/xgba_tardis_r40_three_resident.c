@@ -22,8 +22,9 @@ static void play(struct World *w,const char *path,unsigned target,unsigned gen,u
  char op;unsigned n,actual=prior_save,requests=0;struct XgbaTardisRequest q;uint8_t last_saved[32]={0};
  while(fscanf(f," %c %u",&op,&n)==2){
   if(op=='p')continue;
+  if(op=='v'){const char*dir=getenv("XGBA_PRIVATE_LCD_DIR");need(dir!=NULL,"private LCD destination missing");char name[256];int m=snprintf(name,sizeof name,"%s/%u.ppm",dir,n);need(m>0&&m<(int)sizeof name,"LCD path");FILE*out=fopen(name,"wbx");need(out!=NULL,"LCD output refused");fprintf(out,"P6\n%d %d\n255\n",W,H);for(unsigned i=0;i<W*H;i++){unsigned char pix[3];rgb(w->lcd[i],pix);need(fwrite(pix,1,3,out)==3,"LCD write");}need(!fclose(out),"LCD close");continue;}
   if(op=='s'){
-   uint8_t *raw=flash_now(w);const uint8_t *b=native_section(raw,0,0x08012025u);
+   uint8_t *raw=flash_now(w);const uint8_t *b=native_section(raw,0,w->gated?0x01121999u:0x08012025u);
    need(b&&rd32(b+0xffc)>actual,"ordinary native Save did not advance");
    actual=rd32(b+0xffc);XgbaProviderSha256(raw,FLASH,last_saved);showhash("native saved checkpoint",raw);free(raw);continue;
   }
