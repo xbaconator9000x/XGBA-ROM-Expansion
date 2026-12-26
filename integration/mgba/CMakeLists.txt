@@ -143,3 +143,9 @@ add_executable(xgba-tardis-ee-r44-native-probe "${XGBA_ROOT}/tests/xgba_tardis_e
 target_link_libraries(xgba-tardis-ee-r44-native-probe PRIVATE mgba)
 target_compile_definitions(xgba-tardis-ee-r44-native-probe PRIVATE ${_mgba_defs})
 target_include_directories(xgba-tardis-ee-r44-native-probe PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# R46: direct native Johto-Hoenn-Johto resident journey, private fixture only.
+add_executable(xgba-tardis-r46-two-resident "${XGBA_ROOT}/tests/xgba_tardis_r46_two_resident.c")
+target_link_libraries(xgba-tardis-r46-two-resident PRIVATE mgba)
+target_compile_definitions(xgba-tardis-r46-two-resident PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-r46-two-resident PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")

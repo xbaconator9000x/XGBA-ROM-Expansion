@@ -21,3 +21,5 @@ R43 adds [transaction and ordinary Save witness guards](R43-transaction-guard.md
 R44: [native Hoenn first arrival and authenticated request](R44-native-hoenn-south-save.md) passed actual native replay at (2,17), including live unchanged ABI mirror checks and exact Save-bound request. Real third-resident projection still pending.
 
 R45: [live Hoenn first arrival and native Potion consumption](R45-hoenn-first-live-potion.md) passed: 197 native RAM changes, imported Cyndaquil 14→20 HP, Potion consumed and native Save gen2; independent canonical return matches without mounting H&S. Full resident itinerary still pending.
+
+R46: [native joined Johto–Hoenn–Johto round trip](R46-native-direct-hoenn-roundtrip.md) PASS: both original resident cores preserved, two authenticated native requests, actual native Potion use/Save and same-mounted walk-out/return; exact independent receipt with all PC records unchanged. Continue next new integrated world rather than repeat this route.

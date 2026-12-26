@@ -6,6 +6,7 @@ on:
       - 'integration/mgba/**'
       - 'tests/xgba_tardis_r40*'
       - 'tests/xgba_tardis_r43*'
+      - 'tests/xgba_tardis_r46*'
       - 'tests/xgba_tardis_ee_r40*'
       - 'tests/xgba_tardis_ee_r44*'
       - 'tests/test_xgba_tardis*.py'
@@ -66,7 +67,7 @@ jobs:
         run: |
           set -euo pipefail
           cmake -S integration/mgba -B "$RUNNER_TEMP/xgba-r40-build" -DXGBA_MGBA_CHECKOUT="$PWD/upstream/mgba"
-          cmake --build "$RUNNER_TEMP/xgba-r40-build" --target xgba-tardis-r40-three-resident xgba-tardis-r40-live-plan-test xgba-tardis-ee-r44-native-probe --parallel 4
+          cmake --build "$RUNNER_TEMP/xgba-r40-build" --target xgba-tardis-r40-three-resident xgba-tardis-r40-live-plan-test xgba-tardis-ee-r44-native-probe xgba-tardis-r46-two-resident --parallel 4
           "$RUNNER_TEMP/xgba-r40-build/xgba-tardis-r40-live-plan-test"
           cc -std=c11 -Wall -Wextra -Werror tests/xgba_tardis_r43_transaction_test.c -o "$RUNNER_TEMP/xgba-r43-transaction-test"
           "$RUNNER_TEMP/xgba-r43-transaction-test"
