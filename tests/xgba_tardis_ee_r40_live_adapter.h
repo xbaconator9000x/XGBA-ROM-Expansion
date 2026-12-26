@@ -6,12 +6,42 @@ static bool r40_span(struct mCore *c,struct LivePlan *p,uint8_t *allow,const uin
  if(o>FLASH||logical>FLASH-o||count>FLASH-o-logical)return false;
  for(unsigned i=0;i<count;i++){allow[o+logical+i]=1;if(!append_change(c,p,ram+i,old[o+logical+i],next[o+logical+i]))return false;}return true;
 }
-static bool r40_sections(const uint8_t *old,const uint8_t *next,const uint8_t **a,const uint8_t **b,size_t *offsets,unsigned *gen){
+/* Independently match the canonical native Flash validation: a complete
+ * unique bank of 14 checksummed sectors; reject equal-generation twins or a
+ * newer incomplete/corrupt generation. Do not assemble a bank across slots. */
+static const unsigned R40_EE_LENGTHS[14]={3884,3968,3968,3968,3664,3968,3968,3968,3968,3968,3968,3968,3968,2400};
+static const unsigned R40_HNS_LENGTHS[14]={3892,3968,3968,3968,3856,3968,3968,3968,3968,3968,3968,3968,3968,2400};
+static unsigned r40_checksum(const uint8_t *p,unsigned length){
+ uint32_t sum=0;
+ for(unsigned i=0;i<length;i+=4)sum+=rd32(p+i);
+ return (sum+(sum>>16))&0xffffu;
+}
+static bool r40_select_bank(const uint8_t *raw,const unsigned *lengths,size_t *offsets,unsigned *generation){
+ unsigned best=0,observed=0;bool have=false;
+ for(unsigned bank=0;bank<2;bank++){
+  size_t slots[14]={0};unsigned seen=0,gen=0;bool bad=false,got=false;
+  for(unsigned i=0;i<14;i++){
+   size_t off=bank*0xe000u+i*4096u;const uint8_t *p=raw+off;
+   unsigned id=rd16(p+0xff4);unsigned g=rd32(p+0xffc);
+   if(rd32(p+0xff8)!=0x08012025u||id>=14){bad=true;continue;}
+   if(g>observed)observed=g;
+   if((seen&(1u<<id))||rd16(p+0xff6)!=r40_checksum(p,lengths[id]))bad=true;
+   if(got&&gen!=g)bad=true;
+   gen=g;got=true;seen|=1u<<id;slots[id]=off;
+  }
+  if(bad||seen!=0x3fffu)continue;
+  if(have&&gen==best)return false;
+  if(!have||gen>best){have=true;best=gen;memcpy(offsets,slots,sizeof slots);}
+ }
+ if(!have||observed>best)return false;
+ *generation=best;return true;
+}
+static bool r40_sections(const uint8_t *old,const uint8_t *next,const unsigned *lengths,const uint8_t **a,const uint8_t **b,size_t *offsets,unsigned *gen){
+ size_t other[14];unsigned nextgen=0;
+ if(!r40_select_bank(old,lengths,offsets,gen)||!r40_select_bank(next,lengths,other,&nextgen)||nextgen!=*gen)return false;
  for(unsigned i=0;i<14;i++){
-  a[i]=native_section(old,i,0x08012025u);b[i]=native_section(next,i,0x08012025u);
-  if(!a[i]||!b[i]||a[i]-old!=b[i]-next)return false;
-  offsets[i]=a[i]-old;if(!i)*gen=rd32(a[i]+0xffc);
-  if(rd32(a[i]+0xffc)!=*gen||rd32(b[i]+0xffc)!=*gen)return false;
+  if(offsets[i]!=other[i])return false;
+  a[i]=old+offsets[i];b[i]=next+other[i];
  }
  return true;
 }
@@ -42,7 +72,7 @@ static bool ee_r40_plan(struct World *w,const uint8_t *old,const uint8_t *next,s
  unsigned obj=0x020015f4u+36*slot;
  if(c->busRead8(c,obj+8)!=255||c->busRead8(c,obj+9)!=9||c->busRead8(c,obj+10)!=0||c->busRead16(c,obj+16)!=9||c->busRead16(c,obj+18)!=24)return false;
  const uint8_t *a[14],*b[14];size_t offsets[14];unsigned gen=0;
- if(!r40_sections(old,next,a,b,offsets,&gen))return false;
+ if(!r40_sections(old,next,R40_EE_LENGTHS,a,b,offsets,&gen))return false;
  if(rd16(a[1])!=2||rd16(a[1]+2)!=17||a[1][4]!=0||a[1][5]!=9||a[1][0x234]>6||b[1][0x234]>6||a[0][8]!=b[0][8]||a[0][8]>1||c->busRead8(c,0x020015c4u+7)!=a[0][8])return false;
  unsigned sb1=c->busRead32(c,0x030051d4u),sb2=c->busRead32(c,0x030051d0u),pc=c->busRead32(c,0x030051d8u);
  if(sb1<0x02000000u||sb1>0x02040000u-15400u||sb2<0x02000000u||sb2>0x02040000u-3884u||pc<0x02000000u||pc>0x02040000u-34144u)return false;
@@ -72,7 +102,7 @@ static bool r40_home_plan(struct World *w,const uint8_t *old,const uint8_t *next
  char hash[65];hex(w->digest,hash);if(strcmp(hash,HNS_WALK_ROM))return false;
  struct mCore*c=w->core;
  const uint8_t *a[14],*b[14];size_t offsets[14];unsigned gen=0;
- if(!r40_sections(old,next,a,b,offsets,&gen)||memcmp(a[0],b[0],0x1000)||a[1][0x238]>6||b[1][0x238]>6)return false;
+ if(!r40_sections(old,next,R40_HNS_LENGTHS,a,b,offsets,&gen)||memcmp(a[0],b[0],0x1000)||a[1][0x238]>6||b[1][0x238]>6)return false;
  unsigned sb1=c->busRead32(c,0x030041d8u),sb2=c->busRead32(c,0x030041d4u);
  if(sb1<0x02000000u||sb1>0x02040000u-0x3d00u||sb2<0x02000000u||sb2>0x02040000u-0x100u)return false;
  for(unsigned i=0;i<14;i++)if(c->busRead8(c,sb2+i)!=a[0][i])return false;
