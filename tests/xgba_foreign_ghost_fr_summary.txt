@@ -1,0 +1,26 @@
+step - 1000
+step Start 1
+step - 100
+tap A 6
+step - 600
+tap A 10
+step - 600
+step Start 1
+step - 40
+shot menu.ppm
+tap A 1
+step - 90
+shot party.ppm
+tap A 1
+step - 40
+tap A 1
+step - 120
+shot summary.ppm
+tap Right 1
+step - 90
+shot stats.ppm
+tap Right 1
+step - 90
+shot moves.ppm
+unchanged
+quit

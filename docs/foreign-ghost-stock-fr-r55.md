@@ -1,0 +1,5 @@
+# R55 foreign Rowlet native diagnostic
+
+The private source-bound sidecar contains the actual Ghost Grey species/move profile and visual pages. Host-side projection into a disposable stock FireRed cartridge image before mounting uses distinct reserved species slot 252 and move 355. This is not a dynamic guest/runtime provider, not the TARDIS handoff, and not Radical Red.
+
+The exact synthetic battle fixture opens the native Pallet gate (only the scene variable and its checksum differ from the summary fixture), so the walking sequence reaches an actual random Route 1 Pidgey encounter. Native LCD confirms Rowlet back art and Grass/Ghost typing, move selector Startle with Ghost type and 35→34 PP, a native Normal move immunity directed at Rowlet, and Pidgey remains undamaged by the Ghost move. The move announcement falls back to a generic Ghost-move label, not Startle by name. Scrappy is deliberately unavailable on stock FR; visual animation is Tackle fallback. No held item, PC, Dex or save-return proof. Original input and diagnostic Flash are unchanged by native replay. No ROM, art, save or private native screenshots are included in this source commit.
