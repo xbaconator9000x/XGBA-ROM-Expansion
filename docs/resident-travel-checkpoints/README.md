@@ -25,3 +25,7 @@ R45: [live Hoenn first arrival and native Potion consumption](R45-hoenn-first-li
 R46: [native joined Johto–Hoenn–Johto round trip](R46-native-direct-hoenn-roundtrip.md) PASS: both original resident cores preserved, two authenticated native requests, actual native Potion use/Save and same-mounted walk-out/return; exact independent receipt with all PC records unchanged. Continue next new integrated world rather than repeat this route.
 
 R47: [native three resident direct Johto–Hoenn–Unbound–Johto](R47-native-three-resident-unbound.md) EXIT0; actual third arrival, native ordinary saves, 3 authenticated requests, distinct UB bag and party format, preescape story gate unchanged, all three exact independently verified projections. Next add worlds rather than repeat isolated checks.
+
+R48: [production resident transaction](R48-production-transaction.md) unifies the actual interactive CLI with the native replay transaction, 10 new real-file/mock-core cases pass. No repeated gameplay claim.
+
+R49: [Odyssey live PC planner](R49-odyssey-coordinator-live-pc.md) extends the actual exact-natural guest adapter to all compatible native PC slots and full bank validation; compiled and new synthetic tests pass. Native joined fourth-world proof remains next.

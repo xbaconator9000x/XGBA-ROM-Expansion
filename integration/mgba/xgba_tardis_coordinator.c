@@ -499,27 +499,7 @@ static bool fr_party_bag_plan(struct World *w,const uint8_t *old,const uint8_t *
  }
  return plan->n>0;
 }
-/* Reviewed exact Odyssey projection: native identity (same male avatar),
- * party mirror + live party, and only the reserved final two PC cards.
- * The natural local Plusle/Minun stay byte-exact in their reserved custody.
- * Any unreviewed bag/flags/storage changes fail closed. */
-static bool od_party_plan(struct World *w,const uint8_t *old,const uint8_t *next,struct LivePlan *plan){
- const uint8_t *a0=native_section(old,0,0x08012025u),*b0=native_section(next,0,0x08012025u),*a=native_section(old,1,0x08012025u),*b=native_section(next,1,0x08012025u),*ac=native_section(old,13,0x08012025u),*bc=native_section(next,13,0x08012025u);
- if(!a0||!b0||!a||!b||!ac||!bc||a0-old!=b0-next||a-old!=b-next||ac-old!=bc-next||a0[8]!=0||b0[8]!=0||rd32(a+0x34)>6||rd32(b+0x34)>6||!rd32(b+0x34))return false;
- size_t o0=a0-old,o=a-old,oc=ac-old;unsigned card=4+418*80-32640;
- for(size_t i=0;i<FLASH;i++)if(old[i]!=next[i]){
-  bool approved=(i>=o0&&i<o0+8)||(i>=o0+10&&i<o0+14)||(i>=o0+0xff6&&i<o0+0xff8)||(i>=o+0x34&&i<o+0x38+600)||(i>=o+0xff6&&i<o+0xff8)||(i>=oc+card&&i<oc+card+160)||(i>=oc+0xff6&&i<oc+0xff8);
-  if(!approved)return false;
- }
- struct mCore *c=w->core;uint32_t sb1=c->busRead32(c,0x03005008u),sb2=c->busRead32(c,0x0300500cu),pc=c->busRead32(c,0x03005010u);
- if(sb1<0x02000000u||sb1+0x3d00u>=0x02040000u||sb2<0x02000000u||sb2+0xf22u>=0x02040000u||pc<0x02000000u||pc+33744u>=0x02040000u)return false;
- for(unsigned i=0;i<14;i++)if(!append_change(c,plan,sb2+i,a0[i],b0[i]))return false;
- for(unsigned i=0;i<4;i++)if(!append_change(c,plan,sb1+0x34+i,a[0x34+i],b[0x34+i]))return false;
- if(!append_change(c,plan,0x02024029u,a[0x34],b[0x34]))return false;
- for(unsigned i=0;i<600;i++)if(!append_change(c,plan,sb1+0x38+i,a[0x38+i],b[0x38+i])||!append_change(c,plan,0x02024284u+i,a[0x38+i],b[0x38+i]))return false;
- for(unsigned i=0;i<160;i++)if(!append_change(c,plan,pc+4+418*80+i,ac[card+i],bc[card+i]))return false;
- return plan->n>0;
-}
+#include "xgba_tardis_odyssey_live.h"
 static bool apply_plan(struct mCore *c,const struct LivePlan *p,bool forward){
  for(size_t i=0;i<p->n;i++)c->busWrite8(c,p->bytes[i].addr,forward?p->bytes[i].after:p->bytes[i].before);
  for(size_t i=0;i<p->n;i++)if(c->busRead8(c,p->bytes[i].addr)!=(forward?p->bytes[i].after:p->bytes[i].before))return false;

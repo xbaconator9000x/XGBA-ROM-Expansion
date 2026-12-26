@@ -161,3 +161,9 @@ add_executable(xgba-tardis-r48-transaction-test "${XGBA_ROOT}/tests/xgba_tardis_
 target_link_libraries(xgba-tardis-r48-transaction-test PRIVATE mgba)
 target_compile_definitions(xgba-tardis-r48-transaction-test PRIVATE ${_mgba_defs})
 target_include_directories(xgba-tardis-r48-transaction-test PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# R49: exact natural Odyssey resident planner with multi-sector native PC.
+add_executable(xgba-tardis-r49-odyssey-live-test "${XGBA_ROOT}/tests/xgba_tardis_r49_odyssey_live_test.c")
+target_link_libraries(xgba-tardis-r49-odyssey-live-test PRIVATE mgba)
+target_compile_definitions(xgba-tardis-r49-odyssey-live-test PRIVATE ${_mgba_defs})
+target_include_directories(xgba-tardis-r49-odyssey-live-test PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
