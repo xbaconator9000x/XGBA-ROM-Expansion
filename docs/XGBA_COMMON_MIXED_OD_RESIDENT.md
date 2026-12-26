@@ -1,0 +1,15 @@
+# R79: exact seven-context resident topology
+
+Opt-in extension of the R78 common six-world pilot. The seventh world is native Odyssey, from the supplied owner UPS reconstructed against the exact local FireRed base, followed by the already reviewed native phonebox, direct-menu, Gold/Kris avatar and walk-entry installers. The native cartridge is pinned by exact SHA; no ROM or protected assets distributed.
+
+The bridge prepares actual original Odyssey Plusle and Minun from the natural first native Talrega Save at (14,15), map3:7, without replacing or forging local starter records (two are required by the original Guild story). In addition, the same compatible RR level6 Cyndaquil is projected into its third native party slot. Odyssey's native Cyndaquil ability slot 0 is White Smoke; the prior independently reviewed native projection uses slot1 for Blaze by setting the native ability selector in the high IV flag bit, retaining all six low-30 IVs and the exact originating card. The bridge validates identity, local starter record bytes, source/dormant SHA, generation, source native card and global custody before commit. Odyssey-specific starters remain in local native custody (not silently shared or lost); Ghost Rowlet remains explicit, non-playable canonical custody when the native species/ability bridge is not reviewed.
+
+The additional reviewed direct routes permit Odyssey ↔ RR/FireRed/Johto/Hoenn/Unbound, retaining the exact same canonical ownership transaction. The new mode verifies exact native Odyssey aliases with zero live writes and prewarms the natural native story map before user control. It does not alter the original Unbound escape gate. Local Odyssey pair mutation, unreviewed common native progression, changed destination state and stale generations refuse instead of discarding records. No global PC/bag, universal species, native two-player campaign progression, or full ending claim.
+
+Only exact private authorized native inputs are used, not distributed. Run the headless resident host with:
+
+```
+xgba-tardis-coordinator --shared-mixed-od-resident PRIVATE-MANIFEST ghost-grey tools/xgba_tardis_shared_transition.py PRIVATE-GHOST-SEED PRIVATE-FR-SEED PRIVATE-HNS-SEED PRIVATE-EE-SEED PRIVATE-UB-SEED PRIVATE-OD-SEED < tests/xgba_tardis_mixed_od_controller.txt
+```
+
+Actual one-host uninterrupted route: Ghost Grey → Radical Red → FireRed → Heart & Soul → Hoenn → Unbound → Odyssey → Radical Red → Odyssey → Heart & Soul (nine native TARDIS requests and native walk-outs). Gold visible in native Talrega; native party displayed original Plusle level5 24/24, Minun level5 23/23, imported Cyndaquil level6 22/22. Normal Odyssey Save generation1→2 preserved all three exact native cards. Returned RR Flash byte-identical (e093c7f2…), Odyssey revisit complete Flash byte-identical to its ordinary Save (16413aff…), and final H&S home complete Flash byte-identical to its earlier ordinary Save (9fe42346…). No title/reset/Continue during any request or new live RAM writes. This is a bounded continuation from existing genuine normal native checkpoints, not a full New Game-to-end campaign.
