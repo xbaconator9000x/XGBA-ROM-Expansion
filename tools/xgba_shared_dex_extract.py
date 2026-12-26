@@ -98,7 +98,7 @@ def extract(rom,p):
             except ValueError as e:excluded[f'form-{slot}']=str(e)
     audit={'origin':p.origin,'sha256':p.sha,'species':len(definitions),'forms':len(forms),'excluded':{str(k):v for k,v in excluded.items()},'move_refs':len(moveids),'ability_refs':len(abilityids),'evolution_edges':edges,'unresolved_evolution_targets':unresolved,'multi_page_graphics_species':[i for i,d in definitions.items() if any(v['bytes']>2048 for k,v in d['graphics'].items() if 'tiles' in k)],'runtime_bindings':0}
     return pages,audit
-def union(fr,gg,output,*,heart_soul=None,monomyth=None,radical_red=None):
+def union(fr,gg,output,*,heart_soul=None,monomyth=None,radical_red=None,unbound=None):
     a,aa=extract(fr,FR);b,bb=extract(gg,GG);check(not a.keys()&b.keys(),'origin namespace collision');a.update(b)
     for k,v in rowlet_extract(gg).items():
         check(k not in a or a[k]==v,'legacy alias content mismatch');a[k]=v
@@ -118,6 +118,11 @@ def union(fr,gg,output,*,heart_soul=None,monomyth=None,radical_red=None):
         pages,profile=extract_rr(radical_red,packed)
         check(not a.keys()&pages.keys(),'origin namespace collision')
         a.update(pages);audit['origins'].append(profile);audit['definitions']+=profile['species']
+    if unbound is not None:
+        from xgba_shared_dex_unbound import extract as extract_unbound
+        pages,profile=extract_unbound(unbound,packed)
+        check(not a.keys()&pages.keys(),'origin namespace collision')
+        a.update(pages);audit['origins'].append(profile);audit['definitions']+=profile['species']
     a['xgba.shared-dex.audit.json']=packed(audit);return build(a,output),audit
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
@@ -125,4 +130,5 @@ if __name__=='__main__':
     p.add_argument('--heart-soul',type=Path)
     p.add_argument('--monomyth',type=Path)
     p.add_argument('--radical-red',type=Path)
-    args=p.parse_args();manifest,audit=union(args.firered.read_bytes(),args.ghost.read_bytes(),args.output,heart_soul=args.heart_soul.read_bytes() if args.heart_soul else None,monomyth=args.monomyth.read_bytes() if args.monomyth else None,radical_red=args.radical_red.read_bytes() if args.radical_red else None);print(manifest);print(json.dumps(audit,sort_keys=True))
+    p.add_argument('--unbound',type=Path)
+    args=p.parse_args();manifest,audit=union(args.firered.read_bytes(),args.ghost.read_bytes(),args.output,heart_soul=args.heart_soul.read_bytes() if args.heart_soul else None,monomyth=args.monomyth.read_bytes() if args.monomyth else None,radical_red=args.radical_red.read_bytes() if args.radical_red else None,unbound=args.unbound.read_bytes() if args.unbound else None);print(manifest);print(json.dumps(audit,sort_keys=True))
