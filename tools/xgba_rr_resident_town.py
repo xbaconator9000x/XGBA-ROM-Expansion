@@ -8,6 +8,7 @@ from xgba_tardis_radical_red_fixture import build as box
 from xgba_tardis_radical_red_return import build as ret,request as ret_req
 from xgba_tardis_binary_guest_direct import build as direct,request as direct_req
 from xgba_tardis_walk_entry import code,menu
+from xgba_rr_foreign_icon import extract_icon,bind_icon
 
 TOWN_SEED='a5c6e5e103e671dd1b079c07653393ece10e8932429d30769dc2fbd150d1c2d2'
 
@@ -31,8 +32,10 @@ def place(raw,rr,target):
     put16(o,q+0xff6,checksum(o[q:q+RR_LAYOUT[1][1]]));checked_sections(o,RR_LAYOUT)
     return bytes(o)
 
-def build(h,gg,mono,rr,art,ghost_pallet,native,orig,town,decoder,cat,tc):
-    catalogue=build_catalog(gg,mono,cat) if not cat.exists() else cat/'manifest.json'
+def build(h,gg,mono,rr,art,ghost_pallet,native,orig,town,decoder,cat,tc,party_icon=False):
+    if cat.exists():catalogue=cat/'manifest.json'
+    elif party_icon:catalogue=build_shared({**ghost_pages(gg),**mono_pages(mono),**extract_icon(gg)},cat)
+    else:catalogue=build_catalog(gg,mono,cat)
     b=direct(ret(box(rr,art),ret_req(tc)),'radical-red',direct_req(tc,6))
     m=bytearray(materialize(rr,catalogue,decoder))
     for i,(x,y) in enumerate(zip(rr,b)):
@@ -40,6 +43,7 @@ def build(h,gg,mono,rr,art,ghost_pallet,native,orig,town,decoder,cat,tc):
             check(m[i]==x,'overlapping native catalogue and phonebox modifications')
             m[i]=y
     target=avatar(h,walk(m,6,20,14,0x09ffc001,65,tc),'rr')
+    if party_icon:target=bind_icon(target,catalogue)
     seed=place(town,rr,target)
     _,s=checked_sections(seed,RR_LAYOUT);q=s[1];o=bytearray(seed)
     prior=target_add(native,orig);_,ps=checked_sections(prior,RR_LAYOUT)
@@ -58,6 +62,6 @@ def build(h,gg,mono,rr,art,ghost_pallet,native,orig,town,decoder,cat,tc):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for n in ('hns','ghost','monomyth','rr','art','ghost_pallet','ghost_acquired','rrseed','rrtown','decoder','catalog','toolchain','probe'):p.add_argument(n,type=Path)
-    a=p.parse_args()
-    images=build(*(getattr(a,n).read_bytes() for n in ('hns','ghost','monomyth','rr')),a.art,*(getattr(a,n).read_bytes() for n in ('ghost_pallet','ghost_acquired','rrseed','rrtown')),a.decoder,a.catalog,a.toolchain)
+    p.add_argument('--party-icon',action='store_true');a=p.parse_args()
+    images=build(*(getattr(a,n).read_bytes() for n in ('hns','ghost','monomyth','rr')),a.art,*(getattr(a,n).read_bytes() for n in ('ghost_pallet','ghost_acquired','rrseed','rrtown')),a.decoder,a.catalog,a.toolchain,party_icon=a.party_icon)
     raise SystemExit(run_probe(a.probe,images))

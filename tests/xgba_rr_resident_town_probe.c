@@ -107,6 +107,16 @@ int main(int argc,char**argv){
   if(!strcmp(op,"stop")){*dir=0;continue;}
   if(!strcmp(op,"video-dump")){need(scanf("%4095s",arg)==1,"video dump path");FILE*f=fopen(arg,"wbx");need(f!=NULL,"dump refused");const unsigned regions[][2]={{0x06000000,0x06018000},{0x07000000,0x07000400},{0x05000000,0x05000400}};for(unsigned j=0;j<3;j++)for(unsigned a=regions[j][0];a<regions[j][1];a++){unsigned char v=active->core->busRead8(active->core,a);need(fwrite(&v,1,1,f)==1,"video dump write");}need(!fclose(f),"dump close");continue;}
   if(!strcmp(op,"dump")){need(scanf("%4095s",arg)==1,"dump path");FILE*f=fopen(arg,"wbx");need(f!=NULL,"dump refused");for(unsigned a=0x02000000;a<0x02040000;a++){unsigned char v=active->core->busRead8(active->core,a);need(fwrite(&v,1,1,f)==1,"dump write");}need(!fclose(f),"dump close");continue;}
+  if(!strcmp(op,"native-save")){
+   need(traveled&&active==&r&&scanf("%4095s",arg)==1,"native save receipt arguments");
+   uint8_t*raw=flash_now(&r);
+   const uint8_t*a=native_section(next,1,0x08012025u),*b=native_section(raw,1,0x08012025u);
+   need(a&&b&&rd32(b+0xffc)>rd32(a+0xffc)&&rd32(b+0x34)==2&&!memcmp(a+0x38,b+0x38,200),"native Save did not preserve exact two party cards");
+   uint32_t sb=r.core->busRead32(r.core,0x03005008);
+   need(r.core->busRead32(r.core,0x02036dfc)==0x082dd4c0&&rd16(b)==r.core->busRead16(r.core,sb)&&rd16(b+2)==r.core->busRead16(r.core,sb+2)&&b[4]==3&&b[5]==0,"native town Save position drift");
+   need(g.core->saveState(g.core,source_check)&&!memcmp(source_state,source_check,source_sz)&&flash_eq(&g,g.flash),"source drift during native destination Save");
+   need(private_bytes(arg,raw,FLASH),"native Save receipt refused");showhash("native destination ordinary Save exact party",raw);free(raw);continue;
+  }
   if(!strcmp(op,"verify")){need(traveled&&g.core->saveState(g.core,source_check)&&!memcmp(source_state,source_check,source_sz)&&flash_eq(&g,g.flash)&&flash_eq(&r,next),"native source suspension or diagnostic Flash changed");puts("PASS SAME-PROCESS SOURCE SUSPENDED EXACT, NATIVE DESTINATION FLASH EXACT");continue;}
   need(scanf("%4095s %u",arg,&n)==2&&n&&n<=10000,"step args");unsigned key=keymask(arg);need(key!=UINT32_MAX,"key");
   unsigned total=!strcmp(op,"tap")?n*25:n;need(!strcmp(op,"tap")||!strcmp(op,"step"),"unknown op");
