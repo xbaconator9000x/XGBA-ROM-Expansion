@@ -100,7 +100,7 @@ def extract(rom,p):
     from xgba_shared_dex_icons import attach_icons
     audit.update(attach_icons(rom,p.origin,pages,packed))
     return pages,audit
-def union(fr,gg,output,*,heart_soul=None,monomyth=None,radical_red=None,unbound=None,emerald_expansion=None,odyssey=None):
+def union(fr,gg,output,*,heart_soul=None,monomyth=None,radical_red=None,unbound=None,emerald_expansion=None,odyssey=None,include_items=False):
     a,aa=extract(fr,FR);b,bb=extract(gg,GG);check(not a.keys()&b.keys(),'origin namespace collision');a.update(b)
     for k,v in rowlet_extract(gg).items():
         check(k not in a or a[k]==v,'legacy alias content mismatch');a[k]=v
@@ -135,6 +135,14 @@ def union(fr,gg,output,*,heart_soul=None,monomyth=None,radical_red=None,unbound=
         pages,profile=extract_odyssey(odyssey,packed)
         check(not a.keys()&pages.keys(),'origin namespace collision')
         a.update(pages);audit['origins'].append(profile);audit['definitions']+=profile['species']
+    if include_items:
+        from xgba_shared_item_catalogue import extract as extract_items,FR_ID,GG_ID,RR_ID,HNS_ID
+        audit['item_origins']=[];audit['item_definitions']=0
+        for donor,origin in ((fr,FR_ID),(gg,GG_ID),(heart_soul,HNS_ID),(radical_red,RR_ID)):
+            if donor is None:continue
+            pages,profile=extract_items(donor,origin,packed)
+            check(not a.keys()&pages.keys(),'item origin namespace collision')
+            a.update(pages);audit['item_origins'].append(profile);audit['item_definitions']+=profile['items']
     a['xgba.shared-dex.audit.json']=packed(audit);return build(a,output),audit
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
@@ -145,4 +153,5 @@ if __name__=='__main__':
     p.add_argument('--unbound',type=Path)
     p.add_argument('--emerald-expansion',type=Path)
     p.add_argument('--odyssey',type=Path)
-    args=p.parse_args();manifest,audit=union(args.firered.read_bytes(),args.ghost.read_bytes(),args.output,heart_soul=args.heart_soul.read_bytes() if args.heart_soul else None,monomyth=args.monomyth.read_bytes() if args.monomyth else None,radical_red=args.radical_red.read_bytes() if args.radical_red else None,unbound=args.unbound.read_bytes() if args.unbound else None,emerald_expansion=args.emerald_expansion.read_bytes() if args.emerald_expansion else None,odyssey=args.odyssey.read_bytes() if args.odyssey else None);print(manifest);print(json.dumps(audit,sort_keys=True))
+    p.add_argument('--include-items',action='store_true')
+    args=p.parse_args();manifest,audit=union(args.firered.read_bytes(),args.ghost.read_bytes(),args.output,heart_soul=args.heart_soul.read_bytes() if args.heart_soul else None,monomyth=args.monomyth.read_bytes() if args.monomyth else None,radical_red=args.radical_red.read_bytes() if args.radical_red else None,unbound=args.unbound.read_bytes() if args.unbound else None,emerald_expansion=args.emerald_expansion.read_bytes() if args.emerald_expansion else None,odyssey=args.odyssey.read_bytes() if args.odyssey else None,include_items=args.include_items);print(manifest);print(json.dumps(audit,sort_keys=True))
