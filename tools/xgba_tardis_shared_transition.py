@@ -416,6 +416,13 @@ def stage(doc,source_name,target_name,generation,source,target,*,ub_story_gate=F
 if __name__=='__main__':
     try:
         args=sys.argv[1:]
+        if len(args)==8 and args[0]=='--mixed-initialize':
+            from xgba_tardis_mixed_fr import initialize_mixed
+            _,g,r,f,progress,projected,generation,state=args
+            expected,ledger=initialize_mixed(*(Path(p).read_bytes() for p in (g,r,f,progress)),int(generation))
+            if expected!=Path(projected).read_bytes():raise ValueError('mixed native FR prewarm projection drift')
+            durable_write(Path(state),(json.dumps(ledger,separators=(',',':'))+'\n').encode())
+            sys.exit(0)
         if len(args)==6 and args[0]=='--pair-initialize':
             from xgba_tardis_pair_ledger import initialize
             _,g,r,active,generation,state=args
@@ -424,12 +431,21 @@ if __name__=='__main__':
             sys.exit(0)
         ub_story_gate=len(args)==9 and args[-1]=='--ub-story-gate'
         state,source_name,target_name,generation,source,target,out,candidate=args[:8] if ub_story_gate else args
+        path=Path(state);doc=json.loads(path.read_text()) if path.exists() else None
+        if doc and doc.get('schema')=='xgba-pair-plus-fr-custody-v1':
+            from xgba_tardis_mixed_fr import mixed_stage
+            if ub_story_gate:raise ValueError('unsupported mixed Unbound flag')
+            projected,updated=mixed_stage(doc,source_name,target_name,int(generation),Path(source).read_bytes(),Path(target).read_bytes())
+            durable_write(Path(out),projected)
+            durable_write(Path(candidate),(json.dumps(updated,separators=(',',':'))+'\n').encode())
+            print('SHARED MIXED verified generation='+str(updated['generation'])+
+                  ('; Ghost Rowlet held in explicit non-playable custody' if updated['custody'] else '; no withheld record'),flush=True)
+            sys.exit(0)
         if {source_name,target_name}=={'ghost-grey','radical-red'}:
             if ub_story_gate:raise ValueError('Unsupported Unbound flag for reviewed pair bridge')
             from xgba_tardis_pair_ledger import cli as pair_cli
             pair_cli(args)
             sys.exit(0)
-        path=Path(state);doc=json.loads(path.read_text()) if path.exists() else None
         projected,updated=stage(doc,source_name,target_name,int(generation),Path(source).read_bytes(),Path(target).read_bytes(),ub_story_gate=ub_story_gate)
         durable_write(Path(out),projected);durable_write(Path(candidate),(json.dumps(updated,separators=(',',':'))+'\n').encode())
         if target_name=="firered":
