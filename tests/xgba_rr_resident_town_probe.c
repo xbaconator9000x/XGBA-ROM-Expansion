@@ -101,6 +101,7 @@ static void commit_ghost_return(struct World*dest,const uint8_t*next,const uint8
  if(!ok){bool restored=d->savedataRestore(d,dest->flash,FLASH,true)&&apply_plan(d,&plan,false)&&flash_eq(dest,dest->flash);need(restored,"Ghost reverse rollback failed");fail("Ghost reverse commit rejected and restored");}
  puts("PASS FULL TWO-CARD LIVE GHOST RETURN PROJECTION: original Rowlet exact; Cyndaquil origin PID/OT retained");
 }
+#ifndef XGBA_TOWN_EMBEDDED
 int main(int argc,char**argv){
  if(argc!=11&&argc!=13)return 2;mLogSetDefaultLogger(&logger);setvbuf(stdout,NULL,_IOLBF,0);
  struct World g={0},r={0};g.rom=input(argv[1],32u<<20);g.flash=input(argv[2],FLASH);
@@ -202,3 +203,5 @@ int main(int argc,char**argv){
  need(traveled,"no authenticated route witnessed");
  g.core->deinit(g.core);r.core->deinit(r.core);free(source_state);free(source_check);free(return_flash);free(return_state);free(return_check);free(ghost_next);free(g.rom);free(r.rom);free(g.flash);free(r.flash);free(g.lcd);free(r.lcd);free(next);return 0;
 }
+
+#endif

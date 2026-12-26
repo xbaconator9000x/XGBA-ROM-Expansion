@@ -199,3 +199,9 @@ add_executable(xgba-ghost-foreign-summary "${XGBA_ROOT}/tests/xgba_ghost_foreign
 target_link_libraries(xgba-ghost-foreign-summary PRIVATE mgba)
 target_compile_definitions(xgba-ghost-foreign-summary PRIVATE ${_mgba_defs})
 target_include_directories(xgba-ghost-foreign-summary PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# Exact private Ghost -> RR post-battle resident return witness.
+add_executable(xgba-ghost-postbattle-rr-resident "${XGBA_ROOT}/tests/xgba_ghost_postbattle_rr_resident.c")
+target_link_libraries(xgba-ghost-postbattle-rr-resident PRIVATE mgba)
+target_compile_definitions(xgba-ghost-postbattle-rr-resident PRIVATE ${_mgba_defs})
+target_include_directories(xgba-ghost-postbattle-rr-resident PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
