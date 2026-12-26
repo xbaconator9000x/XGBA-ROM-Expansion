@@ -95,8 +95,10 @@ def extract(rom, packed):
     for key, page in mono_pages(rom).items():
         check(key not in pages or pages[key] == page, f'legacy Monomyth page drift: {key}')
         pages[key] = page
+    from xgba_shared_dex_icons import attach_monomyth_icon_palettes
+    icons=attach_monomyth_icon_palettes(rom,pages,packed)
     return pages, dict(origin=ORIGIN, sha256=MONO_SHA, species=count, forms=0, excluded=excluded,
                        move_refs=len(moveids), ability_refs=len(abilityids), levelup_entries=learned,
                        evolution_edges=None, unresolved_evolution_targets=None,
                        multi_page_graphics_species=animated, runtime_bindings=0,
-                       unresolved=['evolution', 'teachable', 'egg', 'national-index', 'form-links'])
+                       unresolved=['evolution', 'teachable', 'egg', 'national-index', 'form-links'],**icons)

@@ -87,7 +87,9 @@ def extract(rom, packed):
         check(name_ok(name), f'RR ability name {i}')
         pages[f'{ORIGIN}.ability.{i:04x}'] = packed(dict(origin=ORIGIN, native_id=i,
             name_raw=name.hex(), execution='origin-native-unmapped'))
+    from xgba_shared_dex_icons import attach_icons
+    icons=attach_icons(rom,ORIGIN,pages,packed)
     return pages, dict(origin=ORIGIN, sha256=RR_SHA, species=count, forms=0, excluded=excluded,
         move_refs=len(moveids), ability_refs=len(abilityids), levelup_entries=total,
         evolution_edges=None, unresolved_evolution_targets=None, runtime_bindings=0,
-        unresolved=['evolution', 'teachable', 'egg', 'national-index', 'form-links'])
+        unresolved=['evolution', 'teachable', 'egg', 'national-index', 'form-links'],**icons)

@@ -125,6 +125,8 @@ def extract(raw,packed):
     for i in sorted(moves):
         data=move(raw,i);counts['empty_move_records']+=data.get('status')=='empty-native-record';pages[move_ref(i)]=packed(data)
     for i in sorted(abilities):pages[ability_ref(i)]=packed(ability(raw,i))
+    from xgba_shared_dex_icons import attach_icons
+    counts.update(attach_icons(raw,ORIGIN,pages,packed))
     return pages,{'origin':ORIGIN,'sha256':SHA,'species':len(defs),'forms':0,
                   'native_records_with_form_links':sum(bool(x['form_refs']) for x in defs.values()),
                   'excluded':excluded,'move_refs':len(moves),'ability_refs':len(abilities),

@@ -16,6 +16,7 @@ FORMAT = "xgba-resource-manifest"
 VERSION = 1
 MAX_U64 = (1 << 64) - 1
 MAX_MANIFEST_BYTES = 1024 * 1024
+MAX_SHARED_MANIFEST_BYTES = 16 * 1024 * 1024
 MAX_RESOURCES = 100_000
 MAX_CHUNK_SIZE = 1024 * 1024
 IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -135,7 +136,7 @@ def load_manifest(
     path = Path(manifest_path).resolve(strict=True)
     if not path.is_file():
         raise ValueError("Manifest must be a regular file")
-    payload = _read_manifest(path, MAX_MANIFEST_BYTES * (8 if shared_catalogue else 1))
+    payload = _read_manifest(path, MAX_SHARED_MANIFEST_BYTES if shared_catalogue else MAX_MANIFEST_BYTES)
     if not isinstance(payload, dict) or set(payload) != {
         "format", "version", "source_identity", "data_file", "resources"
     }:

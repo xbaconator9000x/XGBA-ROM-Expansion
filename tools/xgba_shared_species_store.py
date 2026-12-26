@@ -20,7 +20,7 @@ def build(pages,output):
             else:
                 offset=at;f.seek(at);f.write(page);seen[k]=(offset,page);at+=len(page)
             rows.append(dict(id=key,offset=offset,length=len(page),sha256=digest))
-    with private_create(manifest,text=True) as f:json.dump(dict(format='xgba-resource-manifest',version=1,source_identity=identity(rows),data_file=blob.name,resources=rows),f)
+    with private_create(manifest,text=True) as f:json.dump(dict(format='xgba-resource-manifest',version=1,source_identity=identity(rows),data_file=blob.name,resources=rows),f,separators=(',',':'))
     return manifest
 def load(path):
     m=load_manifest(path,shared_catalogue=True)

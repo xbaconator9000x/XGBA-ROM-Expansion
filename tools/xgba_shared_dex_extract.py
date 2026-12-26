@@ -97,6 +97,8 @@ def extract(rom,p):
                 forms.append(cid)
             except ValueError as e:excluded[f'form-{slot}']=str(e)
     audit={'origin':p.origin,'sha256':p.sha,'species':len(definitions),'forms':len(forms),'excluded':{str(k):v for k,v in excluded.items()},'move_refs':len(moveids),'ability_refs':len(abilityids),'evolution_edges':edges,'unresolved_evolution_targets':unresolved,'multi_page_graphics_species':[i for i,d in definitions.items() if any(v['bytes']>2048 for k,v in d['graphics'].items() if 'tiles' in k)],'runtime_bindings':0}
+    from xgba_shared_dex_icons import attach_icons
+    audit.update(attach_icons(rom,p.origin,pages,packed))
     return pages,audit
 def union(fr,gg,output,*,heart_soul=None,monomyth=None,radical_red=None,unbound=None,emerald_expansion=None,odyssey=None):
     a,aa=extract(fr,FR);b,bb=extract(gg,GG);check(not a.keys()&b.keys(),'origin namespace collision');a.update(b)
