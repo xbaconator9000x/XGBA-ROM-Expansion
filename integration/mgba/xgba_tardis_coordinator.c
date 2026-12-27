@@ -17,6 +17,12 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <sys/wait.h>
+#ifdef XGBA_VISUAL_API
+#include <setjmp.h>
+#include <stdatomic.h>
+#include <fcntl.h>
+#include "xgba_visual_api.h"
+#endif
 extern void XgbaProviderSha256(const uint8_t*,size_t,uint8_t[32]);
 
 enum { N=7, FLASH=128<<10, W=240, H=160, L=16384 };
@@ -87,12 +93,28 @@ static const struct Profile { const char *name,*rom,*flash; size_t size; } profi
 struct World {
  uint8_t *rom,*flash,*resident_baseline,digest[32];size_t flash_size;
  mColor *lcd;struct mCore *core;struct XgbaGbaDevice device;
- bool entered,gated,warmed;
+ bool entered,gated,warmed,initialized;
 };
 struct Session {struct World world[N+1];uint32_t configured;unsigned active;uint64_t generation;
- const char *bridge,*bag_donor[8],*joint_receipts;char work[64];bool visual_route,johto_three,johto_start,checkpoint,sealed,seamless,resume_proof,pair_proof,mixed_proof,hns_mixed,ee_mixed,ub_mixed,od_mixed,pair_bag,pair_joint,object_warp,inside_warp,exiting;unsigned exit_frames;unsigned warp_frames,pending_dest,pending_source;uint64_t pending_generation;uint8_t checkpoint_sha[32];uint8_t *warp_audio;FILE *warp_pcm;size_t warp_samples;};
+ const char *bridge,*bag_donor[8],*joint_receipts;char work[64];bool api_release_latch,visual_route,johto_three,johto_start,checkpoint,sealed,seamless,resume_proof,pair_proof,mixed_proof,hns_mixed,ee_mixed,ub_mixed,od_mixed,pair_bag,pair_joint,object_warp,inside_warp,exiting;unsigned exit_frames;unsigned warp_frames,pending_dest,pending_source;uint64_t pending_generation;uint8_t checkpoint_sha[32];uint8_t *warp_audio;FILE *warp_pcm;size_t warp_samples;};
 
-static void fail(const char *why){fprintf(stderr,"TARDIS: %s\n",why);exit(2);}
+/* The CLI and in-process visual pilot share one exact identity table. */
+static const char *visual_identity(unsigned id,bool flash){
+ if(id>7)return NULL;
+ if(!flash){switch(id){case 1:return VIS_FR_ROM;case 2:return VIS_EE_ROM;case 3:return VIS_GG_ROM;case 4:return VIS_UB_ROM;case 5:return VIS_OD_ROM;case 7:return VIS_HNS_ROM;default:return NULL;}}
+ switch(id){case 1:return JOHTO_START_FR_SEED;case 2:return "c93b15a5c0935fc32edc86c3cd6bb002755dbb4892964849ba78edea9803cb88";case 3:return VIS_GG_SEED;case 4:return "6dcb8fd89a20019d8b0acd9663664902e219c4e380840c99a1fee29dc66d91e4";case 5:return "6fc6a53a79759904ef66f2262f325f0abe3568fe5bad1c77946ba358a4915efb";case 7:return profiles[7].flash;default:return NULL;}
+}
+#ifdef XGBA_VISUAL_API
+static _Thread_local jmp_buf *visual_trap;
+static _Thread_local char *visual_error;
+static _Thread_local size_t visual_error_cap;
+#endif
+static void fail(const char *why){
+#ifdef XGBA_VISUAL_API
+ if(visual_trap){if(visual_error&&visual_error_cap)snprintf(visual_error,visual_error_cap,"%s",why);longjmp(*visual_trap,1);}
+#endif
+ fprintf(stderr,"TARDIS: %s\n",why);exit(2);
+}
 static void need(bool ok,const char *why){if(!ok)fail(why);}
 static void logmsg(struct mLogger *log,int category,enum mLogLevel level,const char *fmt,va_list args){
  (void)log;(void)category;if(level&mLOG_FATAL){vfprintf(stderr,fmt,args);fputc('\n',stderr);}
@@ -124,7 +146,8 @@ static int deny_read(void *ctx,const char *name,uint8_t *data,size_t size,size_t
 }
 static void mount(struct World *w,unsigned id){
  w->lcd=calloc(W*H,sizeof(mColor));w->core=GBACoreCreate();
- struct mCore *c=w->core;need(w->lcd&&c&&c->init(c),"cannot initialise native core");
+ struct mCore *c=w->core;need(w->lcd&&c,"cannot allocate native core");
+ need(c->init(c),"cannot initialise native core");w->initialized=true;
  mCoreInitConfig(c,NULL);c->setVideoBuffer(c,w->lcd,W);
  struct VFile *rom=VFileFromConstMemory(w->rom,profiles[id].size);
  struct VFile *save=VFileMemChunk(w->flash,w->flash_size); /* Never a file-backed VFile. */
@@ -162,7 +185,7 @@ static void manifest(struct Session *s,const char *path){
   w->rom=input(rom,p->size);XgbaProviderSha256(w->rom,p->size,w->digest);
   char h[65];hex(w->digest,h);
   w->gated=(s->bridge||s->visual_route)&&id==4&&(!strcmp(h,UB_GATE_ROM)||!strcmp(h,UB_GATE_AVATAR_ROM)||!strcmp(h,UB_GATE_BATTLE_AVATAR_ROM)||!strcmp(h,UB_WARP_ROM)||!strcmp(h,UB_WALK_ROM)||!strcmp(h,VIS_UB_ROM));
-  if(s->visual_route)need((id==7&&!strcmp(h,VIS_HNS_ROM))||(id==1&&!strcmp(h,VIS_FR_ROM))||(id==3&&!strcmp(h,VIS_GG_ROM))||(id==2&&!strcmp(h,VIS_EE_ROM))||(id==4&&!strcmp(h,VIS_UB_ROM))||(id==5&&!strcmp(h,VIS_OD_ROM)),"visual resident exact cartridges required");
+  if(s->visual_route)need(visual_identity(id,false)&&!strcmp(h,visual_identity(id,false)),"visual resident exact cartridges required");
   else if(s->johto_three)need((id==7&&!strcmp(h,THREE_HNS_ROM))||(id==1&&!strcmp(h,JOHTO_START_FR_ROM))||(id==3&&!strcmp(h,THREE_GG_ROM)),"opening three exact ROM");
   else if(s->johto_start)need((id==7&&(!strcmp(h,JOHTO_START_HNS_ROM)||!strcmp(h,JOHTO_START_HNS_REVISED_ROM)))||(id==1&&!strcmp(h,JOHTO_START_FR_ROM)),"Johto opening exact native cartridges required");
   else if(s->pair_joint)need((id==3&&!strcmp(h,JOINT_GG_ROM))||(id==6&&!strcmp(h,PAIR_RR_ROM)),"joint pair exact native cartridge required");
@@ -171,7 +194,7 @@ static void manifest(struct Session *s,const char *path){
   for(unsigned i=1;i<=N;i++)if(s->configured&(1u<<i))
    need(memcmp(w->digest,s->world[i].digest,32)!=0,"duplicate executable fingerprint");
   uint8_t digest[32];w->flash=input(flash,FLASH);w->flash_size=FLASH;XgbaProviderSha256(w->flash,FLASH,digest);hex(digest,h);
-  if(s->visual_route)need((id==7&&!strcmp(h,p->flash))||(id==1&&!strcmp(h,JOHTO_START_FR_SEED))||(id==3&&!strcmp(h,VIS_GG_SEED))||(id==2&&!strcmp(h,"c93b15a5c0935fc32edc86c3cd6bb002755dbb4892964849ba78edea9803cb88"))||(id==4&&!strcmp(h,"6dcb8fd89a20019d8b0acd9663664902e219c4e380840c99a1fee29dc66d91e4"))||(id==5&&!strcmp(h,"6fc6a53a79759904ef66f2262f325f0abe3568fe5bad1c77946ba358a4915efb")),"visual resident exact original local native saves required");
+  if(s->visual_route)need(visual_identity(id,true)&&!strcmp(h,visual_identity(id,true)),"visual resident exact original local native saves required");
   else if(s->johto_three)need((id==7&&!strcmp(h,p->flash))||(id==1&&!strcmp(h,JOHTO_START_FR_SEED))||(id==3&&!strcmp(h,THREE_GG_SEED)),"opening three exact native saves");
   else if(s->johto_start)need((id==7&&!strcmp(h,p->flash))||(id==1&&!strcmp(h,JOHTO_START_FR_SEED)),"Johto opening exact normal native saves required");
   else if(s->pair_joint)need((id==3&&!strcmp(h,JOINT_GG_SEED))||(id==6&&!strcmp(h,JOINT_RR_SEED)),"joint exact native active and dormant saves required");
@@ -1369,6 +1392,7 @@ static bool pair_prewarm(struct Session*s,const char*boot,const char*fr_boot,con
 
  return true;
 }
+#ifndef XGBA_VISUAL_API
 int main(int argc,char **argv){
  setvbuf(stdout,NULL,_IOLBF,0);
  if(argc==2&&!strcmp(argv[1],"--profiles")){
@@ -1453,3 +1477,67 @@ int main(int argc,char **argv){
  if(s->warp_pcm)need(!fclose(s->warp_pcm),"PCM capture close");free(s->warp_audio);free(s);puts("CLOSED local session (no save files written)");return 0;
 }
 
+
+#else
+/* Exact six-world visual pilot only. All mutable saves stay in RAM. No
+ * manifest, subprocess, shared transaction, boot shortcut or file writes. */
+static atomic_flag api_busy=ATOMIC_FLAG_INIT;
+static const unsigned api_worlds[]={7,1,2,3,4,5};
+static struct Session *api_session;
+size_t xgba_visual_input_size(unsigned index,bool save){
+ return index<6?(save?FLASH:profiles[api_worlds[index]].size):0;
+}
+static uint8_t *visual_verified(unsigned index,bool save,const char *path,uint8_t sha[32]){
+ if(index>=6||!path||!*path)return NULL;
+ size_t n=xgba_visual_input_size(index,save);
+ int fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);if(fd<0)return NULL;
+ struct stat st;if(fstat(fd,&st)||!S_ISREG(st.st_mode)||st.st_size<0||(uintmax_t)st.st_size!=n){close(fd);return NULL;}
+ FILE*f=fdopen(fd,"rb");if(!f){close(fd);return NULL;}
+ uint8_t*b=malloc(n);bool ok=b&&fread(b,1,n,f)==n&&fgetc(f)==EOF&&!ferror(f);
+ if(fclose(f))ok=false;
+ if(ok){char hash[65];XgbaProviderSha256(b,n,sha);hex(sha,hash);ok=!strcmp(hash,visual_identity(api_worlds[index],save));}
+ if(!ok){free(b);return NULL;}return b;
+}
+bool xgba_visual_verify_input(unsigned index,bool save,const char *path){
+ uint8_t digest[32];uint8_t*b=visual_verified(index,save,path,digest);bool ok=b!=NULL;free(b);return ok;
+}
+static void visual_dispose(struct Session*s){
+ for(unsigned i=1;i<=N;i++){struct World*w=s->world+i;
+  if(w->initialized){((struct GBA*)w->core->board)->xgbaDevice=NULL;mCoreConfigDeinit(&w->core->config);w->core->deinit(w->core);}
+  else free(w->core);
+  free(w->rom);free(w->flash);free(w->resident_baseline);free(w->lcd);
+ }free(s);api_session=NULL;atomic_flag_clear(&api_busy);
+}
+struct XgbaVisual *xgba_visual_open(const char *const roms[6],const char *const saves[6],char *error,size_t cap){
+ if(error&&cap)*error=0;if(!roms||!saves||atomic_flag_test_and_set(&api_busy))return NULL;
+ struct Session*s=calloc(1,sizeof(*s));if(!s){atomic_flag_clear(&api_busy);return NULL;}
+ s->visual_route=s->seamless=true;
+ jmp_buf trap;visual_error=error;visual_error_cap=cap;visual_trap=&trap;
+ if(setjmp(trap)){visual_trap=NULL;visual_dispose(s);return NULL;}
+ for(unsigned i=0;i<6;i++){unsigned id=api_worlds[i];struct World*w=s->world+id;
+  w->rom=visual_verified(i,false,roms[i],w->digest);need(w->rom!=NULL,"exact visual ROM refused");
+  uint8_t save_sha[32];w->flash=visual_verified(i,true,saves[i],save_sha);need(w->flash!=NULL,"exact visual Flash refused");
+  w->flash_size=FLASH;w->gated=id==4;s->configured|=1u<<id;
+ }
+ mLogSetDefaultLogger(&logger);
+ for(unsigned i=1;i<=N;i++)if(s->configured&(1u<<i))mount(s->world+i,i);
+ need(visual_prewarm(s),"native visual prewarm refused");
+ activate(s,7);visual_trap=NULL;api_session=s;return (struct XgbaVisual*)s;
+}
+int xgba_visual_step(struct XgbaVisual*session,unsigned keys,unsigned frames,uint32_t*out,char*error,size_t cap){
+ struct Session*s=(struct Session*)session;
+ if(error&&cap)*error=0;if(!s||s!=api_session||!out||!frames||frames>3600||keys>0x3ff||s->sealed)return -1;
+ jmp_buf trap;visual_trap=&trap;visual_error=error;visual_error_cap=cap;
+ if(setjmp(trap)){visual_trap=NULL;s->sealed=true;return -1;}
+ /* Never carry physical held buttons through a travel cutscene.
+  * A neutral frame is required once native walk-out has finished. */
+ if(s->warp_frames||s->exiting)s->api_release_latch=true;
+ else if(s->api_release_latch&&!keys)s->api_release_latch=false;
+ advance(s,s->api_release_latch?0:keys,frames);
+ if(s->warp_frames||s->exiting)s->api_release_latch=true;
+ if(s->sealed){visual_trap=NULL;if(error&&cap)snprintf(error,cap,"native visual route sealed");return -1;}
+ for(unsigned i=0;i<W*H;i++){unsigned char c[3];display_rgb(s,i,c);out[i]=0xff000000u|((uint32_t)c[0]<<16)|((uint32_t)c[1]<<8)|c[2];}
+ visual_trap=NULL;return (int)s->active;
+}
+void xgba_visual_close(struct XgbaVisual*session){if(session&&(struct Session*)session==api_session)visual_dispose(api_session);}
+#endif
