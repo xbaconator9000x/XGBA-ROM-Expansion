@@ -65,6 +65,7 @@ static const struct Profile { const char *name,*rom,*flash; size_t size; } profi
 #define VIS_GG_SEED "0eb8e50081a6b04b3ce2ca5d2b404dc51c259b8f2106a5f0c83e58fc5aec5a5f"
 #define THREE_HNS_ROM "5d72afe520b60a02a400b153ed3d36def8adb1246a5e2ed4a416d27c6df7e6b2"
 #define THREE_GG_ROM "9510f535f4f892bbf31d318957d9b126bb44a587b55999e1497136b881562807"
+#define THREE_GG_SQUIRTLE_ROM "ca7350df74e1262cd1bff37155a8b9d4fb424c1ddcb37ba4a8582c6179f726e5"
 #define THREE_GG_SEED "af3af9076719f58958db696ce98d4543aa2c60aaecd7d0cd072f1ef6aa782ee0"
 #define JOHTO_START_HNS_ROM "b7f6666d6f3840571e36156f7673f96bfcb73ee55b483738f5017b84f3c285d1"
 #define JOHTO_START_FR_ROM "63b0722746ad847c175c241dbb37d10d85c01e29019a655c765e628f11a26b47"
@@ -186,7 +187,7 @@ static void manifest(struct Session *s,const char *path){
   char h[65];hex(w->digest,h);
   w->gated=(s->bridge||s->visual_route)&&id==4&&(!strcmp(h,UB_GATE_ROM)||!strcmp(h,UB_GATE_AVATAR_ROM)||!strcmp(h,UB_GATE_BATTLE_AVATAR_ROM)||!strcmp(h,UB_WARP_ROM)||!strcmp(h,UB_WALK_ROM)||!strcmp(h,VIS_UB_ROM));
   if(s->visual_route)need(visual_identity(id,false)&&!strcmp(h,visual_identity(id,false)),"visual resident exact cartridges required");
-  else if(s->johto_three)need((id==7&&!strcmp(h,THREE_HNS_ROM))||(id==1&&!strcmp(h,JOHTO_START_FR_ROM))||(id==3&&!strcmp(h,THREE_GG_ROM)),"opening three exact ROM");
+  else if(s->johto_three)need((id==7&&!strcmp(h,THREE_HNS_ROM))||(id==1&&!strcmp(h,JOHTO_START_FR_ROM))||(id==3&&(!strcmp(h,THREE_GG_ROM)||!strcmp(h,THREE_GG_SQUIRTLE_ROM))),"opening three exact ROM");
   else if(s->johto_start)need((id==7&&(!strcmp(h,JOHTO_START_HNS_ROM)||!strcmp(h,JOHTO_START_HNS_REVISED_ROM)))||(id==1&&!strcmp(h,JOHTO_START_FR_ROM)),"Johto opening exact native cartridges required");
   else if(s->pair_joint)need((id==3&&!strcmp(h,JOINT_GG_ROM))||(id==6&&!strcmp(h,PAIR_RR_ROM)),"joint pair exact native cartridge required");
   else if(s->pair_proof)need((id==3&&!strcmp(h,PAIR_GG_ROM))||(id==6&&!strcmp(h,PAIR_RR_ROM))||(s->mixed_proof&&id==1&&!strcmp(h,MIXED_FR_ROM))||(s->hns_mixed&&id==7&&!strcmp(h,HNS_WALK_ROM))||(s->ee_mixed&&id==2&&!strcmp(h,EE_WALK_AVATAR_ROM))||(s->ub_mixed&&id==4&&!strcmp(h,UB_WALK_ROM))||(s->od_mixed&&id==5&&!strcmp(h,MIXED_OD_ROM)),"pair proof exact native cartridge required");
@@ -657,7 +658,7 @@ static bool fr_party_bag_plan(struct World *w,const uint8_t *old,const uint8_t *
  * existing pilot. Exact R67/R69 builds only, both aliases checked, no PC or
  * bag mutation. Route/UI prewarm gates remain separately required. */
 static bool three_ghost_party_plan(struct World*w,const uint8_t*old,const uint8_t*next,struct LivePlan*plan){
- char h[65];hex(w->digest,h);if(strcmp(h,THREE_GG_ROM))return false;
+ char h[65];hex(w->digest,h);if(strcmp(h,THREE_GG_ROM)&&strcmp(h,THREE_GG_SQUIRTLE_ROM))return false;
  const uint8_t*a=native_section(old,1,0x08012025u),*b=native_section(next,1,0x08012025u);
  if(!a||!b||a-old!=b-next||rd32(a+0x34)!=0||rd32(b+0x34)!=1)return false;
  size_t off=a-old;

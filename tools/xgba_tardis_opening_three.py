@@ -11,6 +11,7 @@ from xgba_tardis_party import *
 from xgba_tardis_fr_custody import starter_id,hns_project
 from xgba_tardis_shared_transition import stage as first_stage,decode_state
 from xgba_ghost_foreign_bulbasaur import project as gg_bulba,restore as canonical_bulba
+from xgba_ghost_foreign_squirtle import squirtle_id,project_squirtle
 from xgba_tardis_shared_potion import identity,durable_write
 from xgba_foreign_ghost_rowlet_pages import check
 
@@ -70,12 +71,17 @@ def stage(doc,a,b,n,source,target):
         t,_,other,none=snapshot(target,FR_LAYOUT,0x38)
         check(who==other and not none and len(party)==1,'native foreign arrival identity/party drift')
         check(g>=2 and g>=doc['generations']['fr'],'native Kanto Save is stale')
-        starter_id(party[0],who)
-        out=write(target,FR_LAYOUT,0x38,(gg_bulba(party[0]),))
+        species=u16(unpack_record(party[0])[2]['G'],0)
+        if species==7:
+            squirtle_id(party[0],who)
+            out=write(target,FR_LAYOUT,0x38,(project_squirtle(party[0]),))
+        else:
+            starter_id(party[0],who)
+            out=write(target,FR_LAYOUT,0x38,(gg_bulba(party[0]),))
         # No local story or UI ownership flag set: native GG Oak still gives
         # its own starter. Retain both region-specific native bags unchanged.
         return out,dict(schema='xgba-opening-three-v1',active=GG,generation=3,
-                        prior=doc,bulbasaur=party[0].hex(),fr_native_save=digest(source),
+                        prior=doc,**({'squirtle':party[0].hex()} if species==7 else {'bulbasaur':party[0].hex()}),fr_native_save=digest(source),
                         gg_expected_generation=t,gg_native_seed=digest(out))
     if (a,b)==(GG,HNS):
         check(doc is not None and doc.get('schema')=='xgba-opening-three-v1' and doc.get('active')==GG and doc.get('generation')==n==3,'native Ghost route stale')
@@ -84,6 +90,7 @@ def stage(doc,a,b,n,source,target):
         # The dormant Johto owner was the normal Save after D; never silently
         # replace a changed local party or an unrelated trainer save.
         check(digest(target)==doc['prior']['dormant']['hns'],'dormant Johto Save drift')
+        check('bulbasaur' in doc,'Squirtle onward H&S projection not yet reviewed')
         old=bytes.fromhex(doc['bulbasaur']);identity0=unpack_record(old)[:2]
         a0=[c for c in party if unpack_record(c)[:2]==identity0];a1=[c for c in party if unpack_record(c)[:2]!=identity0]
         check(len(a0)==len(a1)==1,'Kanto identity or new Ghost origin absent')
