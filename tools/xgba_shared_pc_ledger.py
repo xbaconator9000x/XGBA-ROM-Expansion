@@ -36,6 +36,7 @@ class Profile:
     party_offset:int=PARTY
     count_width:int=4
     storage_size:int=PC_SIZE
+    allow_empty_seed:bool=False # reviewed pre-starter dormant world only
     def __post_init__(self):
         require(bool(self.world) and self.width in (58,80) and 0<self.slots<=SIDE_SLOTS and 4+self.width*self.slots<=self.reserved_end<=self.storage_size,'invalid native PC profile')
         require(len(self.layout)==14 and sum(x[1] for x in self.layout[5:14])==self.storage_size,'invalid native PC sector geometry')
@@ -130,11 +131,13 @@ def read(profile,rom,flash):
     require(len(flash)==FLASH,'complete native Flash required')
     profile.validate(rom,flash)
     gen,sec=checked_sections(flash,profile.layout);p=sec[1];count=int.from_bytes(flash[p+profile.count_offset:p+profile.count_offset+profile.count_width],'little')
-    require(1<=count<=MAX_PARTY,'invalid active native party count')
+    require((0 if profile.allow_empty_seed else 1)<=count<=MAX_PARTY,'invalid native party count')
     full=flash[p+profile.party_offset:p+profile.party_offset+MAX_PARTY*CARD]
     # Native PC deposit may leave stale bytes beyond native party count. Only
     # active records are owners; inactive tail is preserved, never reactivated.
     cards=tuple(full[i*CARD:(i+1)*CARD] for i in range(count))
+    if not count:
+        require(all(full[i*CARD:(i+1)*CARD] in (bytes(CARD),bytes(85)+b'\xff'+bytes(14)) for i in range(MAX_PARTY)), 'pre-starter native empty party has stale occupied data')
     st=b''.join(flash[sec[k]:sec[k]+profile.layout[k][1]] for k in range(5,14))
     require(len(st)==profile.storage_size and u32(st,0)<profile.slots//30,'unreviewed active box page')
     end=4+profile.width*profile.slots
@@ -167,9 +170,9 @@ def observe(snapshot,bindings,prior=()):
         rows.append(Owned(key,n if n in choices else choices[0],pos))
     return tuple(rows)
 
-def _check_owned(rows):
+def _check_owned(rows,*,allow_empty=False):
     require(len({r.identity for r in rows})==len(rows) and len({r.position for r in rows})==len(rows),'duplicate canonical ownership or position')
-    require(sorted(r.position.index for r in rows if r.position.kind=='party')==list(range(sum(r.position.kind=='party' for r in rows))) and any(r.position.kind=='party' for r in rows),'invalid canonical party order')
+    require(sorted(r.position.index for r in rows if r.position.kind=='party')==list(range(sum(r.position.kind=='party' for r in rows))) and (any(r.position.kind=='party' for r in rows) or (allow_empty and not rows)),'invalid canonical party order')
 
 def initialize(active, snapshots, bindings, generation=0):
     require(type(generation)is int and generation>=0 and len({x.profile.world for x in snapshots})==len(snapshots),'invalid ledger seed')
@@ -177,7 +180,7 @@ def initialize(active, snapshots, bindings, generation=0):
     owned=observe(by[active],bindings);_check_owned(owned);ids={x.identity for x in owned}
     checkpoints=[]
     for snap in snapshots:
-        rows=observe(snap,bindings,owned);require({x.identity for x in rows}<=ids,'unreviewed dormant owner; explicit acquisition required')
+        rows=observe(snap,bindings,owned);_check_owned(rows,allow_empty=snap.profile.allow_empty_seed and snap.profile.world!=active);require({x.identity for x in rows}<=ids,'unreviewed dormant owner; explicit acquisition required')
         checkpoints.append(snap.checkpoint(rows))
     return validate_ledger(Ledger(active,generation,owned,tuple(checkpoints)),bindings)
 
@@ -189,7 +192,7 @@ def validate_ledger(ledger,bindings):
     require(ledger.checkpoint(ledger.active).observed==ledger.owned,'active ledger checkpoint not authoritative')
     for w in ledger.worlds:
         require(type(w.generation)is int and w.generation>=0 and len(w.flash_sha)==64 and all(x in '0123456789abcdef' for x in w.flash_sha),'bad native checkpoint metadata')
-        _check_owned(w.observed)
+        _check_owned(w.observed,allow_empty=w.world!=ledger.active)
         for x in w.observed:
             require(x.identity in canonical and reg[x.identity].rank(x.revision)<=reg[x.identity].rank(canonical[x.identity].revision),'dormant unknown or future revision')
             reg[x.identity].revision(x.revision).view(w.world)

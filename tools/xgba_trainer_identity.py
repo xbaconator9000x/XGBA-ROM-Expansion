@@ -69,9 +69,10 @@ LAYOUTS={
     GG:Layout(GG_SHA,32<<20,FR_TABLE,FR_LAYOUT,0x34,0x38,4,80,420,33604),
     RR:Layout(RR_SHA,32<<20,RR_SECTOR_TABLE,RR_LAYOUT,0x34,0x38,4,58,30,33064),
 }
-# Exact reviewed native starts only. RR fresh blank seed still needs its own
-# acceptance. Do not treat arbitrary empty progressed saves as first visits.
-FIRST_VISITS={GG:frozenset(('0eb8e50081a6b04b3ce2ca5d2b404dc51c259b8f2106a5f0c83e58fc5aec5a5f',
+# Exact reviewed native starts only. R92 RR normal pre-starter Pallet save
+# independently reviewed. Arbitrary empty progressed saves remain refused.
+FIRST_VISITS={RR:frozenset(('3af60c72969e7de448a4cccae2c5360ce73a3759b45c419c00f9036c5eb2787a',)),
+              GG:frozenset(('0eb8e50081a6b04b3ce2ca5d2b404dc51c259b8f2106a5f0c83e58fc5aec5a5f',
                            '660c854ba796a45f7e31ed4abcf776879bdf1de9080910d937274b5406b34e89'))}
 
 def from_native(raw):

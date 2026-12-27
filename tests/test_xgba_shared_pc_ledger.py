@@ -48,6 +48,23 @@ class Synthetic(unittest.TestCase):
         changed=self.read('b',[(0,0),(1,0)],gen=2);p=stage(q.ledger,changed,self.c,self.m,1,self.roms);self.assertEqual(len(read(self.ps['c'],b'',p.destination_after).party),2);self.assertEqual(p.ledger.generation,2)
         bad=ledger_doc(p.ledger,self.m);bad['owned'][0]['canonical']='00'*100
         with self.assertRaisesRegex(ValueError,'provenance'):load_ledger(bad,self.m)
+    def test_explicit_empty_dormant_first_visit(self):
+        p=self.ps['b']; empty=fixture(p,[])
+        with self.assertRaisesRegex(ValueError,'party count'):read(p,b'',empty)
+        reviewed=replace(p,allow_empty_seed=True);b=read(reviewed,b'',empty)
+        with self.assertRaisesRegex(ValueError,'canonical party'):initialize('b',(self.a,b),self.m)
+        concealed=bytearray(empty);off=4096
+        concealed[off+PARTY:off+PARTY+CARD]=self.b.party[0]
+        struct.pack_into('<H',concealed,off+0xff6,checksum(concealed[off:off+p.layout[1][1]]))
+        with self.assertRaisesRegex(ValueError,'stale occupied'):read(reviewed,b'',bytes(concealed))
+        # All the canonical owned records are projected, not just the party.
+        l=initialize('a',(self.a,b),self.m)
+        out=stage(l,self.a,b,self.m,0,self.roms)
+        target=read(reviewed,b'',out.destination_after)
+        self.assertEqual(len(target.party),1)
+        self.assertEqual(len(target.boxed),1)
+        self.assertEqual(out.ledger.active,'b')
+        self.assertEqual(load_ledger(ledger_doc(l,self.m),self.m),l)
     def test_native_checkpoint_without_world_switch(self):
         moved=self.read('a',[(0,0),(1,0)],gen=2)
         checkpoint=accept_checkpoint(self.l,moved,self.m,0,b'')
