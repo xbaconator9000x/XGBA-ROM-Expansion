@@ -1,0 +1,23 @@
+name: XGBA R51 standalone shared checkpoint JNI
+on:
+  workflow_dispatch:
+  push:
+    branches: [checkpoint/ghost-grey-direct-mono-dec26]
+    paths:
+      - android/resident-common/campaign-native/**
+      - android/resident-common/campaign-java/**
+      - android/resident-common/tests/R51SharedCheckpointTest.java
+      - android/resident-common/verify-r51-shared.sh
+      - .github/workflows/xgba-r51-shared-jni.yml
+permissions:
+  contents: read
+jobs:
+  host-jni:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: bash android/resident-common/verify-r51-shared.sh
