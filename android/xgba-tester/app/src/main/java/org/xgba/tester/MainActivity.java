@@ -235,7 +235,7 @@ public final class MainActivity extends Activity {
             file.getFD().sync();
         }
     }
-    private void importBundle(InputStream raw) throws Exception{
+    private synchronized void importBundle(InputStream raw) throws Exception{
         showStatus("Inspecting bundle and verifying full SHA-256 integrity…");
         File root=new File(getFilesDir(),"projects");
         if(!root.exists()&&!root.mkdirs())throw new IOException("Cannot create private import directory");
@@ -313,18 +313,7 @@ public final class MainActivity extends Activity {
                         throw new IOException("External source data digest mismatch: "+names[i]);
                 }
             }
-            File destination=new File(root,digest.substring(0,24));
-            if(destination.exists()){
-                // Reimport replaces only ROM + pack; the existing .sav remains.
-                for(String file:new String[]{"game.gba","sidecar.bin","manifest.json"}){
-                    File target=new File(destination,file);
-                    if(!target.delete())throw new IOException("Cannot replace original imported "+file);
-                    if(!new File(incoming,file).renameTo(target))
-                        throw new IOException("Cannot move validated "+file);
-                }
-            }else if(!incoming.renameTo(destination)){
-                throw new IOException("Cannot activate validated local XGBA bundle");
-            }
+            File destination=ProjectInstall.activate(root,incoming,digest);
             committed=true;
             currentProject=destination;
             getPreferences(MODE_PRIVATE).edit().putString("last_project",destination.getAbsolutePath()).apply();

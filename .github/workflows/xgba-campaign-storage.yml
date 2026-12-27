@@ -1,0 +1,24 @@
+name: XGBA campaign storage host validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [checkpoint/ghost-grey-direct-mono-dec26]
+    paths:
+      - android/resident-common/campaign-java/**
+      - android/resident-common/tests/CampaignStoreTest.java
+      - android/resident-common/tests/ProjectInstallTest.java
+      - android/resident-common/verify-campaign.sh
+      - android/xgba-tester/app/src/main/java/org/xgba/tester/**
+      - .github/workflows/xgba-campaign-storage.yml
+permissions:
+  contents: read
+jobs:
+  checkpoint-storage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: bash android/resident-common/verify-campaign.sh
