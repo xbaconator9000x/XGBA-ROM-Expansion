@@ -217,3 +217,13 @@ add_executable(xgba-rr-foreign-pc "${XGBA_ROOT}/tests/xgba_rr_foreign_pc_probe.c
 target_link_libraries(xgba-rr-foreign-pc PRIVATE mgba)
 target_compile_definitions(xgba-rr-foreign-pc PRIVATE ${_mgba_defs})
 target_include_directories(xgba-rr-foreign-pc PRIVATE "${XGBA_ROOT}/integration/mgba" "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# Disposable exact native trainer ownership/badge decision diagnostic.
+add_executable(xgba-trainer-identity-native-probe "${XGBA_ROOT}/tests/xgba_trainer_identity_native_probe.c")
+target_link_libraries(xgba-trainer-identity-native-probe PRIVATE mgba)
+target_compile_definitions(xgba-trainer-identity-native-probe PRIVATE ${_mgba_defs})
+target_include_directories(xgba-trainer-identity-native-probe PRIVATE "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+add_executable(xgba-trainer-first-visit-cold-probe "${XGBA_ROOT}/tests/xgba_trainer_first_visit_cold_probe.c")
+target_link_libraries(xgba-trainer-first-visit-cold-probe PRIVATE mgba)
+target_compile_definitions(xgba-trainer-first-visit-cold-probe PRIVATE ${_mgba_defs})
+target_include_directories(xgba-trainer-first-visit-cold-probe PRIVATE "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")

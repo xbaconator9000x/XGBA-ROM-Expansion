@@ -14,36 +14,48 @@ from xgba_rr_boxed_save_guard import require_boxed_departure
 
 GUARDED={RR:'26f4427e209f754ff235b6918b0e99177549374c254954594f796169ed4d8140',GG:'3b0acc493b636339a664fed478161e5af60a5009c83cc6bcc2a17e62c74540a4'}
 SCHEMA='xgba-joint-pc-bag-v1'
+TRAINER_SCHEMA='xgba-joint-pc-bag-v2'
+from xgba_trainer_identity import Trainer, verify_same, verify_live, verify_binding_ots, _read as trainer_snapshot
 @dataclass(frozen=True)
 class Joint:
     pc:object
     bag:RegionalLedger
+    trainer:Trainer|None=None
 
     def validate(self,bindings):
         validate_ledger(self.pc,bindings)
+        if self.trainer is not None:
+            require(isinstance(self.trainer,Trainer),'invalid campaign trainer')
+            verify_binding_ots(bindings)
         require(type(self.bag.generation)is int and self.pc.active==self.bag.active and self.pc.generation==self.bag.generation,'shared PC/bag owner or generation differs')
         require(set(w.world for w in self.pc.worlds)==set(k for k,_ in self.bag.buckets) and len(self.pc.worlds)==len(self.bag.buckets),'shared PC/bag topology differs')
         for world,_ in self.bag.buckets:project(self.bag,region(world).PROFILE)
         return self
 
 
-def seed(active,snapshots,bindings,roms,generation=0):
+def seed(active,snapshots,bindings,roms,generation=0,*,trainer=None):
+    if trainer is not None:
+        verify_same(trainer,*(trainer_snapshot(x.profile.world,x.flash) for x in snapshots))
     pc=initialize(active,snapshots,bindings,generation);local={};shared=None
     for snap in snapshots:
         w=snap.profile.world;visible,bucket=region(w).capture(roms[w],snap.flash);local[w]=bucket
         if w==active:shared=visible
     require(shared is not None,'missing active bag seed')
-    return Joint(pc,RegionalLedger(shared,tuple(sorted(local.items())),active,generation)).validate(bindings)
+    return Joint(pc,RegionalLedger(shared,tuple(sorted(local.items())),active,generation),trainer).validate(bindings)
 
 
 def encode(state,bindings):
-    state.validate(bindings);return {'schema':SCHEMA,'pc':ledger_doc(state.pc,bindings),'bag':asdict(state.bag)}
+    state.validate(bindings);doc={'schema':SCHEMA,'pc':ledger_doc(state.pc,bindings),'bag':asdict(state.bag)}
+    if state.trainer is not None:doc.update(schema=TRAINER_SCHEMA,trainer=state.trainer.doc())
+    return doc
 
-def decode(doc,bindings):
-    require(isinstance(doc,dict) and set(doc)=={'schema','pc','bag'} and doc['schema']==SCHEMA,'unsupported joint schema')
+def decode(doc,bindings,*,expected_trainer=None):
+    require(isinstance(doc,dict) and ((set(doc)=={'schema','pc','bag'} and doc['schema']==SCHEMA) or (set(doc)=={'schema','pc','bag','trainer'} and doc['schema']==TRAINER_SCHEMA)),'unsupported joint schema')
+    trainer=Trainer.from_doc(doc['trainer']) if doc['schema']==TRAINER_SCHEMA else None
+    if expected_trainer is not None:require(trainer==expected_trainer,'campaign trainer ledger missing or changed')
     b=doc['bag'];require(isinstance(b,dict) and set(b)=={'shared','buckets','active','generation'},'bad regional bag document')
     bag=RegionalLedger(tuple(tuple(x) for x in b['shared']),tuple((k,tuple(tuple(x) for x in v)) for k,v in b['buckets']),b['active'],b['generation'])
-    return Joint(load_ledger(doc['pc'],bindings),bag).validate(bindings)
+    return Joint(load_ledger(doc['pc'],bindings),bag,trainer).validate(bindings)
 
 @dataclass(frozen=True)
 class JointPlan:
@@ -62,6 +74,9 @@ def stage_joint(state,source,destination,bindings,roms,source_snapshot,destinati
     require((sw,dw) in ((GG,RR),(RR,GG)) and state.pc.active==sw and state.pc.generation==generation,'stale or unsupported joint route')
     a,_,_,_,_,_=live_read(sw,roms[sw],source.flash,source_snapshot,portal=portal)
     b,tg,sects,_,_,_=live_read(dw,roms[dw],destination.flash,destination_snapshot,portal=portal)
+    if state.trainer is not None:
+        verify_live(state.trainer,sw,source.flash,a.ram,a.sb2)
+        verify_live(state.trainer,dw,destination.flash,b.ram,b.sb2)
     def mounted(world,sha):return sha==GUARDED[world] or (world==RR and sha==RR_ROWLET_ONLY_ROM)
     require(mounted(sw,a.mounted_rom) and mounted(dw,b.mounted_rom),'wrong exact bound PC/bag cartridge')
     for w,snap,live in ((sw,source,a),(dw,destination,b)):
@@ -79,7 +94,9 @@ def stage_joint(state,source,destination,bindings,roms,source_snapshot,destinati
     require(dst_adapter.slots(roms[dw],only)[3]==dst_adapter.slots(roms[dw],final)[3],'joint bag semantic mismatch')
     require(src_adapter.slots(roms[sw],source.flash)[3]==src_adapter.slots(roms[sw],pc.source_after)[3],'source PC altered bag contents')
     merged=combine(p,roms,bindings,destination_delta=ExternalDelta(final,frozenset(allowed),tuple(Change(*x) for x in bag.changes)))
-    joint=Joint(merged.pair.ledger,candidate_bag).validate(bindings)
+    if state.trainer is not None:
+        verify_same(state.trainer,trainer_snapshot(sw,merged.pair.source_after),trainer_snapshot(dw,merged.pair.destination_after))
+    joint=Joint(merged.pair.ledger,candidate_bag,state.trainer).validate(bindings)
     return JointPlan(merged,joint,a.sha,b.sha)
 
 
