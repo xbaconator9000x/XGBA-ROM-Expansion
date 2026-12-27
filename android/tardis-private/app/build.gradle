@@ -6,11 +6,12 @@ android {
     defaultConfig {
         applicationId 'org.xgba.tardisprivate'
         minSdk 26
-        targetSdk 35
-        versionCode 1
-        versionName '0.1-test'
+        targetSdk 34
+        versionCode 2
+        versionName '0.2-private'
         ndk { abiFilters 'arm64-v8a' }
     }
+    sourceSets.main.java.srcDirs += "../../resident-common/import-java"
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

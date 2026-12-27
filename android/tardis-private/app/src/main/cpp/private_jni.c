@@ -18,3 +18,9 @@ JNIEXPORT jint JNICALL Java_org_xgba_tardisprivate_MainActivity_nativeFrame(JNIE
  return w;
 }
 JNIEXPORT void JNICALL Java_org_xgba_tardisprivate_MainActivity_nativeClose(JNIEnv *e,jclass cls,jlong h){(void)e;(void)cls;journey_close((Journey*)(intptr_t)h);}
+
+JNIEXPORT jint JNICALL Java_org_xgba_tardisprivate_MainActivity_nativeVerifyInput(JNIEnv *e,jclass cls,jint slot,jstring path){
+ (void)cls;if(!path)return -1;const char *p=(*e)->GetStringUTFChars(e,path,NULL);if(!p)return -1;
+ int ok=journey_verify_input((unsigned)slot,p);
+ (*e)->ReleaseStringUTFChars(e,path,p);return ok?0:-1;
+}

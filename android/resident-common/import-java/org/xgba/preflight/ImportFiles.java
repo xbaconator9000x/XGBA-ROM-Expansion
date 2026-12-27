@@ -7,20 +7,20 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 
-final class ImportFiles {
-    interface Source { InputStream open() throws IOException; }
-    interface Verifier { int check(File file); }
-    static final class Rejected extends IOException {
+public final class ImportFiles {
+    public interface Source { InputStream open() throws IOException; }
+    public interface Verifier { int check(File file); }
+    public static final class Rejected extends IOException {
         Rejected(String message) { super(message); }
     }
 
-    static void clearInterrupted(File directory) throws IOException {
+    public static void clearInterrupted(File directory) throws IOException {
         File[] staged = directory.listFiles((dir, name) ->
             name.startsWith("incoming-") && name.endsWith(".tmp"));
         if (staged != null) for (File file : staged) Files.deleteIfExists(file.toPath());
     }
 
-    static void install(File directory, File target, int length, Source source, Verifier verifier)
+    public static void install(File directory, File target, int length, Source source, Verifier verifier)
         throws IOException {
         if (length <= 0 || length > (32 << 20)) throw new Rejected("Unsupported input slot.");
         Files.createDirectories(directory.toPath());

@@ -4,6 +4,7 @@
 #include <stddef.h>
 #define PRIVATE_PIXELS (240u*160u)
 typedef struct Journey Journey;
+int journey_verify_input(unsigned slot,const char *path);
 Journey *journey_open(const char *hrom,const char *from,const char *hsave,const char *fsave,char *error,size_t cap);
 int journey_frame(Journey *j,unsigned keys,uint32_t *pixels,char *error,size_t cap);
 void journey_close(Journey *j);

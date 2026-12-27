@@ -8,6 +8,8 @@ static uint32_t pix[PRIVATE_PIXELS];
 static int frame(Journey*j,unsigned key,unsigned n){int world=-1;char err[256];while(n--){world=journey_frame(j,key,pix,err,sizeof(err));if(world<0){fprintf(stderr,"%s\n",err);break;}}return world;}
 int main(int argc,char **argv){
  if(argc!=3)return 2;char error[256];
+ REQUIRE(journey_verify_input(0,argv[1])); REQUIRE(journey_verify_input(1,argv[2]));
+ REQUIRE(!journey_verify_input(0,argv[2])); REQUIRE(!journey_verify_input(1,argv[1])); REQUIRE(!journey_verify_input(4,argv[1]));
  REQUIRE(!journey_open(argv[2],argv[1],"","",error,sizeof(error)));
  Journey*j=journey_open(argv[1],argv[2],"","",error,sizeof(error));REQUIRE(j);
  REQUIRE(frame(j,0,120)==0);REQUIRE(journey_read(j,M+4)==1);

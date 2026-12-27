@@ -24,6 +24,31 @@ static int hex_eq(const uint8_t *sha,const char *hex){
  for(int i=0;i<32;i++){unsigned x; if(sscanf(hex+2*i,"%2x",&x)!=1||sha[i]!=x)return 0;}return 1;
 }
 static uint8_t *read_exact(const char *path,size_t n){FILE *f=fopen(path,"rb");if(!f)return NULL;uint8_t *b=malloc(n);if(!b||fread(b,1,n,f)!=n||fgetc(f)!=EOF){free(b);b=NULL;}fclose(f);return b;}
+static int allowed_rom(const uint8_t *sha,int index){
+#ifdef PRIVATE_SYNTHETIC_TEST
+ return !memcmp(sha,index?TARDIS_HASH_B:TARDIS_HASH_A,32);
+#else
+ return hex_eq(sha,index?FROM:HROM)||(index&&hex_eq(sha,FR_MUTED));
+#endif
+}
+static int allowed_save(const uint8_t *b,int index){
+ uint8_t sha[32];XgbaProviderSha256(b,131072,sha);
+ int blank=1;for(size_t i=0;i<131072;i++)if(b[i]!=255){blank=0;break;}
+ return blank||hex_eq(sha,index?FSAVE:HSAVE)||(index==0&&hex_eq(sha,HNS_ARRIVAL));
+}
+int journey_verify_input(unsigned slot,const char *path){
+ if(slot>3||!path)return 0;
+ int index=slot&1;
+ size_t n=slot>=2?131072:index?16u<<20:32u<<20;
+#ifdef PRIVATE_SYNTHETIC_TEST
+ if(slot<2){FILE *f=fopen(path,"rb");if(!f)return 0;if(fseek(f,0,SEEK_END)){fclose(f);return 0;}long length=ftell(f);fclose(f);if(length<192||length>2048*1024)return 0;n=(size_t)length;}
+#endif
+ uint8_t *bytes=read_exact(path,n);if(!bytes)return 0;
+ int ok;
+ if(slot>=2)ok=allowed_save(bytes,index);
+ else {uint8_t sha[32];XgbaProviderSha256(bytes,n,sha);ok=allowed_rom(sha,index);}
+ free(bytes);return ok;
+}
 static int preflight(struct World *w,const char *rom,const char *save,int index){
  w->index=index;
 #ifdef PRIVATE_SYNTHETIC_TEST
@@ -32,15 +57,10 @@ static int preflight(struct World *w,const char *rom,const char *save,int index)
  w->n=index?16u*1024u*1024u:32u*1024u*1024u;
 #endif
  w->rom=read_exact(rom,w->n);if(!w->rom)return 0;XgbaProviderSha256(w->rom,w->n,w->sha);
-#ifdef PRIVATE_SYNTHETIC_TEST
- if(memcmp(w->sha,index?TARDIS_HASH_B:TARDIS_HASH_A,32))return 0;
-#else
- if(!hex_eq(w->sha,index?FROM:HROM)&&!(index&&hex_eq(w->sha,FR_MUTED)))return 0;
-#endif
+ if(!allowed_rom(w->sha,index))return 0;
  if(save&&*save){
-   uint8_t *b=read_exact(save,131072);if(!b)return 0;uint8_t sha[32];XgbaProviderSha256(b,131072,sha);
-   int blank=1;for(size_t i=0;i<131072;i++)if(b[i]!=255){blank=0;break;}
-   if(!blank&&!hex_eq(sha,index?FSAVE:HSAVE)&&!(index==0&&hex_eq(sha,HNS_ARRIVAL))){free(b);return 0;}
+   uint8_t *b=read_exact(save,131072);if(!b)return 0;
+   if(!allowed_save(b,index)){free(b);return 0;}
    w->flash=b;
  }return 1;
 }

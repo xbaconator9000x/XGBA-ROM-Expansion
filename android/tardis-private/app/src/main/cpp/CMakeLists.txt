@@ -46,6 +46,7 @@ target_include_directories(mgba PRIVATE "${XGBA_ROOT}/integration/mgba")
 
 if(ANDROID)
   add_library(xgba_tardis SHARED private_runtime.c private_jni.c)
+  target_link_options(xgba_tardis PRIVATE "-Wl,-z,max-page-size=16384")
 else()
   add_executable(xgba_tardis private_runtime.c "${XGBA_ROOT}/tests/xgba_android_private_host.c")
   target_compile_definitions(xgba_tardis PRIVATE PRIVATE_SYNTHETIC_TEST=1)

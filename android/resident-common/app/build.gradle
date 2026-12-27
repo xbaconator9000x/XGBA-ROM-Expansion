@@ -16,6 +16,6 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    sourceSets.main.java.srcDirs += '../java'
+    sourceSets.main.java.srcDirs += ['../java', '../import-java']
     externalNativeBuild { cmake { path '../CMakeLists.txt'; version '3.22.1' } }
 }

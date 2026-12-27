@@ -40,6 +40,6 @@ The host-side import test can be compiled with a plain JDK without the Android S
 
 ```sh
 out="$(mktemp -d)"
-javac -d "$out" app/src/main/java/org/xgba/preflight/ImportFiles.java tests/ImportFilesTest.java
+javac -d "$out" import-java/org/xgba/preflight/ImportFiles.java tests/ImportFilesTest.java
 java -cp "$out" org.xgba.preflight.ImportFilesTest
 ```
