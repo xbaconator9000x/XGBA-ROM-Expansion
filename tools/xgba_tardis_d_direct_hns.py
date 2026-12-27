@@ -17,14 +17,14 @@ def txt(s):
     chars={c:187+i for i,c in enumerate('ABCDEFGHIJKLMNOPQRSTUVWXYZ')};chars.update({c:213+i for i,c in enumerate('abcdefghijklmnopqrstuvwxyz')})
     chars.update({' ':0,'!':171,'?':172,'.':173,':':240,'-':174,'…':176,"'":180,',':184,'$':255,'\n':254,'\f':251,'\v':250})
     return bytes(chars[c] for c in s.replace('\\n','\n').replace('\\p','\f').replace('\\l','\v'))
-def script(addr):
+def script(addr,event_script=EVENT_SCRIPT):
     s=Script(addr);ids={'OBJ_EVENT_ID_PLAYER':255,'LOCALID_XGBA_PROFESSOR':11,'VAR_0x8000':0x8000,'VAR_0x8001':0x8001,'VAR_XGBA_PROFESSOR_INTRO':0x40f7}
     val=lambda v:ids[v] if v in ids else int(v,0)
-    simple={'lockall':0x69,'closemessage':0x68,'releaseall':0x6b,'end':2,'return':3,'lock':0x6a,'faceplayer':0x5a,'release':0x6c,'walk_down':8,'walk_up':9,'walk_right':11,'face_left':2,'face_up':1,'step_end':0xfe}
+    simple={'lockall':0x69,'closemessage':0x68,'releaseall':0x6b,'end':2,'return':3,'lock':0x6a,'faceplayer':0x5a,'release':0x6c,'walk_down':8,'walk_up':9,'walk_right':11,'face_left':2,'face_up':1,'face_right':3,'jump_in_place_up':0x47,'emote_exclamation_mark':0x56,'step_end':0xfe}
     def comp(v,n,k,label):s.emit(0x21);s.half(v);s.half(n);s.emit(k,1);s.pointer(label)
     s.label('Transition')
     comp(0x40f7,1,7,'XgbaProfessor_Reposition');comp(0x40f7,0,7,'XgbaProfessor_CheckArrival');s.goto(0x0838e3ab)
-    for line in EVENT_SCRIPT.splitlines():
+    for line in event_script.splitlines():
         line=line.strip()
         if not line or line.startswith('@'):continue
         if line.endswith(':'):s.label(line.rstrip(':'));continue

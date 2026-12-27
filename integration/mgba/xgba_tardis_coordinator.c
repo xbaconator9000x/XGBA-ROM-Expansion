@@ -49,6 +49,7 @@ static const struct Profile { const char *name,*rom,*flash; size_t size; } profi
 #define UB_WALK_SAVE "c8b6bb720a84b85dc50e3beca3df13c16f82bfcd38d782d2953c05519e4a2f31"
 #define MIXED_EE_SEED "85ab34d7601bf7ecebcf1ac578b1b1becb61b013de4150a44ff67f4ad013a642"
 #define MIXED_HNS_SEED "cfec754a68c2c38226c2e3011cdf110ac02d47b2030e33ddd660bda6cf153b0b"
+#define JOHTO_START_HNS_REVISED_ROM "4e7b3afe3997105eae9c6577f6081f08452be1253709be209026bf8fe5871c25"
 #define JOHTO_START_HNS_ROM "b7f6666d6f3840571e36156f7673f96bfcb73ee55b483738f5017b84f3c285d1"
 #define JOHTO_START_FR_ROM "63b0722746ad847c175c241dbb37d10d85c01e29019a655c765e628f11a26b47"
 #define JOHTO_START_FR_SEED "4cdb8445ca1fed5639f5d7ad65795c5fff1867b5d69d35747f4e7a5b5e9fe116"
@@ -151,7 +152,7 @@ static void manifest(struct Session *s,const char *path){
   w->rom=input(rom,p->size);XgbaProviderSha256(w->rom,p->size,w->digest);
   char h[65];hex(w->digest,h);
   w->gated=s->bridge&&id==4&&(!strcmp(h,UB_GATE_ROM)||!strcmp(h,UB_GATE_AVATAR_ROM)||!strcmp(h,UB_GATE_BATTLE_AVATAR_ROM)||!strcmp(h,UB_WARP_ROM)||!strcmp(h,UB_WALK_ROM));
-  if(s->johto_start)need((id==7&&!strcmp(h,JOHTO_START_HNS_ROM))||(id==1&&!strcmp(h,JOHTO_START_FR_ROM)),"Johto opening exact native cartridges required");
+  if(s->johto_start)need((id==7&&(!strcmp(h,JOHTO_START_HNS_ROM)||!strcmp(h,JOHTO_START_HNS_REVISED_ROM)))||(id==1&&!strcmp(h,JOHTO_START_FR_ROM)),"Johto opening exact native cartridges required");
   else if(s->pair_joint)need((id==3&&!strcmp(h,JOINT_GG_ROM))||(id==6&&!strcmp(h,PAIR_RR_ROM)),"joint pair exact native cartridge required");
   else if(s->pair_proof)need((id==3&&!strcmp(h,PAIR_GG_ROM))||(id==6&&!strcmp(h,PAIR_RR_ROM))||(s->mixed_proof&&id==1&&!strcmp(h,MIXED_FR_ROM))||(s->hns_mixed&&id==7&&!strcmp(h,HNS_WALK_ROM))||(s->ee_mixed&&id==2&&!strcmp(h,EE_WALK_AVATAR_ROM))||(s->ub_mixed&&id==4&&!strcmp(h,UB_WALK_ROM))||(s->od_mixed&&id==5&&!strcmp(h,MIXED_OD_ROM)),"pair proof exact native cartridge required");
   else if(strcmp(h,p->rom)&&!(s->bridge&&id==2&&(!strcmp(h,EE_WALK_ROM)||!strcmp(h,EE_WALK_AVATAR_ROM)))&&!(s->bridge&&id==5&&(!strcmp(h,"0817decd6f7c8d2876643c47443edc453c1d8365f8e0e556ff0252324db0dfca")||!strcmp(h,"7e7ac97dec9dd0743ee52c396b2bd2be0fdbd8af15c4370ce2a273925fff65f6")))&&!(s->bridge&&id==7&&(!strcmp(h,"b70356d779c12404b18e35e2a8614117094fadcd1dfb3568bda7084fcc8e9d45")||!strcmp(h,HNS_D_WARP_ROM)||!strcmp(h,HNS_D_WARP_REVISED_ROM)||!strcmp(h,HNS_WALK_ROM)))&&!w->gated&&!(s->bridge&&id==1&&(!strcmp(h,"0251e560d500708d4e52a298dfbd69abc7074053799eb40be2b2f7ee7977018f")||!strcmp(h,"c8d8f859ac6a8b8541a4f409950f47245b50daab839fd80fedfd201235b61b6b")||!strcmp(h,FR_WALK_ROM)))){fprintf(stderr,"TARDIS: %s ROM does not match its reviewed build\n",p->name);exit(2);}
@@ -1325,7 +1326,7 @@ int main(int argc,char **argv){
   need(pair_prewarm(s,argv[5],mixed?argv[6]:NULL,hns_mixed?argv[7]:NULL,ee_mixed?argv[8]:NULL,ub_mixed?argv[9]:NULL,od_mixed?argv[10]:NULL),"pair proof native destination prewarm refused");
  }else if(seamless){
   char h[65],u[65],f[65],e[65],o[65];hex(s->world[7].digest,h);hex(s->world[4].digest,u);hex(s->world[1].digest,f);hex(s->world[2].digest,e);hex(s->world[5].digest,o);
-  s->inside_warp=(!strcmp(h,HNS_WALK_ROM)||(johto_start&&!strcmp(h,JOHTO_START_HNS_ROM)))&&(!(s->configured&(1u<<4))||!strcmp(u,UB_WALK_ROM))&&(!(s->configured&(1u<<1))||!strcmp(f,FR_WALK_ROM)||(johto_start&&!strcmp(f,JOHTO_START_FR_ROM)))&&(!(s->configured&(1u<<2))||!strcmp(e,EE_WALK_ROM)||!strcmp(e,EE_WALK_AVATAR_ROM))&&(!(s->configured&(1u<<5))||!strcmp(o,"7e7ac97dec9dd0743ee52c396b2bd2be0fdbd8af15c4370ce2a273925fff65f6"));
+  s->inside_warp=(!strcmp(h,HNS_WALK_ROM)||(johto_start&&(!strcmp(h,JOHTO_START_HNS_ROM)||!strcmp(h,JOHTO_START_HNS_REVISED_ROM))))&&(!(s->configured&(1u<<4))||!strcmp(u,UB_WALK_ROM))&&(!(s->configured&(1u<<1))||!strcmp(f,FR_WALK_ROM)||(johto_start&&!strcmp(f,JOHTO_START_FR_ROM)))&&(!(s->configured&(1u<<2))||!strcmp(e,EE_WALK_ROM)||!strcmp(e,EE_WALK_AVATAR_ROM))&&(!(s->configured&(1u<<5))||!strcmp(o,"7e7ac97dec9dd0743ee52c396b2bd2be0fdbd8af15c4370ce2a273925fff65f6"));
   if(johto_start||(s->configured&((1u<<2)|(1u<<5)))||s->configured==((1u<<7)|(1u<<4)|(1u<<1)))need(s->inside_warp,"multi-world resident pilot requires exact independent boarding builds");
   s->object_warp=s->inside_warp||((!strcmp(h,HNS_D_WARP_ROM)||!strcmp(h,HNS_D_WARP_REVISED_ROM))&&!strcmp(u,UB_WARP_ROM));
   if(s->inside_warp)s->world[7].device.tardis_walk_enabled=1;

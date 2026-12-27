@@ -119,6 +119,8 @@ def replay(a):
             story = struct.unpack_from("<H", sb, 0x1abc+2*0x75)[0]
             check((generation, pos, intro, story, sb[0x238]) == (3,(23,12),1,2,0), "normal New Bark save after D")
             cmd("checkpoint")
+            if a.revised:
+                run("Up=1 -=24")
             run("A=1 -=120")
             mark("board-first-text.ppm")
             for press in range(8):
@@ -156,4 +158,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for k in ("binary","hns_rom","hns_save","fr_rom","fr_save","output"):
         parser.add_argument(k,type=Path)
+    parser.add_argument("--revised",action="store_true",help="face phonebox after revised dialogue")
     replay(parser.parse_args())
