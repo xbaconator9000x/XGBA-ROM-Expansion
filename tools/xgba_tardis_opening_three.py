@@ -14,6 +14,7 @@ from xgba_ghost_foreign_bulbasaur import project as gg_bulba,restore as canonica
 from xgba_ghost_foreign_squirtle import squirtle_id,project_squirtle,restore_squirtle
 from xgba_hns_kanto_squirtle import hns_project_squirtle
 from dataclasses import dataclass
+from xgba_ghost_ev_escrow import reconcile as reconcile_ghost_evs
 from xgba_tardis_shared_potion import identity,durable_write
 from xgba_foreign_ghost_rowlet_pages import check
 
@@ -112,11 +113,13 @@ def stage(doc,a,b,n,source,target):
         check(u16(unpack_record(old)[2]['G'],0)==species,'mismatched Kanto origin binding')
         a0=[c for c in party if unpack_record(c)[:2]==identity0];a1=[c for c in party if unpack_record(c)[:2]!=identity0]
         check(len(a0)==len(a1)==1,'Kanto identity or new Ghost origin absent')
-        canon=binding.from_ghost(old,a0[0]);binding.verify(canon,who);rowlet=a1[0]
+        observed=binding.from_ghost(old,a0[0])
+        canon,ev_receipt=reconcile_ghost_evs(old,observed)
+        binding.verify(canon,who);rowlet=a1[0]
         # Preserve the actual ordering of the native Ghost party.
         views={identity0:binding.to_johto(canon),unpack_record(rowlet)[:2]:hns_ghost(rowlet,who)}
         out=write(target,EXPECTED_TABLE,HNS_PARTY,tuple(views[unpack_record(c)[:2]] for c in party))
-        return out,{**doc,'active':HNS,'generation':4,binding.key:canon.hex(),'rowlet':rowlet.hex(),'gg_native_save':digest(source),'hns_native_seed':digest(out)}
+        return out,{**doc,'active':HNS,'generation':4,binding.key:canon.hex(),'ghost_ev_receipt':ev_receipt,'rowlet':rowlet.hex(),'gg_native_save':digest(source),'hns_native_seed':digest(out)}
     raise ValueError('unsupported new-game native route')
 
 def cli(args):
