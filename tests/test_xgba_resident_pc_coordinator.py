@@ -173,11 +173,23 @@ class Resident(unittest.TestCase):
             self.assertEqual(self.choose(h,core,TOKEN_BASE).kind,'refused')
             self.assertEqual(self.choose(h,core,TOKEN_BASE+1000).kind,'refused')
             self.assertEqual(h.advance(core.panel)[0].kind,'armed')
-            self.assertEqual(h.advance(lambda:core.close_request(0,0))[0].kind,'cancelled')
+            self.assertEqual(h.advance(lambda:core.close_request(0,0),frames=4)[0].kind,'cancelled')
             core.put(Aliases(SB,PC).native_count,b'\x02') # unsaved native party drift
             self.assertEqual(self.choose(h,core,TOKEN_BASE+111).kind,'refused')
             self.assertEqual((h.store,core.flash(),h.sha),baseline)
             self.assertEqual(c.recover(),baseline)
+
+    def test_partial_native_digit_token_does_not_consume_arm(self):
+        for world in (RR,GG):
+            with tempfile.TemporaryDirectory() as d, ExitStack() as stack:
+                _,_,c,core,h,_=self.create(world,stack,Path(d)/'pc.json')
+                initial=c.recover()
+                self.assertEqual(h.advance(core.panel)[0].kind,'armed')
+                self.assertEqual(h.advance(lambda:core.close_request(TOKEN_BASE+100,0),frames=20),())
+                self.assertEqual(c.recover(),initial)
+                self.assertIsNotNone(h.receiver)
+                self.assertEqual(h.advance(lambda:core.close_request(TOKEN_BASE+111))[0].box,111)
+                self.assertEqual(c.recover()[0].cache(world).page,110)
 
     def test_atomic_rollback_and_uncertain_publication_halts_frames(self):
         with tempfile.TemporaryDirectory() as d, ExitStack() as stack:

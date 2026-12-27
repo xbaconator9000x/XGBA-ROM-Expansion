@@ -27,6 +27,7 @@ from xgba_rr_shared_pc_numeric import TOKEN_RAM
 
 SCHEMA = 'xgba-resident-pc-checkpoint-v1'
 MAX_CHECKPOINT = 34 * 1024 * 1024
+CANCEL_SETTLE_FRAMES = 4
 MAX_PENDING_FRAMES = 3600  # 60s of polled native frames; never reuse an old arm
 
 
@@ -43,11 +44,14 @@ class Profile:
     receiver: object
 
 
-def reviewed(world):
+def reviewed(world,cart_sha=None):
     if world == RR:
         return Profile(RR, rr.NUM_CART, FIELD_LCD,
                        rr.PANEL, rr.PANEL_CROP, FIELD_COORDS,
                        profiles()[RR], rr.gate, rr.Receiver)
+    if world == GG and cart_sha==gg.ORIGIN_CART:
+        return Profile(GG,gg.ORIGIN_CART,gg.ORIGIN_LCD,gg.ORIGIN_PANEL,gg.CROP,gg.COORDS,
+                       gg.PROFILE,gg.origin_gate,gg.OriginReceiver)
     if world == GG:
         return Profile(GG, gg.CART, gg.LCD, gg.PANEL, gg.CROP, gg.COORDS,
                        gg.PROFILE, gg.gate, gg.Receiver)
@@ -71,6 +75,8 @@ def check_snapshot(store, bindings, profile, original, cart, flash):
     """Validate the active logical cache, independent owner records and exact native view."""
     require(store.active == profile.world and digest(cart) == profile.cart_sha,
             'active world/cartridge is not the reviewed selector')
+    if profile.cart_sha==gg.ORIGIN_CART:
+        require(all(c.world==GG for c in store.caches), "plain Ghost selector is native-origin only")
     cache = store.cache(profile.world)
     require(cache is not None and cache.capacity == profile.native.slots and
             cache.epoch == store.generation and digest(flash) == cache.flash_sha,
@@ -97,11 +103,16 @@ class Checkpoint:
     def __init__(self, path, bindings, world, original, cart):
         self.path = Path(path)
         self.bindings = tuple(bindings)
-        self.profile = reviewed(world)
+        require(type(original) == type(cart) == bytes, "exact reviewed selector bytes required")
+        self.profile = reviewed(world,digest(cart))
         self.original = original
         self.cart = cart
         require(type(original) == type(cart) == bytes and digest(cart) == self.profile.cart_sha,
                 'exact reviewed selector bytes required')
+        if self.profile.cart_sha==gg.ORIGIN_CART:
+            require(all(b.origin==GG and all(tuple(v.world for v in r.views)==(GG,)
+                        for r in b.revisions) for b in self.bindings),
+                    "plain Ghost selector requires native-origin-only bindings")
         self.identity = dict(world=world, original_sha=digest(original),
                              cartridge_sha=self.profile.cart_sha,
                              binding_sha=binding_pin(self.bindings))
@@ -242,6 +253,7 @@ class ResidentPC:
                 'mounted core is not the recovered exact paired checkpoint')
         self.receiver = None
         self.frames = 0
+        self.closed_zero = 0
         self.must_close = False
         self.fault = None
 
@@ -301,11 +313,24 @@ class ResidentPC:
                 self.must_close = True
                 return self._refuse('Shared box request expired. Open the PC again.')
         if not self._field():
+            self.closed_zero = 0
             return Status('waiting' if self.receiver else 'idle')
         if s.lcd_hash() == p.field:
             self.must_close = False
             if self.receiver is None and digest(s.flash()) == self.store.cache(p.world).flash_sha:
                 return Status('idle')
+            if self.receiver is not None:
+                token = s.ram(TOKEN_RAM,4)
+                # Native decimal menus temporarily close while accumulating digits.
+                # Commit magic is written only after final Yes; partial tokens
+                # are not malformed requests and must not consume the arm.
+                if token[2:]==bytes(2):
+                    if token[:2]!=bytes(2):
+                        self.closed_zero = 0
+                        return Status("waiting")
+                    self.closed_zero += 1
+                    if self.closed_zero < CANCEL_SETTLE_FRAMES:
+                        return Status("waiting")
             try:
                 aliases = p.gate(s,self.checkpoint.cart)
                 if self.receiver is None:
@@ -332,6 +357,7 @@ class ResidentPC:
                 if isinstance(error,ValueError) and 'outside canonical capacity' in str(error):
                     return self._refuse(f'Choose a box from 1 to {self.store.boxes}.')
                 return self._refuse('Shared PC request refused. Save normally, then reopen the PC.')
+        self.closed_zero = 0
         if self.receiver is None and not self.must_close and s.ram(TOKEN_RAM,4) == bytes(4) and digest(s.image().crop(p.crop).tobytes()) == p.panel:
             try:
                 self._durable_current()
@@ -339,6 +365,7 @@ class ResidentPC:
                 receiver.arm(self.store,self.checkpoint.bindings,self.checkpoint.cart,s)
                 self.receiver = receiver
                 self.frames = 0
+                self.closed_zero = 0
                 return Status('armed')
             except (ValueError,OSError):
                 try:

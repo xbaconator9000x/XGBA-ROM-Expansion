@@ -17,16 +17,22 @@ CART='0ebb42a3e0b24bfe70a8d3ecbbdcd12c96f7db98c26d77b9c0ba33ac2577b2be'
 COORDS=bytes.fromhex('0f000b000504')
 LCD='3a8c90eb72cfeb46a9086ce78f229c35e0e6836605942ca6e47b355d460c7b76'
 PANEL='0f1eebb11d3815d54c111426295824aeb8d171cd2575bf1b40c443b783446195'
+ORIGIN_CART='e5e3f303356d606374a723f75e67e4d112ed01f21ea99f9fd7f81ad6b56a1daf'
+ORIGIN_LCD='9f0a2cb33cd89eb9f0626fc059af4e31e7125bfd305e85cd66719f5ae1170458'
+ORIGIN_PANEL='7393e64a4a69d7f62ace139bda3d5cfeb76c48e7062cee5f210e9ff506844cb7'
 CROP=(0,0,96,86)
 PROFILE=replace(profiles()[GG],slots=30)
 
-def gate(session,cart):
-    require(digest(cart)==CART and session.buf.raw[:len(cart)]==cart,'wrong exact Ghost numeric selector')
-    require(session.key_id==0 and session.ram(0x030030f0,8)==FIELD_CB and session.lcd_hash()==LCD,
+def _gate(session,cart,pin,lcd):
+    require(digest(cart)==pin and session.buf.raw[:len(cart)]==cart,'wrong exact Ghost numeric selector')
+    require(session.key_id==0 and session.ram(0x030030f0,8)==FIELD_CB and session.lcd_hash()==lcd,
             'Ghost native PC/menu/script not closed at reviewed safe field')
     sb,pc=struct.unpack('<II',session.ram(0x03005008,4)+session.ram(0x03005010,4))
     require(session.ram(sb,6)==COORDS,'wrong Ghost native hospital coordinates')
     return Aliases(sb,pc)
+
+def gate(session,cart):return _gate(session,cart,CART,LCD)
+def origin_gate(session,cart):return _gate(session,cart,ORIGIN_CART,ORIGIN_LCD)
 
 def named_stage(s,profile,page,bindings,rom,snapshot):
     require(profile==PROFILE,'wrong Ghost native PC profile')
@@ -44,20 +50,27 @@ def resolve(s,token,magic):
 
 class Receiver:
     def __init__(self):self._armed=None
+    def pins(self):return CART,LCD,PANEL
+    def gate(self,session,cart):return gate(session,cart)
     def arm(self,s,bindings,cart,session):
         require(self._armed is None,'selector already armed')
-        require(digest(cart)==CART and session.buf.raw[:len(cart)]==cart,'wrong exact Ghost selector')
-        require(session.key_id==0 and digest(session.image().crop(CROP).tobytes())==PANEL and
+        cart_pin,_,panel=self.pins()
+        require(digest(cart)==cart_pin and session.buf.raw[:len(cart)]==cart,'wrong exact Ghost selector')
+        require(session.key_id==0 and digest(session.image().crop(CROP).tobytes())==panel and
                 session.ram(0x030030f0,8)==FIELD_CB and session.ram(TOKEN_RAM,4)==bytes(4),'native Ghost selector not observed')
         sb=struct.unpack('<I',session.ram(0x03005008,4))[0]
         require(session.ram(sb,6)==COORDS,'wrong Ghost selector coordinates')
         self._armed=(state_hash(s,bindings),digest(session.flash()))
     def consume(self,s,bindings,original,cart,session,publish):
         require(self._armed is not None,'no live Ghost selector interaction')
-        gate(session,cart);armed=self._armed;self._armed=None
+        self.gate(session,cart);armed=self._armed;self._armed=None
         require(armed==(state_hash(s,bindings),digest(session.flash())),'stale Ghost selector owner/native Flash')
         token,magic=struct.unpack('<HH',session.ram(TOKEN_RAM,4))
         if not token and not magic:return s,None
         page=resolve(s,token,magic)
         return execute(s,bindings,issue(s,bindings,page,world=GG),original,cart,session,publish,
-                       gate=gate,stage=named_stage,commit=commit,profile=PROFILE,field_witness=LCD)
+                       gate=self.gate,stage=named_stage,commit=commit,profile=PROFILE,field_witness=self.pins()[1])
+
+class OriginReceiver(Receiver):
+    def pins(self):return ORIGIN_CART,ORIGIN_LCD,ORIGIN_PANEL
+    def gate(self,session,cart):return origin_gate(session,cart)
