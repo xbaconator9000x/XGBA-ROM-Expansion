@@ -1,0 +1,23 @@
+{
+  "schema": "xgba-paged-pc-live-r101",
+  "receipt_recovered_from_successful_native_execution_log_after_cloud_reset": true,
+  "native_switches": [
+    {"page":0,"generation":2,"flash_sha":"813659e6a9aa3986ba5c8066a1245b65d896ebc87a88f90c689bfb73e4317108","whole_ewram_sha":"fed6ccd9ea1cb73ae86564c7d28b87d97c7827382a5712c00b0e9f9144c9306b","live_pc_sha":"7362fc797e555fec2faca6869193101f45d26e1f26c8cbcb65a8e161cfedf575","native_changes":37,"native_slots":[],"core_restarted":false,"field_gate":"8abc47bef9823e378a19c4e76bfce871a193480731a394e17c5a5fb9cf70ad71","opened_native_pc_lcd_sha":"31594998029a5e8c60866f3e99cfbe132a720dcb64af6118b2b3f04eddcdaf6e"},
+    {"page":110,"generation":3,"flash_sha":"2299b993497878734f3ff295be0fbbf446ddc27504116227a032bd3b2845d45f","whole_ewram_sha":"418f738953526c5272a9cf3e21b841301e623106a9ddee4208b1d546575daaba","live_pc_sha":"2343ce7ee441b15d0bd9c06c80c900b0b83463d2141bd92fbc45689d876a6bab","native_changes":37,"native_slots":[1],"core_restarted":false,"field_gate":"8abc47bef9823e378a19c4e76bfce871a193480731a394e17c5a5fb9cf70ad71","opened_native_pc_lcd_sha":"632d5119d87f0199410fafe4aee218167094ca1b6be873b6b57226e5d7ff83f8"},
+    {"page":0,"generation":4,"flash_sha":"813659e6a9aa3986ba5c8066a1245b65d896ebc87a88f90c689bfb73e4317108","whole_ewram_sha":"93a72784f18c4d4c62ef2423ee4ace5af657cbe42a763d928f0ff41fae3a4c94","live_pc_sha":"7362fc797e555fec2faca6869193101f45d26e1f26c8cbcb65a8e161cfedf575","native_changes":37,"native_slots":[],"core_restarted":false,"field_gate":"8abc47bef9823e378a19c4e76bfce871a193480731a394e17c5a5fb9cf70ad71","opened_native_pc_lcd_sha":"b7dad8c601134769033269fd806ee58fe9cc80671d5061e2b3a8a14fdc17b686"},
+    {"page":110,"generation":5,"flash_sha":"2299b993497878734f3ff295be0fbbf446ddc27504116227a032bd3b2845d45f","whole_ewram_sha":"a4dc520b0a8ff8f5b67d643a7204e33e4655fa7a69dcefa3bb7f3dae650ec249","live_pc_sha":"2343ce7ee441b15d0bd9c06c80c900b0b83463d2141bd92fbc45689d876a6bab","native_changes":37,"native_slots":[1],"core_restarted":false,"field_gate":"8abc47bef9823e378a19c4e76bfce871a193480731a394e17c5a5fb9cf70ad71","opened_native_pc_lcd_sha":"632d5119d87f0199410fafe4aee218167094ca1b6be873b6b57226e5d7ff83f8"}
+  ],
+  "menu_open_refused":true,
+  "stale_request_refused":true,
+  "publication_failure_exact_rollback":true,
+  "unsaved_withdraw_refused":true,
+  "normal_native_save_generation":8,
+  "normal_native_save_sha":"9aaa414e202eea2955e51626c8516f5078aea07ed073438d8249f1e09ff1719a",
+  "final_canonical_positions":[["party",0],["party",1]],
+  "canonical_owners":2,
+  "canonical_recovery":true,
+  "initial_mounts":1,
+  "native_resets":0,
+  "native_page_label_changed":false,
+  "player_native_page_selector":false
+}
