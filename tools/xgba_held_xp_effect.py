@@ -48,6 +48,10 @@ class XpEffect:
     param_getter_sha256:str
     branch_sha256:str
 
+# R93 records the dormant stock branch, not necessarily the active gameplay
+# reward routine. R94 traced the expanded RR engine and measured native
+# local Lucky Egg at 250 percent. Preserve both evidence scopes.
+ACTIVE_NATIVE_PERCENT={GG_ID:200,RR_ID:250}
 EFFECTS={
  GG_ID:XpEffect(GG_ID,197,PROFILES[GG_ID][0],GG_ID+'.item.00c5',
    'b5eaa17611cff4e3fcc99258be62e8ee85f4b75cd84ce08c36c32273b25fac51',
@@ -96,11 +100,11 @@ def select_effect(receipt,destination):
     require(all(receipt.get(k)==exact[k] for k in keys),'acquired held origin identity drift')
     identity=p.identity
     if destination==origin:
-        return {'identity':identity,'percent':p.percent,'status':'native-origin','native_slot':p.slot,'diagnostic_alias_slot':None}
+        return {'identity':identity,'percent':ACTIVE_NATIVE_PERCENT[origin],'status':'native-origin','native_slot':p.slot,'diagnostic_alias_slot':None}
     # RR native Lucky Egg at slot197 is never an alias for the Ghost item.
     if (origin,destination)==(GG_ID,RR_ID):
         return {'identity':identity,'percent':p.percent,'status':'foreign-handler-required','native_slot':None,'diagnostic_alias_slot':DIAG_ALIAS}
-    return {'identity':identity,'percent':p.percent,'status':'escrow','native_slot':None,'diagnostic_alias_slot':None}
+    return {'identity':identity,'percent':ACTIVE_NATIVE_PERCENT[origin],'status':'escrow','native_slot':None,'diagnostic_alias_slot':None}
 
 def source_receipt(origin):
     require(origin in EFFECTS,'unsupported origin receipt')
@@ -312,6 +316,8 @@ def main():
         for xp in (101,257):results.append(run_probe(args.core,rr,RR_ID,item,xp,foreign_source=ghost))
     require(len({r['candidate_sha256'] for r in results if r['foreign_candidate']})==1,'different alias candidates used')
     print(json.dumps({'schema':'xgba-native-held-xp-proof-v1','effects':[asdict(p) for p in EFFECTS.values()],
-          'native_divider_sha256':DIVIDE_SHA,'rows':results,'runtime_enabled':False},indent=2))
+          'native_divider_sha256':DIVIDE_SHA,'rows':results,'runtime_enabled':False,
+          'scope':'isolated-stock-routine-diagnostic; RR stock branch is dormant in active gameplay',
+          'active_rr_battle_evidence':'xgba_rr_active_held_xp_battle_proof.json'},indent=2))
 
 if __name__=='__main__':main()

@@ -1,0 +1,221 @@
+{
+  "schema": "xgba-rr-active-held-xp-battle-v1",
+  "binding": {
+    "source_identity": "ghost-grey.1.0.5.item.00c5",
+    "destination_alias": 375,
+    "native_lucky_slot": 197,
+    "candidate_sha256": "f57d85af98c180fd61e261ce70c13bc1db334a6261ff71eee1d25eb0c3a35890",
+    "expanded_xp_context_sha256": "b406add5dbd6eb206eb35cd5d07e34f88e4c2b002589f0e834465e6a19e9e1f6",
+    "native_lucky_factor_tenths": 25,
+    "foreign_kinder_factor_tenths": 20,
+    "native_runtime_transfer_enabled": false
+  },
+  "rows": [
+    {
+      "held_native_id": 0,
+      "fixture_sha256": "3ea79bbab5047bb19101e80b5f6bdca9d5668e60dbdfa925d04d0ddbbcdff093",
+      "candidate_sha256": "f57d85af98c180fd61e261ce70c13bc1db334a6261ff71eee1d25eb0c3a35890",
+      "initial": {
+        "pid": 485410070,
+        "species": 155,
+        "held": 0,
+        "xp": 134,
+        "moves": [
+          85,
+          43,
+          0,
+          0
+        ],
+        "level": 5,
+        "hp": 20,
+        "max_hp": 20
+      },
+      "opponent": {
+        "pid": 745341,
+        "species": 7,
+        "level": 5
+      },
+      "after": {
+        "pid": 485410070,
+        "species": 155,
+        "held": 0,
+        "xp": 195,
+        "moves": [
+          85,
+          43,
+          0,
+          0
+        ],
+        "level": 6,
+        "hp": 22,
+        "max_hp": 22
+      },
+      "native_xp_gain": 61,
+      "native_normal_save_generation": 2,
+      "native_normal_save_sha256": "8dad534efd06b57b587f4b3359ba428c77d16f1dcf108ab2b1e7c3970a69b609",
+      "prior_flash_bank_unchanged": true,
+      "independent_cold_continue": true,
+      "cold_party": {
+        "pid": 485410070,
+        "species": 155,
+        "held": 0,
+        "xp": 195,
+        "moves": [
+          85,
+          43,
+          0,
+          0
+        ],
+        "level": 6,
+        "hp": 22,
+        "max_hp": 22
+      },
+      "lcd_sha256": {
+        "encounter": "d19a5efa9a8deddc6736a56030a405485274917e0a5b118348cf994dd1ea92c4",
+        "field": "7f0eb34288e96a6574569197ac867caabd60f816441d95e61d45c552ee49a877",
+        "summary": "d2afaf749be6cc58aee4a64b8ac45fc26da50a61139a74b04799c03d69df9d9c",
+        "cold_summary": "d2afaf749be6cc58aee4a64b8ac45fc26da50a61139a74b04799c03d69df9d9c"
+      },
+      "automatic_tardis_transfer": false
+    },
+    {
+      "held_native_id": 197,
+      "fixture_sha256": "ad05ac5432027e31cb88d2f1f3183f8b4e1a0e7aecfdb6393ff8abbfadf6c58d",
+      "candidate_sha256": "f57d85af98c180fd61e261ce70c13bc1db334a6261ff71eee1d25eb0c3a35890",
+      "initial": {
+        "pid": 485410070,
+        "species": 155,
+        "held": 197,
+        "xp": 134,
+        "moves": [
+          85,
+          43,
+          0,
+          0
+        ],
+        "level": 5,
+        "hp": 20,
+        "max_hp": 20
+      },
+      "opponent": {
+        "pid": 745341,
+        "species": 7,
+        "level": 5
+      },
+      "after": {
+        "pid": 485410070,
+        "species": 155,
+        "held": 197,
+        "xp": 286,
+        "moves": [
+          85,
+          43,
+          52,
+          0
+        ],
+        "level": 7,
+        "hp": 24,
+        "max_hp": 24
+      },
+      "native_xp_gain": 152,
+      "native_normal_save_generation": 2,
+      "native_normal_save_sha256": "15d51f64a5996daa2f0a14834519aad6ae5910a98db8f77bb29620addaf486ca",
+      "prior_flash_bank_unchanged": true,
+      "independent_cold_continue": true,
+      "cold_party": {
+        "pid": 485410070,
+        "species": 155,
+        "held": 197,
+        "xp": 286,
+        "moves": [
+          85,
+          43,
+          52,
+          0
+        ],
+        "level": 7,
+        "hp": 24,
+        "max_hp": 24
+      },
+      "lcd_sha256": {
+        "encounter": "d19a5efa9a8deddc6736a56030a405485274917e0a5b118348cf994dd1ea92c4",
+        "field": "e5e9cb5c278e30df173de48b8b95d2302c984e45ddfc5a69628605a4885a72aa",
+        "summary": "e1ec7609623029107f07cea46b3d333a218794fce915da2d0c7de4b10880af81",
+        "cold_summary": "e1ec7609623029107f07cea46b3d333a218794fce915da2d0c7de4b10880af81"
+      },
+      "automatic_tardis_transfer": false
+    },
+    {
+      "held_native_id": 375,
+      "fixture_sha256": "063f24f0434c2f402b6145e3329d70854de051fd3595bd5e94f0a156815b3678",
+      "candidate_sha256": "f57d85af98c180fd61e261ce70c13bc1db334a6261ff71eee1d25eb0c3a35890",
+      "initial": {
+        "pid": 485410070,
+        "species": 155,
+        "held": 375,
+        "xp": 134,
+        "moves": [
+          85,
+          43,
+          0,
+          0
+        ],
+        "level": 5,
+        "hp": 20,
+        "max_hp": 20
+      },
+      "opponent": {
+        "pid": 745341,
+        "species": 7,
+        "level": 5
+      },
+      "after": {
+        "pid": 485410070,
+        "species": 155,
+        "held": 375,
+        "xp": 256,
+        "moves": [
+          85,
+          43,
+          52,
+          0
+        ],
+        "level": 7,
+        "hp": 24,
+        "max_hp": 24
+      },
+      "native_xp_gain": 122,
+      "native_normal_save_generation": 2,
+      "native_normal_save_sha256": "0846eb52eb36413c019895c4b271d75e1d86c3499218be1c718b48b4c3a9c7c7",
+      "prior_flash_bank_unchanged": true,
+      "independent_cold_continue": true,
+      "cold_party": {
+        "pid": 485410070,
+        "species": 155,
+        "held": 375,
+        "xp": 256,
+        "moves": [
+          85,
+          43,
+          52,
+          0
+        ],
+        "level": 7,
+        "hp": 24,
+        "max_hp": 24
+      },
+      "lcd_sha256": {
+        "encounter": "d19a5efa9a8deddc6736a56030a405485274917e0a5b118348cf994dd1ea92c4",
+        "field": "e5e9cb5c278e30df173de48b8b95d2302c984e45ddfc5a69628605a4885a72aa",
+        "summary": "202e9e726eb5cd4e8ef3e5dabed14c2004bd0daf1870f71b75253dcddb46e078",
+        "cold_summary": "202e9e726eb5cd4e8ef3e5dabed14c2004bd0daf1870f71b75253dcddb46e078"
+      },
+      "automatic_tardis_transfer": false
+    }
+  ],
+  "automatic_tardis_transfer": false,
+  "private_fixture_held_and_thunderbolt_seeded": true,
+  "active_rr_local_lucky_percent": 250,
+  "foreign_kinder_percent": 200,
+  "native_stock_150_percent_routine_active": false
+}

@@ -229,5 +229,7 @@
       "native_save_written": false
     }
   ],
-  "runtime_enabled": false
+  "runtime_enabled": false,
+  "scope": "isolated-stock-routine-diagnostic; RR stock branch is dormant in active gameplay",
+  "active_rr_battle_evidence": "xgba_rr_active_held_xp_battle_proof.json"
 }

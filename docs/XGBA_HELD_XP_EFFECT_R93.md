@@ -1,4 +1,11 @@
-# R93: two items that look alike have different native XP effects
+# R93: two items that look alike have different stock-routine XP effects
+
+**Superseding active-game evidence (R94):** the RR 150% stock-routine
+result below is an isolated native CPU witness, not the active RR 4.1
+battle engine. R94 traces the expanded reward path: actual normal XP ×1,
+local Lucky Egg ×2.5, and distinct foreign Kinder Egg ×2. See
+[XGBA_HELD_XP_BATTLE_R94.md](XGBA_HELD_XP_BATTLE_R94.md). The historical
+R93 measured branch results remain valid for the isolated routine only.
 
 This source-only investigation builds on R91's conservative 581-binding item
 index and exact user-owned Ghost Grey and Radical Red donors. Do **not**
