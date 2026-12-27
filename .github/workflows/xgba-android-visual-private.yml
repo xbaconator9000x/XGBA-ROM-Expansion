@@ -1,0 +1,55 @@
+name: XGBA Android six-world visual pilot
+on:
+  workflow_dispatch:
+  push:
+    branches: [checkpoint/ghost-grey-direct-mono-dec26]
+    paths:
+      - android/visual-private/**
+      - android/resident-common/**
+      - integration/mgba/**
+      - .github/workflows/xgba-android-visual-private.yml
+permissions:
+  contents: read
+jobs:
+  visual-arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Checkout exact mGBA and patch native MMIO
+        run: |
+          mkdir -p upstream
+          git clone --quiet --filter=blob:none https://github.com/mgba-emu/mgba.git upstream/mgba
+          git -C upstream/mgba checkout --quiet --detach fd9dc5c2cbf234365068855851107e762fc6211b
+          python3 integration/mgba/apply_core_patch.py upstream/mgba
+      - name: Resolve Android SDK
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -d "$SDK"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build unsigned ARM64 developer APK
+        run: |
+          set -euo pipefail
+          gradle --no-daemon -p android/visual-private :app:assembleRelease
+          APK=android/visual-private/app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$APK"
+          bash android/visual-private/verify-apk.sh "$APK" | tee visual-arm64-verification.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xgba-visual-arm64-unsigned-not-release
+          path: |
+            android/visual-private/app/build/outputs/apk/release/app-release-unsigned.apk
+            visual-arm64-verification.txt
+          if-no-files-found: error
+          retention-days: 14
