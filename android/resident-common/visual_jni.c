@@ -1,5 +1,6 @@
 #include "xgba_visual_api.h"
 #include <jni.h>
+#include <stdlib.h>
 static void error(JNIEnv*e,const char*message){
  if(!(*e)->ExceptionCheck(e)){jclass cls=(*e)->FindClass(e,"java/lang/IllegalStateException");if(cls)(*e)->ThrowNew(e,cls,message);}
 }
@@ -36,4 +37,30 @@ JNIEXPORT jint JNICALL Java_org_xgba_visual_VisualSession_stepNative(JNIEnv*e,jc
 }
 JNIEXPORT void JNICALL Java_org_xgba_visual_VisualSession_closeNative(JNIEnv*e,jclass cls,jlong h){
  (void)e;(void)cls;xgba_visual_close((struct XgbaVisual*)(intptr_t)h);
+}
+
+/* Metadata-only status; snapshot is internal to a future canonical owner.
+ * No JNI mutation, acknowledgement or raw address operation is exposed. */
+JNIEXPORT jlongArray JNICALL Java_org_xgba_visual_VisualSession_pcEventNative(JNIEnv*e,jclass cls,jlong h){
+ (void)cls;struct XgbaPcEvent x={0};
+ if(!xgba_visual_pc_event((struct XgbaVisual*)(intptr_t)h,&x)){error(e,"Invalid resident PC session");return NULL;}
+ jlong a[6]={x.state,x.route,x.profile,(jlong)x.generation,x.token,x.magic};
+ jlongArray out=(*e)->NewLongArray(e,6);if(out)(*e)->SetLongArrayRegion(e,out,0,6,a);return out;
+}
+JNIEXPORT jbyteArray JNICALL Java_org_xgba_visual_VisualSession_pcSnapshotNative(JNIEnv*e,jclass cls,jlong h,jlongArray event){
+ (void)cls;
+ if(!event||(*e)->GetArrayLength(e,event)!=6){error(e,"Invalid PC handoff identity");return NULL;}
+ jlong a[6];(*e)->GetLongArrayRegion(e,event,0,6,a);
+ if((*e)->ExceptionCheck(e))return NULL;
+ if(a[0]!=XGBA_PC_READY||a[1]<1||a[1]>7||a[2]<1||a[2]>3||a[3]<=0||
+    a[4]<0||a[4]>65535||a[5]<0||a[5]>65535){error(e,"Invalid PC handoff identity");return NULL;}
+ struct XgbaPcEvent x={(unsigned)a[0],(unsigned)a[1],(unsigned)a[2],(uint64_t)a[3],(uint16_t)a[4],(uint16_t)a[5]};
+ uint8_t *data=malloc(XGBA_PC_SNAPSHOT_BYTES);
+ if(!data){error(e,"Cannot allocate private PC snapshot");return NULL;}
+ if(!xgba_visual_pc_snapshot((struct XgbaVisual*)(intptr_t)h,&x,data,XGBA_PC_SNAPSHOT_BYTES)){
+  free(data);error(e,"PC handoff no longer matches paused native state");return NULL;
+ }
+ jbyteArray out=(*e)->NewByteArray(e,XGBA_PC_SNAPSHOT_BYTES);
+ if(out)(*e)->SetByteArrayRegion(e,out,0,XGBA_PC_SNAPSHOT_BYTES,(const jbyte*)data);
+ free(data);return out;
 }

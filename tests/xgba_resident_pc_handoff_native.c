@@ -1,0 +1,74 @@
+/* Private native test invokes the real multi-resident coordinator/API.
+ * The second dormant mCore has a tiny original inert ARM loop: this checks
+ * that the active native PC handoff cannot affect another resident, not a
+ * two-region gameplay/travel acceptance. */
+#define XGBA_VISUAL_API 1
+#include "../integration/mgba/xgba_tardis_coordinator.c"
+#undef NDEBUG
+#include <assert.h>
+static uint32_t pixels[W*H];
+static void state_hash(struct World*w,uint8_t d[32]){
+ size_t n=w->core->stateSize(w->core);uint8_t *b=calloc(1,n);assert(b&&w->core->saveState(w->core,b));
+ XgbaProviderSha256(b,n,d);free(b);
+}
+static void run(struct Session*s,const char *seq){
+ for(const char*p=seq;*p;){
+  unsigned keys;
+  switch(*p++){case 'a':keys=1;break;case 'b':keys=2;break;case 's':keys=8;break;case 'd':keys=128;break;case '-':keys=0;break;default:assert(0);}
+  char *end;unsigned n=strtoul(p,&end,10);assert(n&&n<=3600);
+  char error[128]={0};assert(xgba_visual_step((struct XgbaVisual*)s,keys,n,pixels,error,sizeof(error))==3);
+  p=end;while(*p==' ')++p;
+ }
+}
+static struct Session *fixture_open(const char *cart_path,const char *save_path){
+ struct Session*s=calloc(1,sizeof(*s));assert(s);s->seamless=true;s->configured=(1u<<3)|(1u<<1);
+ struct World*g=s->world+3,*d=s->world+1;
+ g->rom=input(cart_path,32u<<20);g->flash=input(save_path,FLASH);g->flash_size=FLASH;
+ char h[65];uint8_t sha[32];XgbaProviderSha256(g->rom,32u<<20,g->digest);hex(g->digest,h);
+ assert(!strcmp(h,pc_profiles[2].rom));XgbaProviderSha256(g->flash,FLASH,sha);hex(sha,h);
+ assert(!strcmp(h,"43259cf1c1ebc6a08576f91c4ebacbab5abb4906876896562b50c9bb19046a57"));
+ d->rom=calloc(1,16u<<20);d->flash=malloc(FLASH);assert(d->rom&&d->flash);
+ d->rom[0]=0xfe;d->rom[1]=0xff;d->rom[2]=0xff;d->rom[3]=0xea;d->rom[0xb2]=0x96;
+ memset(d->flash,0xff,FLASH);d->flash_size=FLASH;XgbaProviderSha256(d->rom,16u<<20,d->digest);
+ mLogSetDefaultLogger(&logger);mount(d,1);mount(g,3);api_session=s;atomic_flag_test_and_set(&api_busy);activate(s,3);
+ return s;
+}
+#ifdef XGBA_PC_JNI_TEST
+#include <jni.h>
+JNIEXPORT jlong JNICALL Java_org_xgba_visual_ResidentPcHandoffNativeTest_fixtureOpen(JNIEnv*e,jclass cls,jstring cart,jstring save){
+ (void)cls;
+ const char*a=(*e)->GetStringUTFChars(e,cart,NULL),*b=(*e)->GetStringUTFChars(e,save,NULL);
+ if(!a||!b){if(a)(*e)->ReleaseStringUTFChars(e,cart,a);if(b)(*e)->ReleaseStringUTFChars(e,save,b);return 0;}
+ struct Session*s=fixture_open(a,b);
+ (*e)->ReleaseStringUTFChars(e,cart,a);(*e)->ReleaseStringUTFChars(e,save,b);
+ return (jlong)(intptr_t)s;
+}
+#else
+int main(int argc,char**argv){
+ if(argc!=3){fprintf(stderr,"Usage: native-origin-selector private-seed\n");return 2;}
+ struct Session*s=fixture_open(argv[1],argv[2]);struct World*g=s->world+3,*d=s->world+1;
+ uint8_t dormant0[32],dormant1[32],active0[32],active1[32];state_hash(d,dormant0);
+ run(s,"-900 s15 -60 a8 -140 a12 -75 a10 -155 a10 -395 b8 -100 b8 -100 b8 -120 -600");
+ struct XgbaPcEvent e={0};assert(xgba_visual_pc_event((struct XgbaVisual*)s,&e)&&e.state==XGBA_PC_IDLE);
+ run(s,"a8 -150 a8 -120 d8 -60 a8 -150 a8 -120");
+ assert(xgba_visual_pc_event((struct XgbaVisual*)s,&e)&&e.state==XGBA_PC_ARMED);
+ run(s,"b8 -240");assert(xgba_visual_pc_event((struct XgbaVisual*)s,&e)&&e.state==XGBA_PC_IDLE);
+ run(s,"a8 -150 a8 -120 d8 -60 a8 -150 a8 -120");
+ assert(xgba_visual_pc_event((struct XgbaVisual*)s,&e)&&e.state==XGBA_PC_ARMED);
+ run(s,"a8 -150 a8 -120 d8 -60 a8 -150 a8 -120 d8 -60 a8 -150 a8 -120 d8 -60 a8 -150 a8 -120 -120");
+ assert(xgba_visual_pc_event((struct XgbaVisual*)s,&e)&&e.state==XGBA_PC_READY&&e.token==0xb06f&&e.magic==0xc105&&e.route==3&&e.profile==3&&e.generation==1);
+ assert(!ready(s));uint8_t *snap=malloc(XGBA_PC_SNAPSHOT_BYTES);assert(snap);
+ struct XgbaPcEvent bad=e;bad.generation++;
+ memset(snap,0x42,XGBA_PC_SNAPSHOT_BYTES);assert(!xgba_visual_pc_snapshot((struct XgbaVisual*)s,&bad,snap,XGBA_PC_SNAPSHOT_BYTES));
+ for(size_t i=0;i<XGBA_PC_SNAPSHOT_BYTES;i++)assert(snap[i]==0x42);
+ assert(xgba_visual_pc_snapshot((struct XgbaVisual*)s,&e,snap,XGBA_PC_SNAPSHOT_BYTES));
+ assert(!memcmp(snap+0x40000+0x8000,g->flash,FLASH)); /* owner not called: native flash not committed */
+ state_hash(g,active0);run(s,"a30 -120");state_hash(g,active1);state_hash(d,dormant1);
+ assert(!memcmp(active0,active1,32)&&!memcmp(dormant0,dormant1,32));
+ assert(xgba_visual_pc_event((struct XgbaVisual*)s,&e)&&e.state==XGBA_PC_READY);
+ free(snap);xgba_visual_close((struct XgbaVisual*)s);
+ puts("PASS actual Ghost native multi-resident frame handoff: native cancel/rearm, Box111 pending, active/dormant state frozen, snapshot exact, stale refused, zero writes");
+ return 0;
+}
+
+#endif

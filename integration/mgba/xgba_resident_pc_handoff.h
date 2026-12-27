@@ -1,0 +1,19 @@
+#ifndef XGBA_RESIDENT_PC_HANDOFF_H
+#define XGBA_RESIDENT_PC_HANDOFF_H
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+/* Trusted paused-core handoff. No resume or guest mutation API until one
+ * authoritative canonical owner is shared by both TARDIS and PC. */
+enum XgbaPcState { XGBA_PC_DISABLED, XGBA_PC_IDLE, XGBA_PC_ARMED,
+ XGBA_PC_READY, XGBA_PC_REFUSED, XGBA_PC_CANCELLED };
+struct XgbaPcEvent {
+ unsigned state, route, profile;
+ uint64_t generation;
+ uint16_t token, magic;
+};
+#define XGBA_PC_SNAPSHOT_BYTES (0x40000u+0x8000u+0x20000u+240u*160u*3u)
+struct XgbaVisual;
+bool xgba_visual_pc_event(struct XgbaVisual *,struct XgbaPcEvent *);
+bool xgba_visual_pc_snapshot(struct XgbaVisual *,const struct XgbaPcEvent *,uint8_t *,size_t);
+#endif

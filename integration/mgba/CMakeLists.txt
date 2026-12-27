@@ -247,3 +247,22 @@ add_executable(xgba_pc_core_smoke EXCLUDE_FROM_ALL "${XGBA_ROOT}/tests/xgba_pc_c
 target_compile_definitions(xgba_pc_core_smoke PRIVATE ${_mgba_defs})
 target_include_directories(xgba_pc_core_smoke PRIVATE "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
 target_link_libraries(xgba_pc_core_smoke PRIVATE mgba)
+
+add_executable(xgba_resident_pc_handoff_native EXCLUDE_FROM_ALL "${XGBA_ROOT}/tests/xgba_resident_pc_handoff_native.c")
+target_compile_definitions(xgba_resident_pc_handoff_native PRIVATE ${_mgba_defs})
+target_include_directories(xgba_resident_pc_handoff_native PRIVATE "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+target_link_libraries(xgba_resident_pc_handoff_native PRIVATE mgba)
+
+# Optional Linux JDK verification of the same JNI source used by Android.
+# The fixture opener is a separate test-only symbol and never in the app.
+option(XGBA_PC_JNI_HOST_TEST "Build private native shared-PC handoff JNI fixture" OFF)
+if(XGBA_PC_JNI_HOST_TEST AND NOT ANDROID)
+  find_package(JNI REQUIRED COMPONENTS JVM)
+  add_library(xgba_pc_handoff_jni_test SHARED EXCLUDE_FROM_ALL
+    "${XGBA_ROOT}/tests/xgba_resident_pc_handoff_native.c"
+    "${XGBA_ROOT}/android/resident-common/visual_jni.c")
+  set_target_properties(xgba_pc_handoff_jni_test PROPERTIES OUTPUT_NAME xgba_visual)
+  target_compile_definitions(xgba_pc_handoff_jni_test PRIVATE ${_mgba_defs} XGBA_PC_JNI_TEST=1)
+  target_include_directories(xgba_pc_handoff_jni_test PRIVATE "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include" "${XGBA_ROOT}/integration/mgba" ${JNI_INCLUDE_DIRS})
+  target_link_libraries(xgba_pc_handoff_jni_test PRIVATE mgba)
+endif()

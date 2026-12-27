@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "xgba_resident_pc_handoff.h"
 /* Single lifecycle, same worker thread. Index order H&S, FR, EE, GG, UB, OD.
  * Exact visual-only R83 proof topology. No shared inventory or party. */
 struct XgbaVisual;

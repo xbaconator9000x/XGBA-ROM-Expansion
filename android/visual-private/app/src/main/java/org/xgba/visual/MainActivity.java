@@ -103,6 +103,7 @@ public final class MainActivity extends Activity {
         if(!running||handle==null)return;if(!foreground){back.postDelayed(this,80);return;}
         long startTime=SystemClock.uptimeMillis();
         try{int w=handle.step(keys.get(),pixels);if(w<0)throw new IllegalStateException("Native route failed");
+            if(handle.pcHandoff().blocked())throw new IllegalStateException("Shared PC requires a compatible canonical owner. No PC changes committed.");
             // Post a bounded independent frame; drop old frames rather than filling UI queue.
             if(!framePending.getAndSet(true)){int[] frame=pixels.clone();main.post(()->{if(!isDestroyed()){bitmap.setPixels(frame,0,240,0,0,240,160);screen.invalidate();world.setText(region(w));}framePending.set(false);});}
             back.postDelayed(this,Math.max(0,17-(SystemClock.uptimeMillis()-startTime)));
