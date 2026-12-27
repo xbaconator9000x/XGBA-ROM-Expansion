@@ -105,6 +105,8 @@ def main(args):
         print('SEALED HELD JOINT bootstrap: exact Ghost-origin Kinder Egg receipt; native slot197 -> RR alias375, same-player trainer',flush=True)
         return
     if len(args)==18 and args[0]=='--joint-stage':
+        from xgba_r98_resident_acquisition import handles,stage_return
+        if handles(args):return stage_return(args)
         _,s,t,generation,receipts,gd,rd,old,sf,tf,ss,ts,sp,tp,so,to,splan,tplan=args
         ps,bs,roms,trainer,origin=registry(receipts,gd,rd)
         state=unpack(json.loads(Path(old).read_text()),bs,trainer,origin)
