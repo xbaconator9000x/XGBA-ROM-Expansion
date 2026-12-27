@@ -7,7 +7,7 @@ one combined Flash and all live bytes. No topology/common C host changes.
 from dataclasses import dataclass,asdict
 from xgba_shared_pc_ledger import ledger_doc,load_ledger,stage,initialize,read,validate_ledger,require,digest
 from xgba_shared_pc_live import Aliases,Change,ExternalDelta,combine,paired_plan,commit
-from xgba_tardis_pair_bag_live import live_read,plan as bag_plan,region,LivePlan as BagLivePlan,HEADER,RR_ROWLET_ONLY_ROM
+from xgba_tardis_pair_bag_live import live_read,plan as bag_plan,region,LivePlan as BagLivePlan,HEADER,RR_ROWLET_ONLY_ROM,RR_HELD_RESIDENT_ROM
 from regional_bag import RegionalLedger,project
 from xgba_shared_pc_rr_ghost import RR,GG
 from xgba_rr_boxed_save_guard import require_boxed_departure
@@ -69,15 +69,16 @@ class JointPlan:
         return packet(a,self.source_snapshot_sha),packet(b,self.destination_snapshot_sha)
 
 
-def stage_joint(state,source,destination,bindings,roms,source_snapshot,destination_snapshot,source_pc,destination_pc,*,generation,portal=False):
+def stage_joint(state,source,destination,bindings,roms,source_snapshot,destination_snapshot,source_pc,destination_pc,*,generation,portal=False,allow_rr_held=False):
     state.validate(bindings);sw=source.profile.world;dw=destination.profile.world
     require((sw,dw) in ((GG,RR),(RR,GG)) and state.pc.active==sw and state.pc.generation==generation,'stale or unsupported joint route')
-    a,_,_,_,_,_=live_read(sw,roms[sw],source.flash,source_snapshot,portal=portal)
-    b,tg,sects,_,_,_=live_read(dw,roms[dw],destination.flash,destination_snapshot,portal=portal)
+    a,_,_,_,_,_=live_read(sw,roms[sw],source.flash,source_snapshot,portal=portal,allow_rr_held=allow_rr_held)
+    b,tg,sects,_,_,_=live_read(dw,roms[dw],destination.flash,destination_snapshot,portal=portal,allow_rr_held=allow_rr_held)
     if state.trainer is not None:
         verify_live(state.trainer,sw,source.flash,a.ram,a.sb2)
         verify_live(state.trainer,dw,destination.flash,b.ram,b.sb2)
-    def mounted(world,sha):return sha==GUARDED[world] or (world==RR and sha==RR_ROWLET_ONLY_ROM)
+    def mounted(world,sha):return sha==GUARDED[world] or (world==RR and (sha==RR_ROWLET_ONLY_ROM or (allow_rr_held and sha==RR_HELD_RESIDENT_ROM)))
+    if allow_rr_held:require(state.trainer is not None and (a if sw==RR else b).mounted_rom==RR_HELD_RESIDENT_ROM,'held joint requires exact native effect candidate')
     require(mounted(sw,a.mounted_rom) and mounted(dw,b.mounted_rom),'wrong exact bound PC/bag cartridge')
     for w,snap,live in ((sw,source,a),(dw,destination,b)):
         if w==RR:require_boxed_departure(roms[w],snap.flash,live=live.ram)
@@ -85,7 +86,7 @@ def stage_joint(state,source,destination,bindings,roms,source_snapshot,destinati
     p=paired_plan(pc,roms,Aliases(a.sb1,source_pc),Aliases(b.sb1,destination_pc),a.ram,b.ram)
     src_adapter,dst_adapter=region(sw),region(dw)
     candidate_bag=src_adapter.stage_depart(roms[sw],source.flash,state.bag,generation,dst_adapter.PROFILE)
-    only,bag=bag_plan(dw,roms[dw],destination.flash,candidate_bag,destination_snapshot,expected_sha=digest(destination.flash),expected_save_generation=tg,portal=portal)
+    only,bag=bag_plan(dw,roms[dw],destination.flash,candidate_bag,destination_snapshot,expected_sha=digest(destination.flash),expected_save_generation=tg,portal=portal,allow_rr_held=allow_rr_held)
     final=dst_adapter.rewrite(roms[dw],pc.destination_after,candidate_bag,expected_sha=digest(pc.destination_after),expected_save_generation=tg)
     # The only changed non-PC bytes must come from the independently validated
     # bag-only rewrite, plus the active Ghost section1 CRC (both plans share it).

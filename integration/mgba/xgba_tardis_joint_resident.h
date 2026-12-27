@@ -38,10 +38,10 @@ static bool joint_address(unsigned route,uint32_t addr,uint32_t sb,uint32_t pc,b
  return route==3?in_span(addr,sb+0x430u,13*4):route==6&&(in_span(addr,0x0203bb20u,450*4)||in_span(addr,0x0203c354u,50*4));
 }
 struct JointPeer{struct World*w;const uint8_t*old,*next,*expect;uint8_t*after;uint32_t pc;uint8_t rtc[16];int rtc_len;struct LivePlan plan;};
-static bool joint_plan(struct JointPeer*p,struct World*w,unsigned route,const uint8_t*old,const uint8_t*next,const uint8_t*expect,const char*path,uint32_t pc,bool source,bool first_visit){
+static bool joint_plan(struct JointPeer*p,struct World*w,unsigned route,const uint8_t*old,const uint8_t*next,const uint8_t*expect,const char*path,uint32_t pc,bool source,bool first_visit,bool held){
  struct stat st;
  char hash[65];hex(w->digest,hash);
- if((route==3?strcmp(hash,JOINT_GG_ROM):route==6?(strcmp(hash,PAIR_RR_ROM)&&strcmp(hash,JOINT_RR_SCOPED_ROM)):1)||lstat(path,&st)||!S_ISREG(st.st_mode)||st.st_size<104||st.st_size>104+8*1600||((st.st_size-104)&7)||!joint_flash_bounds(route,old,next,source,first_visit))return false;
+ if((route==3?strcmp(hash,JOINT_GG_ROM):route==6?(held?strcmp(hash,HELD_RR_ROM):(strcmp(hash,PAIR_RR_ROM)&&strcmp(hash,JOINT_RR_SCOPED_ROM))):1)||lstat(path,&st)||!S_ISREG(st.st_mode)||st.st_size<104||st.st_size>104+8*1600||((st.st_size-104)&7)||!joint_flash_bounds(route,old,next,source,first_visit))return false;
  if(pc<0x02000000u||pc>0x02040000u-JOINT_PC_SIZE||(pc&3)||w->core->busRead32(w->core,0x03005010u)!=pc)return false;
  uint32_t sb=rd32(expect+68);if(pc<sb+0x34+604&&sb+0x34<pc+JOINT_PC_SIZE)return false;
  if(!pair_snapshot_current(w,old,expect))return false;
