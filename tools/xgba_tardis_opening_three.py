@@ -1,7 +1,7 @@
 """Bounded new-game native three-world ledger (Johto, Kanto, Ghost Grey).
 
 Uses canonical native records, not pre-acquired party fixtures. Only actual
-Kanto level-5 Bulbasaur and actual Ghost native Rowlet supported. No general
+Kanto Bulbasaur or Squirtle and actual Ghost native Rowlet supported. No general
 inventory/PC claim; native bags and local story fields are untouched during
 the two new hops. Prior H&S→FR uses the existing ordinary first-hop bridge.
 """
@@ -11,7 +11,9 @@ from xgba_tardis_party import *
 from xgba_tardis_fr_custody import starter_id,hns_project
 from xgba_tardis_shared_transition import stage as first_stage,decode_state
 from xgba_ghost_foreign_bulbasaur import project as gg_bulba,restore as canonical_bulba
-from xgba_ghost_foreign_squirtle import squirtle_id,project_squirtle
+from xgba_ghost_foreign_squirtle import squirtle_id,project_squirtle,restore_squirtle
+from xgba_hns_kanto_squirtle import hns_project_squirtle
+from dataclasses import dataclass
 from xgba_tardis_shared_potion import identity,durable_write
 from xgba_foreign_ghost_rowlet_pages import check
 
@@ -60,6 +62,21 @@ def hns_ghost(raw,who):
     header=bytearray(raw[:32]);header[15:18]=b'\xff'*3;put16(header,30,u16(raw,88)-u16(raw,86))
     return pack_record(header,dict(G=gg,A=aa,E=e,M=mm),raw[80:])
 
+@dataclass(frozen=True)
+class KantoBinding:
+    key:str
+    verify:object
+    to_ghost:object
+    from_ghost:object
+    to_johto:object
+
+# Version-specific bindings; all five operations must be reviewed before a
+# foreign origin can enter this route. Never fall back to numeric species ID.
+KANTO_BINDINGS={
+    1:KantoBinding('bulbasaur',starter_id,gg_bulba,canonical_bulba,hns_project),
+    7:KantoBinding('squirtle',squirtle_id,project_squirtle,restore_squirtle,hns_project_squirtle),
+}
+
 def stage(doc,a,b,n,source,target):
     if (a,b)==(HNS,FR):
         check(doc is None and n==1,'unexpected first native route')
@@ -72,16 +89,14 @@ def stage(doc,a,b,n,source,target):
         check(who==other and not none and len(party)==1,'native foreign arrival identity/party drift')
         check(g>=2 and g>=doc['generations']['fr'],'native Kanto Save is stale')
         species=u16(unpack_record(party[0])[2]['G'],0)
-        if species==7:
-            squirtle_id(party[0],who)
-            out=write(target,FR_LAYOUT,0x38,(project_squirtle(party[0]),))
-        else:
-            starter_id(party[0],who)
-            out=write(target,FR_LAYOUT,0x38,(gg_bulba(party[0]),))
+        binding=KANTO_BINDINGS.get(species)
+        check(binding is not None,'unreviewed Kanto origin binding')
+        binding.verify(party[0],who)
+        out=write(target,FR_LAYOUT,0x38,(binding.to_ghost(party[0]),))
         # No local story or UI ownership flag set: native GG Oak still gives
         # its own starter. Retain both region-specific native bags unchanged.
         return out,dict(schema='xgba-opening-three-v1',active=GG,generation=3,
-                        prior=doc,**({'squirtle':party[0].hex()} if species==7 else {'bulbasaur':party[0].hex()}),fr_native_save=digest(source),
+                        prior=doc,**{binding.key:party[0].hex()},fr_native_save=digest(source),
                         gg_expected_generation=t,gg_native_seed=digest(out))
     if (a,b)==(GG,HNS):
         check(doc is not None and doc.get('schema')=='xgba-opening-three-v1' and doc.get('active')==GG and doc.get('generation')==n==3,'native Ghost route stale')
@@ -90,15 +105,18 @@ def stage(doc,a,b,n,source,target):
         # The dormant Johto owner was the normal Save after D; never silently
         # replace a changed local party or an unrelated trainer save.
         check(digest(target)==doc['prior']['dormant']['hns'],'dormant Johto Save drift')
-        check('bulbasaur' in doc,'Squirtle onward H&S projection not yet reviewed')
-        old=bytes.fromhex(doc['bulbasaur']);identity0=unpack_record(old)[:2]
+        choices=[(species,binding) for species,binding in KANTO_BINDINGS.items() if binding.key in doc]
+        check(len(choices)==1,'missing or ambiguous Kanto origin binding')
+        species,binding=choices[0]
+        old=bytes.fromhex(doc[binding.key]);identity0=binding.verify(old,who)
+        check(u16(unpack_record(old)[2]['G'],0)==species,'mismatched Kanto origin binding')
         a0=[c for c in party if unpack_record(c)[:2]==identity0];a1=[c for c in party if unpack_record(c)[:2]!=identity0]
         check(len(a0)==len(a1)==1,'Kanto identity or new Ghost origin absent')
-        canon=canonical_bulba(old,a0[0]);rowlet=a1[0]
+        canon=binding.from_ghost(old,a0[0]);binding.verify(canon,who);rowlet=a1[0]
         # Preserve the actual ordering of the native Ghost party.
-        views={identity0:hns_project(canon),unpack_record(rowlet)[:2]:hns_ghost(rowlet,who)}
+        views={identity0:binding.to_johto(canon),unpack_record(rowlet)[:2]:hns_ghost(rowlet,who)}
         out=write(target,EXPECTED_TABLE,HNS_PARTY,tuple(views[unpack_record(c)[:2]] for c in party))
-        return out,{**doc,'active':HNS,'generation':4,'bulbasaur':canon.hex(),'rowlet':rowlet.hex(),'gg_native_save':digest(source),'hns_native_seed':digest(out)}
+        return out,{**doc,'active':HNS,'generation':4,binding.key:canon.hex(),'rowlet':rowlet.hex(),'gg_native_save':digest(source),'hns_native_seed':digest(out)}
     raise ValueError('unsupported new-game native route')
 
 def cli(args):
