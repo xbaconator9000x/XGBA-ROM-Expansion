@@ -1,0 +1,401 @@
+{
+  "schema": "xgba-shared-tm-transaction-r99",
+  "proof": [
+    {
+      "target": "emerald-expansion.79dd4369",
+      "selected": [
+        "radical-red.4.1",
+        323
+      ],
+      "plan_sha": "064f1bb7268fb08f46b1770621e39256d5dc7bd64784ea42842f51ac7b7dcde2",
+      "staged_sha": "d8bbdb632f5f37b3678d065ec7f5e07501cd9cce199e6e0e34ba5250e17e7112",
+      "state_before": {
+        "generation": 20,
+        "lots": [
+          {
+            "origin": "emerald-expansion.79dd4369",
+            "slot": 616,
+            "donor_sha": "3ffb4c299ee30996c2e7fac47310e3c01cea3e18c532ce5e193504a0bf4c60fd",
+            "source_pin": "79dd436920845ebc145577649de624f65298c209",
+            "semantic": "tm:FLAMETHROWER",
+            "policy": "single-use",
+            "quantity": 2
+          },
+          {
+            "origin": "firered-stock.1.0",
+            "slot": 323,
+            "donor_sha": "3d0c79f1627022e18765766f6cb5ea067f6b5bf7dca115552189ad65a5c3a8ac",
+            "source_pin": "ce6406d8c2eaf46d543c8a2606de0c3cb1951982",
+            "semantic": "tm:FLAMETHROWER",
+            "policy": "single-use",
+            "quantity": 1
+          },
+          {
+            "origin": "heart-soul.2.0.6",
+            "slot": 632,
+            "donor_sha": "cdfb9e1f83f72c05cb47af40fdf5635567b1973bcb759e070ad0971f67a49191",
+            "source_pin": "167aa6d537b109bb229c231ddce4616974c4da71",
+            "semantic": "tm:ROOST",
+            "policy": "single-use",
+            "quantity": 1
+          },
+          {
+            "origin": "radical-red.4.1",
+            "slot": 323,
+            "donor_sha": "679d112cdfe699c2793d82c7e7999ac9dfca9e222ad5a85d4f8f1e457cd0283f",
+            "source_pin": "679d112cdfe699c2793d82c7e7999ac9dfca9e222ad5a85d4f8f1e457cd0283f",
+            "semantic": "tm:FLAMETHROWER",
+            "policy": "reusable",
+            "quantity": 1
+          }
+        ],
+        "views": [],
+        "previous_receipt": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "state_after": {
+        "generation": 21,
+        "lots": [
+          {
+            "origin": "emerald-expansion.79dd4369",
+            "slot": 616,
+            "donor_sha": "3ffb4c299ee30996c2e7fac47310e3c01cea3e18c532ce5e193504a0bf4c60fd",
+            "source_pin": "79dd436920845ebc145577649de624f65298c209",
+            "semantic": "tm:FLAMETHROWER",
+            "policy": "single-use",
+            "quantity": 2
+          },
+          {
+            "origin": "firered-stock.1.0",
+            "slot": 323,
+            "donor_sha": "3d0c79f1627022e18765766f6cb5ea067f6b5bf7dca115552189ad65a5c3a8ac",
+            "source_pin": "ce6406d8c2eaf46d543c8a2606de0c3cb1951982",
+            "semantic": "tm:FLAMETHROWER",
+            "policy": "single-use",
+            "quantity": 1
+          },
+          {
+            "origin": "heart-soul.2.0.6",
+            "slot": 632,
+            "donor_sha": "cdfb9e1f83f72c05cb47af40fdf5635567b1973bcb759e070ad0971f67a49191",
+            "source_pin": "167aa6d537b109bb229c231ddce4616974c4da71",
+            "semantic": "tm:ROOST",
+            "policy": "single-use",
+            "quantity": 1
+          },
+          {
+            "origin": "radical-red.4.1",
+            "slot": 323,
+            "donor_sha": "679d112cdfe699c2793d82c7e7999ac9dfca9e222ad5a85d4f8f1e457cd0283f",
+            "source_pin": "679d112cdfe699c2793d82c7e7999ac9dfca9e222ad5a85d4f8f1e457cd0283f",
+            "semantic": "tm:FLAMETHROWER",
+            "policy": "reusable",
+            "quantity": 1
+          }
+        ],
+        "views": [
+          {
+            "origin": "emerald-expansion.79dd4369",
+            "save_sha": "2af524a2f4f8d2f10dbf435182fe3e99617e7f755d2356944a64b25c1dabec91",
+            "native_generation": 2,
+            "row": [
+              [
+                616,
+                1
+              ]
+            ],
+            "receipt": "cec2a82d460af07b917f1bc8db677e90e38dfe52598ebcb2dc7d6e4d79f68fab"
+          }
+        ],
+        "previous_receipt": "cec2a82d460af07b917f1bc8db677e90e38dfe52598ebcb2dc7d6e4d79f68fab"
+      },
+      "cold": {
+        "target": "emerald-expansion.79dd4369",
+        "save_sha": "2af524a2f4f8d2f10dbf435182fe3e99617e7f755d2356944a64b25c1dabec91",
+        "native_generation": 2,
+        "card_sha": "a742311a29c883bd0e4b44eccc57f3513dc0f3c79701e1989d2433576ce3c682",
+        "row": [
+          [
+            616,
+            1
+          ]
+        ]
+      },
+      "replay_refused": true,
+      "unregistered_projection_refused": true,
+      "forged_cold_refused": true,
+      "forged_base_refused": true
+    },
+    {
+      "target": "radical-red.4.1",
+      "selected": [
+        "emerald-expansion.79dd4369",
+        616
+      ],
+      "plan_sha": "1400d763fcaa6e7c8190d22c64ab3d508895877dae76ba639394cf4b8e8b55f8",
+      "staged_sha": "e457805783538c367533fec1964b7a8bd12fb147455e439e8ca63cef18d64e4c",
+      "state_before": {
+        "generation": 21,
+        "lots": [
+          {
+            "origin": "emerald-expansion.79dd4369",
+            "slot": 616,
+            "donor_sha": "3ffb4c299ee30996c2e7fac47310e3c01cea3e18c532ce5e193504a0bf4c60fd",
+            "source_pin": "79dd436920845ebc145577649de624f65298c209",
+            "semantic": "tm:FLAMETHROWER",
+            "policy": "single-use",
+            "quantity": 2
+          },
+          {
+            "origin": "firered-stock.1.0",
+            "slot": 323,
+            "donor_sha": "3d0c79f1627022e18765766f6cb5ea067f6b5bf7dca115552189ad65a5c3a8ac",
+            "source_pin": "ce6406d8c2eaf46d543c8a2606de0c3cb1951982",
+            "semantic": "tm:FLAMETHROWER",
+            "policy": "single-use",
+            "quantity": 1
+          },
+          {
+            "origin": "heart-soul.2.0.6",
+            "slot": 632,
+            "donor_sha": "cdfb9e1f83f72c05cb47af40fdf5635567b1973bcb759e070ad0971f67a49191",
+            "source_pin": "167aa6d537b109bb229c231ddce4616974c4da71",
+            "semantic": "tm:ROOST",
+            "policy": "single-use",
+            "quantity": 1
+          },
+          {
+            "origin": "radical-red.4.1",
+            "slot": 323,
+            "donor_sha": "679d112cdfe699c2793d82c7e7999ac9dfca9e222ad5a85d4f8f1e457cd0283f",
+            "source_pin": "679d112cdfe699c2793d82c7e7999ac9dfca9e222ad5a85d4f8f1e457cd0283f",
+            "semantic": "tm:FLAMETHROWER",
+            "policy": "reusable",
+            "quantity": 1
+          }
+        ],
+        "views": [
+          {
+            "origin": "emerald-expansion.79dd4369",
+            "save_sha": "2af524a2f4f8d2f10dbf435182fe3e99617e7f755d2356944a64b25c1dabec91",
+            "native_generation": 2,
+            "row": [
+              [
+                616,
+                1
+              ]
+            ],
+            "receipt": "cec2a82d460af07b917f1bc8db677e90e38dfe52598ebcb2dc7d6e4d79f68fab"
+          }
+        ],
+        "previous_receipt": "cec2a82d460af07b917f1bc8db677e90e38dfe52598ebcb2dc7d6e4d79f68fab"
+      },
+      "state_after": {
+        "generation": 22,
+        "lots": [
+          {
+            "origin": "emerald-expansion.79dd4369",
+            "slot": 616,
+            "donor_sha": "3ffb4c299ee30996c2e7fac47310e3c01cea3e18c532ce5e193504a0bf4c60fd",
+            "source_pin": "79dd436920845ebc145577649de624f65298c209",
+            "semantic": "tm:FLAMETHROWER",
+            "policy": "single-use",
+            "quantity": 1
+          },
+          {
+            "origin": "firered-stock.1.0",
+            "slot": 323,
+            "donor_sha": "3d0c79f1627022e18765766f6cb5ea067f6b5bf7dca115552189ad65a5c3a8ac",
+            "source_pin": "ce6406d8c2eaf46d543c8a2606de0c3cb1951982",
+            "semantic": "tm:FLAMETHROWER",
+            "policy": "single-use",
+            "quantity": 1
+          },
+          {
+            "origin": "heart-soul.2.0.6",
+            "slot": 632,
+            "donor_sha": "cdfb9e1f83f72c05cb47af40fdf5635567b1973bcb759e070ad0971f67a49191",
+            "source_pin": "167aa6d537b109bb229c231ddce4616974c4da71",
+            "semantic": "tm:ROOST",
+            "policy": "single-use",
+            "quantity": 1
+          },
+          {
+            "origin": "radical-red.4.1",
+            "slot": 323,
+            "donor_sha": "679d112cdfe699c2793d82c7e7999ac9dfca9e222ad5a85d4f8f1e457cd0283f",
+            "source_pin": "679d112cdfe699c2793d82c7e7999ac9dfca9e222ad5a85d4f8f1e457cd0283f",
+            "semantic": "tm:FLAMETHROWER",
+            "policy": "reusable",
+            "quantity": 1
+          }
+        ],
+        "views": [
+          {
+            "origin": "emerald-expansion.79dd4369",
+            "save_sha": "2af524a2f4f8d2f10dbf435182fe3e99617e7f755d2356944a64b25c1dabec91",
+            "native_generation": 2,
+            "row": [
+              [
+                616,
+                1
+              ]
+            ],
+            "receipt": "cec2a82d460af07b917f1bc8db677e90e38dfe52598ebcb2dc7d6e4d79f68fab"
+          },
+          {
+            "origin": "radical-red.4.1",
+            "save_sha": "5739aba2b71f9986ed4bb57492e1f783c42844b453d0e79bf55f1fb820bc1e61",
+            "native_generation": 2,
+            "row": [],
+            "receipt": "24d348ad73c53a63e28102a29eb756681358b2cd8bdba1daebcee51ecaba72f2"
+          }
+        ],
+        "previous_receipt": "24d348ad73c53a63e28102a29eb756681358b2cd8bdba1daebcee51ecaba72f2"
+      },
+      "cold": {
+        "target": "radical-red.4.1",
+        "save_sha": "5739aba2b71f9986ed4bb57492e1f783c42844b453d0e79bf55f1fb820bc1e61",
+        "native_generation": 2,
+        "card_sha": "9d39371ee3a37011946a344158388b57b6838c70b7a32941eb47bfdbc900d21e",
+        "row": []
+      },
+      "replay_refused": true,
+      "unregistered_projection_refused": true,
+      "forged_cold_refused": true,
+      "forged_base_refused": true
+    }
+  ],
+  "revisit_same_physical_row": true,
+  "stale_prior_refused": true,
+  "final_state": {
+    "generation": 22,
+    "lots": [
+      {
+        "origin": "emerald-expansion.79dd4369",
+        "slot": 616,
+        "donor_sha": "3ffb4c299ee30996c2e7fac47310e3c01cea3e18c532ce5e193504a0bf4c60fd",
+        "source_pin": "79dd436920845ebc145577649de624f65298c209",
+        "semantic": "tm:FLAMETHROWER",
+        "policy": "single-use",
+        "quantity": 1
+      },
+      {
+        "origin": "firered-stock.1.0",
+        "slot": 323,
+        "donor_sha": "3d0c79f1627022e18765766f6cb5ea067f6b5bf7dca115552189ad65a5c3a8ac",
+        "source_pin": "ce6406d8c2eaf46d543c8a2606de0c3cb1951982",
+        "semantic": "tm:FLAMETHROWER",
+        "policy": "single-use",
+        "quantity": 1
+      },
+      {
+        "origin": "heart-soul.2.0.6",
+        "slot": 632,
+        "donor_sha": "cdfb9e1f83f72c05cb47af40fdf5635567b1973bcb759e070ad0971f67a49191",
+        "source_pin": "167aa6d537b109bb229c231ddce4616974c4da71",
+        "semantic": "tm:ROOST",
+        "policy": "single-use",
+        "quantity": 1
+      },
+      {
+        "origin": "radical-red.4.1",
+        "slot": 323,
+        "donor_sha": "679d112cdfe699c2793d82c7e7999ac9dfca9e222ad5a85d4f8f1e457cd0283f",
+        "source_pin": "679d112cdfe699c2793d82c7e7999ac9dfca9e222ad5a85d4f8f1e457cd0283f",
+        "semantic": "tm:FLAMETHROWER",
+        "policy": "reusable",
+        "quantity": 1
+      }
+    ],
+    "views": [
+      {
+        "origin": "emerald-expansion.79dd4369",
+        "save_sha": "2af524a2f4f8d2f10dbf435182fe3e99617e7f755d2356944a64b25c1dabec91",
+        "native_generation": 2,
+        "row": [
+          [
+            616,
+            1
+          ]
+        ],
+        "receipt": "cec2a82d460af07b917f1bc8db677e90e38dfe52598ebcb2dc7d6e4d79f68fab"
+      },
+      {
+        "origin": "radical-red.4.1",
+        "save_sha": "5739aba2b71f9986ed4bb57492e1f783c42844b453d0e79bf55f1fb820bc1e61",
+        "native_generation": 2,
+        "row": [],
+        "receipt": "24d348ad73c53a63e28102a29eb756681358b2cd8bdba1daebcee51ecaba72f2"
+      }
+    ],
+    "previous_receipt": "24d348ad73c53a63e28102a29eb756681358b2cd8bdba1daebcee51ecaba72f2"
+  },
+  "native_sessions_separate": true,
+  "resident_tardis_travel": false,
+  "fixture_entitlements": true,
+  "regional_keys_compared": true,
+  "cancel": {
+    "selected": [
+      "emerald-expansion.79dd4369",
+      616
+    ],
+    "canonical_before": {
+      "generation": 30,
+      "lots": [
+        {
+          "origin": "emerald-expansion.79dd4369",
+          "slot": 616,
+          "donor_sha": "3ffb4c299ee30996c2e7fac47310e3c01cea3e18c532ce5e193504a0bf4c60fd",
+          "source_pin": "79dd436920845ebc145577649de624f65298c209",
+          "semantic": "tm:FLAMETHROWER",
+          "policy": "single-use",
+          "quantity": 2
+        }
+      ],
+      "views": [],
+      "previous_receipt": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "canonical_after": {
+      "generation": 31,
+      "lots": [
+        {
+          "origin": "emerald-expansion.79dd4369",
+          "slot": 616,
+          "donor_sha": "3ffb4c299ee30996c2e7fac47310e3c01cea3e18c532ce5e193504a0bf4c60fd",
+          "source_pin": "79dd436920845ebc145577649de624f65298c209",
+          "semantic": "tm:FLAMETHROWER",
+          "policy": "single-use",
+          "quantity": 2
+        }
+      ],
+      "views": [
+        {
+          "origin": "radical-red.4.1",
+          "save_sha": "e457805783538c367533fec1964b7a8bd12fb147455e439e8ca63cef18d64e4c",
+          "native_generation": 1,
+          "row": [
+            [
+              323,
+              1
+            ]
+          ],
+          "receipt": "771157d784f7e2894ba3c0e924ff7aba5ea5dda996774fe5652b2a332005abdf"
+        }
+      ],
+      "previous_receipt": "771157d784f7e2894ba3c0e924ff7aba5ea5dda996774fe5652b2a332005abdf"
+    },
+    "native_cancel_unchanged": true,
+    "cold": {
+      "target": "radical-red.4.1",
+      "save_sha": "e457805783538c367533fec1964b7a8bd12fb147455e439e8ca63cef18d64e4c",
+      "native_generation": 1,
+      "card_sha": "dbc1d203684fb3ea1a125b746a671f9a6fe7703cc9ed01704a9e5b9c8654b133",
+      "row": [
+        [
+          323,
+          1
+        ]
+      ]
+    }
+  }
+}
