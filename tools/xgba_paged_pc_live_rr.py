@@ -33,14 +33,14 @@ def issue(s,bindings,page):
 
 class FatalPageCommit(RuntimeError):pass
 
-def field_aliases(session,cartridge):
+def field_aliases(session,cartridge,*,cartridge_pin=None):
     """Exact observed native field witness; callback pair *alone* is unsafe.
 
     PC start-menu dialogue can use the same callback pair. Require the known
     complete stable field LCD as additional evidence, idle input and exact
     PC-facing map/coordinates. Not a generic field detector.
     """
-    require(digest(cartridge)==RR_CART and session.buf.raw[:len(cartridge)]==cartridge,
+    require(digest(cartridge)==(cartridge_pin or RR_CART) and session.buf.raw[:len(cartridge)]==cartridge,
             'wrong exact resident RR cartridge')
     require(session.key_id==0 and session.ram(0x030030f0,8)==FIELD_CB and session.lcd_hash()==FIELD_LCD,
             'native PC/menu/script not closed at reviewed safe field')
@@ -68,7 +68,7 @@ def _write_ram_changes(session,changes,reverse=False):
         require(actual==expected,'stale/unexplained native PC change')
         session.C.memmove(ptr+at,bytes([want]),1)
 
-def execute(s,bindings,request,original_rom,cartridge,session,publish):
+def execute(s,bindings,request,original_rom,cartridge,session,publish,*,gate=field_aliases):
     """Trusted caller stops native execution throughout the transaction.
 
     Apply only checked PC bytes and native Flash. Verify full exact readback
@@ -77,7 +77,7 @@ def execute(s,bindings,request,original_rom,cartridge,session,publish):
     """
     require(type(request)==Request and request==issue(s,bindings,request.page),
             'stale/altered PC page request')
-    aliases=field_aliases(session,cartridge)
+    aliases=gate(session,cartridge)
     original_flash=session.flash()
     require(digest(original_flash)==request.native_sha,'unreconciled or stale native Flash')
     profile=profiles()[RR]
@@ -98,7 +98,7 @@ def execute(s,bindings,request,original_rom,cartridge,session,publish):
     lp=plan(before,after,aliases,ram)
     require(all(aliases.pc<=c.address<aliases.pc+PC_BYTES for c in lp.changes),'page change escaped native PC RAM')
     candidate=apply_bytes(lp,ram)
-    require(field_aliases(session,cartridge)==aliases and session.flash()==original_flash
+    require(gate(session,cartridge)==aliases and session.flash()==original_flash
             and session.ram(RAM_BASE,RAM_BYTES)==ram,'native page preflight changed')
     next_store=commit_page(s,profile,prepared,bindings,original_rom,before,after)
     try:
@@ -106,7 +106,7 @@ def execute(s,bindings,request,original_rom,cartridge,session,publish):
         _write_ram_changes(session,lp.changes)
         require(session.flash()==after.flash and session.ram(RAM_BASE,RAM_BYTES)==candidate,
                 'native page complete readback mismatch')
-        require(field_aliases(session,cartridge)==aliases,'native safe boundary changed during commit')
+        require(gate(session,cartridge)==aliases,'native safe boundary changed during commit')
         publish(next_store)  # must publish atomically or raise without commit
     except DurabilityUncertain as e:
         # Store rename already occurred. Rolling back native memory would
