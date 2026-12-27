@@ -42,13 +42,21 @@ def build_catalog(ghost,mono,directory:Path):
     check(summary['species']==402,'full native Monomyth catalogue drift')
     return build_shared({**ghost_pages(ghost),**pages},directory)
 
-def materialize_additional(rr,manifest,decoder,binding):
+def materialize_additional(rr,manifest,decoder,binding,*,resident=None):
     check(binding in REVIEWED,'unreviewed Monomyth binding')
     SLOT=binding.slot;ORIGIN_ID=binding.native_id;CID=f'monomyth.1.2.species.{ORIGIN_ID:04x}'
     ABILITY=dict(binding.abilities);MOVES=dict(binding.moves)
-    FREE=binding.free_start
+    FREE,END=binding.free_start,binding.free_end
     check(digest(rr)==RR_SHA,'exact Radical Red donor required')
-    prior=materialize(rr,manifest,decoder);out=bytearray(prior)
+    if resident is None:
+        prior=materialize(rr,manifest,decoder);rival_species=253
+    else:
+        from xgba_tardis_pair_bag_live import RR_HELD_RESIDENT_ROM
+        check(digest(resident)==RR_HELD_RESIDENT_ROM,'unreviewed held-resident Monomyth base')
+        FREE,END=0x1fec000,0x1ff0000
+        check(resident[FREE:END]==b'\xff'*(END-FREE),'resident Caroot tail occupied')
+        prior=resident;rival_species=7
+    out=bytearray(prior)
     m=load_shared(manifest)
     read=lambda key:b''.join(iter_resource_chunks(m,key,256))
     definition=json.loads(read(CID+'.definition.json'))
@@ -84,7 +92,7 @@ def materialize_additional(rr,manifest,decoder,binding):
     def add(page):
         nonlocal cursor
         start=cursor;end=start+len(page)
-        check(end<=binding.free_end and prior[start:end]==b'\xff'*(end-start),'Caroot private tail occupied')
+        check(end<=END and prior[start:end]==b'\xff'*(end-start),'Caroot private tail occupied')
         out[start:end]=page;cursor=align(end);return BASE+start
     for kind,table in (('front',0x17fa1c4),('back',0x17b6dc4),('normal',0x1811208),('shiny',0x181edc8)):
         sprite=kind in ('front','back')
@@ -101,7 +109,7 @@ def materialize_additional(rr,manifest,decoder,binding):
     struct.pack_into('<I',out,at,add(b''.join(struct.pack('<HB',MOVES[i],level) for i,level in learn)+b'\0\0\xff'))
     # Actual native first rival now uses Caroot, but old Pelagecko and Rowlet
     # remain resident in their bound native slots.
-    check(u16(prior,0x23b7f4)==253,'reviewed diagnostic rival drift')
+    check(u16(prior,0x23b7f4)==rival_species,'reviewed diagnostic rival drift')
     put16(out,0x23b7f4,SLOT)
     return bytes(out)
 
