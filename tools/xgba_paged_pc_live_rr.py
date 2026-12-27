@@ -68,7 +68,7 @@ def _write_ram_changes(session,changes,reverse=False):
         require(actual==expected,'stale/unexplained native PC change')
         session.C.memmove(ptr+at,bytes([want]),1)
 
-def execute(s,bindings,request,original_rom,cartridge,session,publish,*,gate=field_aliases):
+def execute(s,bindings,request,original_rom,cartridge,session,publish,*,gate=field_aliases,stage=stage_native,commit=commit_page):
     """Trusted caller stops native execution throughout the transaction.
 
     Apply only checked PC bytes and native Flash. Verify full exact readback
@@ -82,7 +82,7 @@ def execute(s,bindings,request,original_rom,cartridge,session,publish,*,gate=fie
     require(digest(original_flash)==request.native_sha,'unreconciled or stale native Flash')
     profile=profiles()[RR]
     before=read(profile,original_rom,original_flash)
-    prepared=stage_native(s,profile,request.page,bindings,original_rom,before)
+    prepared=stage(s,profile,request.page,bindings,original_rom,before)
     after=read(profile,original_rom,prepared.staged)
     require(before.generation==after.generation and before.party==after.party and before.sections==after.sections,
             'page change may not alter party or generation')
@@ -100,7 +100,7 @@ def execute(s,bindings,request,original_rom,cartridge,session,publish,*,gate=fie
     candidate=apply_bytes(lp,ram)
     require(gate(session,cartridge)==aliases and session.flash()==original_flash
             and session.ram(RAM_BASE,RAM_BYTES)==ram,'native page preflight changed')
-    next_store=commit_page(s,profile,prepared,bindings,original_rom,before,after)
+    next_store=commit(s,profile,prepared,bindings,original_rom,before,after)
     try:
         _write_flash(session,after.flash)
         _write_ram_changes(session,lp.changes)
