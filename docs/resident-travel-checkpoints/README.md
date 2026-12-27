@@ -31,3 +31,5 @@ R48: [production resident transaction](R48-production-transaction.md) unifies th
 R49: [Odyssey live PC planner](R49-odyssey-coordinator-live-pc.md) extends the actual exact-natural guest adapter to all compatible native PC slots and full bank validation; compiled and new synthetic tests pass. Native joined fourth-world proof remains next.
 
 R50: [four resident direct route](R50-native-four-resident-odyssey.md) actual Johto→Hoenn→Borrius→Talrega→Johto, four authenticated native requests, exact same cores, ordinary Saves, actual natural Talrega arrival and local-pair preservation, independent byte-exact receipts. Native proof and private durable save backups completed. The full seven-game itinerary remains outstanding.
+
+R81: [native revised D intro and resident Pallet first leg](../XGBA_JOHTO_OPENING_RESIDENT.md), separate from the older seven-world route.
