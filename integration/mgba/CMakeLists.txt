@@ -227,3 +227,13 @@ add_executable(xgba-trainer-first-visit-cold-probe "${XGBA_ROOT}/tests/xgba_trai
 target_link_libraries(xgba-trainer-first-visit-cold-probe PRIVATE mgba)
 target_compile_definitions(xgba-trainer-first-visit-cold-probe PRIVATE ${_mgba_defs})
 target_include_directories(xgba-trainer-first-visit-cold-probe PRIVATE "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# Exact owner-private R104 one-way Ghost -> Hoenn resident acceptance only.
+add_executable(xgba-r104-hoenn-resident EXCLUDE_FROM_ALL
+    "${XGBA_ROOT}/integration/mgba/xgba_r104_hoenn_resident.c")
+target_link_libraries(xgba-r104-hoenn-resident PRIVATE mgba)
+target_compile_definitions(xgba-r104-hoenn-resident PRIVATE ${_mgba_defs})
+target_include_directories(xgba-r104-hoenn-resident PRIVATE
+    "${XGBA_ROOT}/integration/mgba"
+    "${XGBA_MGBA_CHECKOUT}/include"
+    "${CMAKE_BINARY_DIR}/upstream-mgba/include")

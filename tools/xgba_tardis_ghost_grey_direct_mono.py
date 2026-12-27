@@ -24,7 +24,7 @@ def mono_palette(palette):
         out.append(y|(y<<5)|(y<<10))
     return struct.pack('<16H',*out)
 
-def build(rom,art):
+def build(rom,art,*,native_tall=None):
     require(len(rom)==33554432 and sha(rom)==PIN,'Expected exact user supplied Ghost Grey 1.0.5')
     require(rom[FREE:FREE+0x2000]==b'\xff'*0x2000,'Reserved Ghost tail occupied')
     guard_bytes(rom,HEADER,bytes.fromhex('c0d42d08504e3b0800a404096c273508'),'Pallet header drift')
@@ -50,7 +50,16 @@ def build(rom,art):
     guard_bytes(rom,0x6e754,struct.pack('<14I',*[0x020370b8+2*i for i in range(12)],0x020370d4,0x020370d0),'Native script vars drift')
     guard_digest(rom,0x3a5110,36,'a6620102bbea99075e22412af3e4abb22dd8566a78aff140a256d12cc38ba46c','Native 64x64 graphics template drift')
     require(u32(rom,GRAPHICS+108*4)==BASE+0x3a5110,'Native graphics template pointer drift')
-    tiles,palette=artwork(art);palette=mono_palette(palette)
+    if native_tall is None:
+        tiles,palette=artwork(art)
+    else:
+        from xgba_r104_ee_combined_source import OLD_TALL,rgb15
+        from xgba_tardis_orange_palette import MUTED_RAMP
+        require(sha(native_tall)==OLD_TALL and art is None,'exact prior native TARDIS art required')
+        tiles=native_tall[0x49517c:0x49597c]
+        ramp={rgb15(a):rgb15(b) for a,b in MUTED_RAMP.items()}
+        palette=struct.pack('<16H',*(ramp.get(v,v) for v in struct.unpack_from('<16H',native_tall,0x49515c)))
+    palette=mono_palette(palette)
     pack=bytearray()
     def chunk(data):
         while len(pack)%4:pack.append(0xff)

@@ -964,7 +964,10 @@ extern bool XgbaSoftwareHideOam(struct GBAVideoRenderer*, int);
 static int native_tardis_oam(struct World *w,unsigned world){
  size_t desc=0;
  if(world==7)desc=0x50416c;
- else if(world==2)desc=0x48fbf8;
+ else if(world==2){
+  char pin[65];hex(w->digest,pin);
+  desc=!strcmp(pin,"5dff3c78f16bb2784029fb7f623592f343f24b38197bc0b8998b77b4ef1143c3")?0x48fac0:0x48fbf8;
+ }
  else if(world==4){uint32_t p=rd32(w->rom+0x8110e0+234*4);if(p<0x08000000u||p>=0x0a000000u)return -1;desc=p-0x08000000u;}
  else if(world==5)desc=0x1fda83c;
  else if(world==3||world==6){
