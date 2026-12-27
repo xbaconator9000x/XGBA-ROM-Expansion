@@ -9,6 +9,7 @@ from xgba_resource_sidecar import iter_resource_chunks
 
 BASE=0x08000000
 TARGET='6d39fd3eacd366218d3beeef19625aa2f9dca61fb263faaace1d89811bcdba97'
+ROWLET_ONLY_TARGET='3eb465a8084a0e981060b1df373501342ae224fe9ae85ea445e37c3990ca22b2'
 ICON_FREE=0x1fe8000
 def u32(b,o):return struct.unpack_from('<I',b,o)[0]
 def rgb(v):return v&31,(v>>5)&31,(v>>10)&31
@@ -22,7 +23,7 @@ def extract_icon(ghost):
     return {PREFIX+k:v for k,v in pages.items()}
 
 def bind_icon(target,catalogue):
-    check(digest(target)==TARGET,'exact reviewed RR resident town build required')
+    check(digest(target) in (TARGET,ROWLET_ONLY_TARGET),'exact reviewed RR resident town build required')
     m=load_shared(catalogue)
     def read(k):return b''.join(iter_resource_chunks(m,PREFIX+k,256))
     p=json.loads(read('icon-profile.json'));icon=read('icon.tiles');pal=read('icon.palette')

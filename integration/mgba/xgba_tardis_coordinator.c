@@ -46,6 +46,7 @@ static const struct Profile { const char *name,*rom,*flash; size_t size; } profi
 #define HNS_WALK_ROM "4eba64103cd7f700e800c6a972a12b7a2368daa76e09e8790d371124deb347e0"
 #define JOINT_GG_ROM "3b0acc493b636339a664fed478161e5af60a5009c83cc6bcc2a17e62c74540a4"
 #define JOINT_GG_SEED "2032e92991ad54bb38fbf16d9d0ebf68b7b228c59565a7757c59220745e036c7"
+#define JOINT_RR_SCOPED_ROM "dbc70098167bf7eff8ee8d784fafa49a8a43ecca42c5691bedace4cca1d2a2cd"
 #define JOINT_RR_SEED "8f1e89ed75e39b638dae2e9d55391e38c62ee2a76a359d4009e1c771f5501b04"
 #define MIXED_OD_SEED "ef58848229f7425bdbeec9d6b349bf8500c93f72e1a374b97a1b0ba499332b59"
 #define MIXED_OD_ROM "7e7ac97dec9dd0743ee52c396b2bd2be0fdbd8af15c4370ce2a273925fff65f6"
@@ -195,7 +196,7 @@ static void manifest(struct Session *s,const char *path){
   if(s->visual_route)need(visual_identity(id,false)&&!strcmp(h,visual_identity(id,false)),"visual resident exact cartridges required");
   else if(s->johto_three)need((id==7&&(!strcmp(h,THREE_HNS_ROM)||!strcmp(h,THREE_HNS_FRAMED_ROM)||!strcmp(h,THREE_HNS_FOLLOWER_ROM)||!strcmp(h,THREE_HNS_POLISHED_ROM)||!strcmp(h,THREE_HNS_COMBINED_VISUAL_ROM)))||(id==1&&!strcmp(h,JOHTO_START_FR_ROM))||(id==3&&(!strcmp(h,THREE_GG_ROM)||!strcmp(h,THREE_GG_SQUIRTLE_ROM)||!strcmp(h,THREE_GG_FRAMED_ROM)||!strcmp(h,THREE_GG_COMBINED_VISUAL_ROM))),"opening three exact ROM");
   else if(s->johto_start)need((id==7&&(!strcmp(h,JOHTO_START_HNS_ROM)||!strcmp(h,JOHTO_START_HNS_REVISED_ROM)||!strcmp(h,THREE_HNS_POLISHED_ROM)||!strcmp(h,THREE_HNS_COMBINED_VISUAL_ROM)))||(id==1&&!strcmp(h,JOHTO_START_FR_ROM)),"Johto opening exact native cartridges required");
-  else if(s->pair_joint)need((id==3&&!strcmp(h,JOINT_GG_ROM))||(id==6&&!strcmp(h,PAIR_RR_ROM)),"joint pair exact native cartridge required");
+  else if(s->pair_joint)need((id==3&&!strcmp(h,JOINT_GG_ROM))||(id==6&&(!strcmp(h,PAIR_RR_ROM)||!strcmp(h,JOINT_RR_SCOPED_ROM))),"joint pair exact native cartridge required");
   else if(s->pair_proof)need((id==3&&!strcmp(h,PAIR_GG_ROM))||(id==6&&!strcmp(h,PAIR_RR_ROM))||(s->mixed_proof&&id==1&&!strcmp(h,MIXED_FR_ROM))||(s->hns_mixed&&id==7&&!strcmp(h,HNS_WALK_ROM))||(s->ee_mixed&&id==2&&!strcmp(h,EE_WALK_AVATAR_ROM))||(s->ub_mixed&&id==4&&!strcmp(h,UB_WALK_ROM))||(s->od_mixed&&id==5&&!strcmp(h,MIXED_OD_ROM)),"pair proof exact native cartridge required");
   else if(strcmp(h,p->rom)&&!(s->bridge&&id==2&&(!strcmp(h,EE_WALK_ROM)||!strcmp(h,EE_WALK_AVATAR_ROM)))&&!(s->bridge&&id==5&&(!strcmp(h,"0817decd6f7c8d2876643c47443edc453c1d8365f8e0e556ff0252324db0dfca")||!strcmp(h,"7e7ac97dec9dd0743ee52c396b2bd2be0fdbd8af15c4370ce2a273925fff65f6")))&&!(s->bridge&&id==7&&(!strcmp(h,"b70356d779c12404b18e35e2a8614117094fadcd1dfb3568bda7084fcc8e9d45")||!strcmp(h,HNS_D_WARP_ROM)||!strcmp(h,HNS_D_WARP_REVISED_ROM)||!strcmp(h,HNS_WALK_ROM)))&&!w->gated&&!(s->bridge&&id==1&&(!strcmp(h,"0251e560d500708d4e52a298dfbd69abc7074053799eb40be2b2f7ee7977018f")||!strcmp(h,"c8d8f859ac6a8b8541a4f409950f47245b50daab839fd80fedfd201235b61b6b")||!strcmp(h,FR_WALK_ROM)))){fprintf(stderr,"TARDIS: %s ROM does not match its reviewed build\n",p->name);exit(2);}
   for(unsigned i=1;i<=N;i++)if(s->configured&(1u<<i))

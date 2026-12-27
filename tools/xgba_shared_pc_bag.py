@@ -7,7 +7,7 @@ one combined Flash and all live bytes. No topology/common C host changes.
 from dataclasses import dataclass,asdict
 from xgba_shared_pc_ledger import ledger_doc,load_ledger,stage,initialize,read,validate_ledger,require,digest
 from xgba_shared_pc_live import Aliases,Change,ExternalDelta,combine,paired_plan,commit
-from xgba_tardis_pair_bag_live import live_read,plan as bag_plan,region,LivePlan as BagLivePlan,HEADER
+from xgba_tardis_pair_bag_live import live_read,plan as bag_plan,region,LivePlan as BagLivePlan,HEADER,RR_ROWLET_ONLY_ROM
 from regional_bag import RegionalLedger,project
 from xgba_shared_pc_rr_ghost import RR,GG
 from xgba_rr_boxed_save_guard import require_boxed_departure
@@ -62,7 +62,8 @@ def stage_joint(state,source,destination,bindings,roms,source_snapshot,destinati
     require((sw,dw) in ((GG,RR),(RR,GG)) and state.pc.active==sw and state.pc.generation==generation,'stale or unsupported joint route')
     a,_,_,_,_,_=live_read(sw,roms[sw],source.flash,source_snapshot,portal=portal)
     b,tg,sects,_,_,_=live_read(dw,roms[dw],destination.flash,destination_snapshot,portal=portal)
-    require(a.mounted_rom==GUARDED[sw] and b.mounted_rom==GUARDED[dw],'wrong exact bound PC/bag cartridge')
+    def mounted(world,sha):return sha==GUARDED[world] or (world==RR and sha==RR_ROWLET_ONLY_ROM)
+    require(mounted(sw,a.mounted_rom) and mounted(dw,b.mounted_rom),'wrong exact bound PC/bag cartridge')
     for w,snap,live in ((sw,source,a),(dw,destination,b)):
         if w==RR:require_boxed_departure(roms[w],snap.flash,live=live.ram)
     pc=stage(state.pc,source,destination,bindings,generation,roms)

@@ -20,6 +20,8 @@ RAM_SIZE=0x40000
 HEADER=84
 MAX_PLAN=1600
 CALLBACKS=(0x08056535,0x080565b5)
+# R89 exact Rowlet-only native PC candidate; not a replacement for R80.
+RR_ROWLET_ONLY_ROM='dbc70098167bf7eff8ee8d784fafa49a8a43ecca42c5691bedace4cca1d2a2cd'
 def require(ok,msg):
     if not ok:raise ValueError(msg)
 def digest(b):return sha256(b).hexdigest()
@@ -61,8 +63,8 @@ def live_read(world,donor,raw,snapshot,*,portal=False):
     # Original exact donor or the independently pinned resident pair builds.
     # Exact R71 guarded evolution cart shares this reviewed native pocket ABI.
     # Existing party bridge still independently requires its explicit R67 pins.
-    pc_ghost=('3b0acc493b636339a664fed478161e5af60a5009c83cc6bcc2a17e62c74540a4',) if world==GG else ()
-    require(s.mounted_rom in (adapter.PIN,*party.ROM[world],*pc_ghost),'unreviewed mounted game')
+    pc_pins=('3b0acc493b636339a664fed478161e5af60a5009c83cc6bcc2a17e62c74540a4',) if world==GG else (RR_ROWLET_ONLY_ROM,)
+    require(s.mounted_rom in (adapter.PIN,*party.ROM[world],*pc_pins),'unreviewed mounted game')
     require(s.flash_sha==digest(raw),'native Flash differs from captured checkpoint')
     g,sections,_,arrays=adapter.slots(donor,raw)
     b,z=sections[1],sections[0]

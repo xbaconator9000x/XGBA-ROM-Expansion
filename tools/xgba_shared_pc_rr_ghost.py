@@ -19,6 +19,47 @@ def validate_gg(rom,raw):
 def profiles():
     return {RR:Profile(RR,RR_LAYOUT,58,30,33064,require_boxed_departure),GG:Profile(GG,FR_LAYOUT,80,420,33604,validate_gg)}
 
+def with_friendship_ghost(card,value):
+    """Native ordinary encrypted G substructure, exact checksum regenerated."""
+    require(type(value)is int and 0<=value<=255 and len(card)==100,'friendship outside native field')
+    _,_,parts=unpack_record(card);g=bytearray(parts['G']);g[9]=value
+    return pack_record(card[:32],{**parts,'G':bytes(g)},card[80:])
+
+def with_friendship_rr(card,value):
+    require(type(value)is int and 0<=value<=255 and len(card)==100,'friendship outside native field')
+    out=bytearray(card);out[41]=value;return bytes(out)
+
+def extend_walk_revisions(binding):
+    """Review ONLY monotone native friendship-byte changes of known species.
+
+    Existing R76 +2 Quilava stays revision 1. Older docs remain exact;
+    the newly supported intermediate +1 keeps an appended stable ID while
+    the semantic friendship rank separately prevents backwards progression.
+    RR boxed bytes have the same exposed friendship byte in compressed slot.
+    All unrelated gameplay fields remain exact, including held item and PP.
+    """
+    previous=binding.revisions[-1];rr=previous.view(RR);gg=previous.view(GG)
+    start=rr.parties[0][41];_,_,parts=unpack_record(gg.parties[0]);require(parts['G'][9]==start,'native friendship mapping differs')
+    revisions=list(binding.revisions)
+    ranks=[x.view(RR).parties[0][41] for x in revisions]
+    missing=[f for f in range(ranks[0]+1,start) if f not in ranks]
+    for f in (*range(start+1,256),*missing):
+        rrp=tuple(with_friendship_rr(c,f) for c in rr.parties)
+        ggp=tuple(with_friendship_ghost(c,f) for c in gg.parties)
+        if rr.boxed is not None:
+            # Preserve native record packing exactly: compress each reviewed
+            # RR input normalized to base friendship 70, then set sole field.
+            normalized=with_friendship_rr(rrp[0],70)
+            base=encode_reviewed_rr_box(normalized)
+            require(rr.boxed[:37]+bytes([70])+rr.boxed[38:]==base,'RR friendship byte packing drift')
+            rrb=base[:37]+bytes([f])+base[38:]
+        else:rrb=None
+        ggb=ggp[0][:80] if gg.boxed is not None else None
+        canonical=rrp[0] if binding.origin==RR else ggp[0]
+        revisions.append(Revision(len(revisions),canonical,(View(RR,rrp,rrb),View(GG,ggp,ggb))))
+        ranks.append(f)
+    return Binding(binding.identity,binding.origin,binding.species,tuple(revisions),tuple(ranks))
+
 def bindings(prior,settled,ghost_prior,rr_rom,ghost_rom,rr_withdrawn=None,ghost_final=None):
     require(digest(settled)==R75_MOVE,'exact settled origin bootstrap required')
     capture=capture_custody(prior,settled,ghost_prior,ghost_rom,rr_rom)
@@ -41,4 +82,4 @@ def bindings(prior,settled,ghost_prior,rr_rom,ghost_rom,rr_withdrawn=None,ghost_
         q=bytearray(rrq);q[41]=new['G'][9];q=bytes(q)
         revisions.append(Revision(1,q,(View(RR,(q,),None),View(GG,(newq,),None))))
     q=Binding(uid(rrq),RR,'radical-red.4.1.species.009c',tuple(revisions))
-    return (q,r)
+    return (extend_walk_revisions(q),extend_walk_revisions(r))

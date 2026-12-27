@@ -79,13 +79,15 @@ def decode_smol(decoder,stream,size):
         pixel=b.read_bytes();check(len(pixel)==size,'Smol decoded geometry mismatch')
         return pixel
 
-def materialize(rr,manifest,decoder):
+def materialize(rr,manifest,decoder,*,include_monomyth=True):
     check(digest(rr)==RR_SHA,'exact RR donor required')
     m=load_shared(manifest)
     def read(prefix,k):return b''.join(iter_resource_chunks(m,prefix+k,256))
-    gg=json.loads(read(PREFIX,'profile.json'));mm=json.loads(read(MONO_PREFIX,'profile.json'))
-    check(gg['origin']['sha256']==SOURCE and mm['origin_sha']==MONO_SHA,'source identity mismatch')
-    for prefix,profile in ((PREFIX,gg['resource_sha256']),(MONO_PREFIX,mm['resources'])):
+    gg=json.loads(read(PREFIX,'profile.json'))
+    mm=json.loads(read(MONO_PREFIX,'profile.json')) if include_monomyth else None
+    check(gg['origin']['sha256']==SOURCE and (not include_monomyth or mm['origin_sha']==MONO_SHA),'source identity mismatch')
+    resources=[(PREFIX,gg['resource_sha256'])]+([(MONO_PREFIX,mm['resources'])] if include_monomyth else [])
+    for prefix,profile in resources:
         for k,h in profile.items():check(digest(read(prefix,k))==h,'source resource drift')
     out=bytearray(rr);cursor=FREE;check(rr[FREE:]==b'\xff'*(len(rr)-FREE),'RR reserved tail occupied')
     def add(data):
@@ -94,18 +96,18 @@ def materialize(rr,manifest,decoder):
     def u32put(at,v):struct.pack_into('<I',out,at,v)
     def setname(at,n,width):
         check(len(n)<=width,'native name capacity');out[at:at+width]=n.ljust(width,b'\xff')
-    for old,new in ((2,44),(13,11),(133,69)):
+    for old,new in (((2,44),(13,11),(133,69)) if include_monomyth else ()):
         a=read(MONO_PREFIX,f'ability.{old:04x}.name').split(b'\xff')[0]
         check(a==rr[0x10e32c0+17*new:0x10e32c0+17*(new+1)].split(b'\xff')[0],'RR ability name mapping drift')
-    for old in (22,110):
+    for old in ((22,110) if include_monomyth else ()):
         name=read(MONO_PREFIX,f'move.{old:04x}.name').split(b'\xff')[0]
         rec=read(MONO_PREFIX,f'move.{old:04x}.raw')
         dst=rr[RR_MOVE+old*12:RR_MOVE+(old+1)*12]
         check(name==rr[0x10eeedc+old*17:0x10eeedc+(old+1)*17].split(b'\xff')[0] and rec[2:6]==dst[1:5],'RR native compatible moves drift')
-    for s in RR_SLOTS:
+    for s in (RR_SLOTS if include_monomyth else (252,)):
         check(rr[RR_STATS+s*28:RR_STATS+(s+1)*28]==bytes(28),'native slot occupied')
         check(rr[RR_NAMES+s*11:RR_NAMES+(s+1)*11]==b'\xac'+b'\xff'*10,'native name occupied')
-    for s,prefix,profile in ((252,PREFIX,gg),(253,MONO_PREFIX,mm)):
+    for s,prefix,profile in (((252,PREFIX,gg),(253,MONO_PREFIX,mm)) if include_monomyth else ((252,PREFIX,gg),)):
         stat=read(prefix,'base-stats.raw')
         native=bytearray(28);native[:20]=stat[:20]
         if s==252:
@@ -136,16 +138,17 @@ def materialize(rr,manifest,decoder):
             setname(base+w*dst,read(PREFIX,'move.'+k+'.name').split(b'\xff')[0]+b'\xff',w)
         u32put(0x100baf0+dst*4,u32(rr,0x100baf0+src*4))
         desc=u32(rr,0x103df74+(src-1)*4);u32put(0x103df74+(dst-1)*4,desc)
-    for slot,moves in ((252,((821,1),(829,1))),(253,((22,1),(110,1)))):
+    for slot,moves in (((252,((821,1),(829,1))),(253,((22,1),(110,1)))) if include_monomyth else ((252,((821,1),(829,1))),)):
         check(u32(rr,0x180175c+slot*4)==0x09811205,'RR learnset placeholder drift')
         data=b''.join(struct.pack('<HB',move,lv) for move,lv in moves)+b'\x00\x00\xff'
         u32put(0x180175c+slot*4,add(data))
-    # The natural lab rival for the exact native Cyndaquil seed uses trainer326.
-    # Only its one encounter record is changed in this volatile test, not stock Squirtle.
-    tr=0x23eac8+326*40
-    check(rr[tr]==0 and rr[tr+32]==1 and u32(rr,tr+36)==0x0823b7f0,'RR rival roster drift')
-    check(rr[0x23b7f0:0x23b7f8]==bytes.fromhex('0000050007000000'),'RR rival native species/level drift')
-    put16(out,0x23b7f4,253)
+    if include_monomyth:
+        # The natural lab rival for the exact native Cyndaquil seed uses trainer326.
+        # Only its one encounter record is changed in this volatile test, not stock Squirtle.
+        tr=0x23eac8+326*40
+        check(rr[tr]==0 and rr[tr+32]==1 and u32(rr,tr+36)==0x0823b7f0,'RR rival roster drift')
+        check(rr[0x23b7f0:0x23b7f8]==bytes.fromhex('0000050007000000'),'RR rival native species/level drift')
+        put16(out,0x23b7f4,253)
     return bytes(out)
 
 def project_flash(ghost,rr):

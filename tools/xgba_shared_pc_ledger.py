@@ -70,10 +70,18 @@ class Binding:
     origin:str
     species:str
     revisions:tuple
+    # Stable revision identifiers need not be chronological ranks when a
+    # newly reviewed intermediate native state is registered later.
+    progression:tuple=()
     def __post_init__(self):
         require(self.origin and self.species and self.revisions and all(uid(r.canonical)==self.identity for r in self.revisions),'invalid canonical identity/binding')
         require(tuple(r.number for r in self.revisions)==tuple(range(len(self.revisions))),'binding revisions must be contiguous')
         require(all(r.canonical in r.view(self.origin).parties for r in self.revisions),'origin canonical record not a reviewed native variant')
+        if self.progression:
+            require(len(self.progression)==len(self.revisions) and all(type(x)is int and x>=0 for x in self.progression) and len(set(self.progression))==len(self.progression) and self.progression[0]==min(self.progression),'invalid reviewed revision progression')
+    def rank(self,n):
+        self.revision(n)
+        return self.progression[n] if self.progression else n
     def revision(self,n):
         require(type(n)is int and 0<=n<len(self.revisions),'unknown binding revision')
         return self.revisions[n]
@@ -141,7 +149,7 @@ def _registry(bindings):
 def _matches(binding,world,raw,pos,minimum=None):
     found=[]
     for rev in binding.revisions:
-        if minimum is not None and rev.number<minimum:continue
+        if minimum is not None and binding.rank(rev.number)<binding.rank(minimum):continue
         try:v=rev.view(world)
         except ValueError:continue
         if (raw in v.parties if pos.kind=='party' else raw==v.boxed):found.append(rev.number)
@@ -183,7 +191,7 @@ def validate_ledger(ledger,bindings):
         require(type(w.generation)is int and w.generation>=0 and len(w.flash_sha)==64 and all(x in '0123456789abcdef' for x in w.flash_sha),'bad native checkpoint metadata')
         _check_owned(w.observed)
         for x in w.observed:
-            require(x.identity in canonical and x.revision<=canonical[x.identity].revision,'dormant unknown or future revision')
+            require(x.identity in canonical and reg[x.identity].rank(x.revision)<=reg[x.identity].rank(canonical[x.identity].revision),'dormant unknown or future revision')
             reg[x.identity].revision(x.revision).view(w.world)
     return ledger
 
