@@ -1,0 +1,100 @@
+{
+  "schema": "xgba-tm-acquired-reverse-r97",
+  "ee_donor_sha": "3ffb4c299ee30996c2e7fac47310e3c01cea3e18c532ce5e193504a0bf4c60fd",
+  "ee_seed_sha": "aaa0b59efa8f207d46aa9e5e74887828e8f31d119e8971c0149d8d98cca72942",
+  "ee_staged_sha": "d8bbdb632f5f37b3678d065ec7f5e07501cd9cce199e6e0e34ba5250e17e7112",
+  "hns_seed_sha": "47ed04f66c053a279a3df4056224ecfb30fee3ef2368a269cc187bc6c14f2adf",
+  "hns_staged_sha": "7e2a668419c793299cfd8162d17e38155fdced6fd095298441d049b9b12786bf",
+  "rows": [
+    {
+      "origin": "radical-red.4.1",
+      "policy": "reusable",
+      "ledger_before": [
+        [
+          "tm:FLAMETHROWER",
+          "reusable",
+          1
+        ],
+        [
+          "tm:FLAMETHROWER",
+          "single-use",
+          2
+        ]
+      ],
+      "ledger_after": [
+        [
+          "tm:FLAMETHROWER",
+          "reusable",
+          1
+        ],
+        [
+          "tm:FLAMETHROWER",
+          "single-use",
+          2
+        ]
+      ],
+      "native_consumed_before_gate": true,
+      "saved_rows": [
+        [
+          616,
+          1
+        ]
+      ],
+      "generation": 2,
+      "save_sha": "09545af9244761831848104d5fe717f77d1dffdee038ace2615d92ba22c4b36e",
+      "party_sha": "a742311a29c883bd0e4b44eccc57f3513dc0f3c79701e1989d2433576ce3c682",
+      "prior_bank_unchanged": true,
+      "cold": true
+    },
+    {
+      "origin": "emerald-expansion.79dd4369",
+      "policy": "single-use",
+      "ledger_before": [
+        [
+          "tm:FLAMETHROWER",
+          "reusable",
+          1
+        ],
+        [
+          "tm:FLAMETHROWER",
+          "single-use",
+          2
+        ]
+      ],
+      "ledger_after": [
+        [
+          "tm:FLAMETHROWER",
+          "reusable",
+          1
+        ],
+        [
+          "tm:FLAMETHROWER",
+          "single-use",
+          1
+        ]
+      ],
+      "native_consumed_before_gate": true,
+      "saved_rows": [],
+      "generation": 2,
+      "save_sha": "5fbad9a1f5a44701f5c9e615bdfb2dedc0878f47a271836d0ac08e09901f2c85",
+      "party_sha": "a742311a29c883bd0e4b44eccc57f3513dc0f3c79701e1989d2433576ce3c682",
+      "prior_bank_unchanged": true,
+      "cold": true
+    }
+  ],
+  "hns_audit": {
+    "origin": "heart-soul.2.0.6",
+    "donor_sha": "cdfb9e1f83f72c05cb47af40fdf5635567b1973bcb759e070ad0971f67a49191",
+    "native_slot": 616,
+    "policy": "reusable",
+    "native_move_id": 53,
+    "save_generation": 5,
+    "save_sha": "5ff090bcf69347d86628bc6bc2697b1901801edecc11dcf0846683f6dd153165",
+    "cold": true,
+    "friendship_gain": 2,
+    "exact_expected_party_record": true
+  },
+  "native_cancel_unchanged": true,
+  "resident_transfer": false,
+  "simulated_acquisition_entitlement": true
+}

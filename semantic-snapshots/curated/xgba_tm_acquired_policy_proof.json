@@ -42,7 +42,11 @@
       ],
       "native_party_sha": "9d39371ee3a37011946a344158388b57b6838c70b7a32941eb47bfdbc900d21e",
       "prior_bank_unchanged": true,
-      "cold": true
+      "cold": true,
+      "origin_label_at_test": "heart-soul.2.0.6",
+      "origin_native_policy_verified": false,
+      "acquired_policy_fixture": "simulated-single-use",
+      "superseding_native_consumable_origin": "emerald-expansion.79dd4369"
     },
     {
       "origin": "radical-red.4.1",
@@ -93,5 +97,6 @@
   "native_cancel_unchanged": true,
   "transaction_gate_only": true,
   "resident_transfer": false,
-  "original_rr_cartridge_unmodified": true
+  "original_rr_cartridge_unmodified": true,
+  "r97_correction": "R96 tested simulated single-use acquired class in RR; exact original H&S native TM35 is reusable. R97 native EE is the verified consumable origin; historical native results unchanged."
 }

@@ -8,7 +8,7 @@ from xgba_item_compatibility import HNS_ID,EE_ID,FR_ID,RR_ID
 
 class AcquiredPolicy(unittest.TestCase):
     ledger=((SEMANTIC,'reusable',1),(SEMANTIC,'single-use',2))
-    def ticket(self,origin=HNS_ID,slot=616):
+    def ticket(self,origin=EE_ID,slot=616):
         b=Index().refs[(origin,slot)]
         return begin(self.ledger,4,origin=origin,source_slot=slot,donor_sha=b.donor_sha256,source_pin=b.source_pin)
     def setUp(self):
@@ -20,7 +20,7 @@ class AcquiredPolicy(unittest.TestCase):
                     before_row=PHYSICAL,after_row=PHYSICAL,completed=True)
         params.update(kwargs);return settle(**params)
     def test_consume_exact_acquired_class(self):
-        for origin,slot in [(HNS_ID,616),(EE_ID,616),(FR_ID,323)]:
+        for origin,slot in [(EE_ID,616),(FR_ID,323)]:
             self.assertEqual(self.settlement(self.ticket(origin,slot)),(((SEMANTIC,'reusable',1),(SEMANTIC,'single-use',1)),EMPTY,5))
     def test_reusable_preserves_both(self):
         self.assertEqual(self.settlement(self.ticket(RR_ID,323)),(self.ledger,PHYSICAL,5))
@@ -35,14 +35,14 @@ class AcquiredPolicy(unittest.TestCase):
         for k in (dict(generation=5),dict(ledger=((SEMANTIC,'single-use',1),)),dict(after_row=EMPTY)):
             with self.assertRaises(ValueError):self.settlement(t,**k)
     def test_forged_origin_and_mapping(self):
-        b=Index().refs[(HNS_ID,616)]
+        b=Index().refs[(EE_ID,616)]
         for k in (dict(origin=RR_ID),dict(source_slot=323),dict(donor_sha='0'*64),dict(source_pin='0'*40)):
-            args=dict(origin=HNS_ID,source_slot=616,donor_sha=b.donor_sha256,source_pin=b.source_pin)
+            args=dict(origin=EE_ID,source_slot=616,donor_sha=b.donor_sha256,source_pin=b.source_pin)
             args.update(k)
             with self.assertRaises(ValueError):begin(self.ledger,4,**args)
     def test_unowned_and_duplicates(self):
-        b=Index().refs[(HNS_ID,616)]
+        b=Index().refs[(EE_ID,616)]
         for rows in ((),self.ledger+self.ledger):
-            with self.assertRaises(ValueError):begin(rows,4,origin=HNS_ID,source_slot=616,donor_sha=b.donor_sha256,source_pin=b.source_pin)
+            with self.assertRaises(ValueError):begin(rows,4,origin=EE_ID,source_slot=616,donor_sha=b.donor_sha256,source_pin=b.source_pin)
 
 if __name__=='__main__':unittest.main()

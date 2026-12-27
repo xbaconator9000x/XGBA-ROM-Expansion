@@ -7,7 +7,7 @@ import argparse,json
 from xgba_tm_acquired_policy import *
 from xgba_rr_held_xp_battle import NativeSession,BOOT
 from xgba_tardis_rr_tm import native,teaching_fixture
-from xgba_item_compatibility import HNS_ID,RR_ID
+from xgba_item_compatibility import EE_ID,RR_ID
 
 SEED_SHA='32c5ced6c151a2262f93d6b0e00a093edb1d0c12ed0ad919a0b89cc568d8c5d0'
 SELECT='s8 -60 d8 -50 a8 -150 r8 -120 a8 -60 a8 -120 a8 -60 a8 -80'
@@ -22,7 +22,7 @@ def ticket(origin,slot):
 def accept(core,rom,seed):
     f=teaching_fixture(rom,seed,expected_sha=SEED_SHA,expected_save_generation=1)
     rows=[]
-    for origin,slot in ((HNS_ID,616),(RR_ID,323)):
+    for origin,slot in ((EE_ID,616),(RR_ID,323)):
         t=ticket(origin,slot);n=NativeSession(core,rom,f)
         try:
             n.drive(BOOT);before=n.ram(PARTY,100)
@@ -44,7 +44,7 @@ def accept(core,rom,seed):
         rows.append(dict(origin=origin,policy=t.policy,canonical_before=LEDGER,canonical_after=ledger,
             save_generation=g,save_sha=sha256(saved).hexdigest(),native_machine_rows=bag,native_party_sha=sha256(after).hexdigest(),
             prior_bank_unchanged=True,cold=True))
-    t=ticket(HNS_ID,616);n=NativeSession(core,rom,f)
+    t=ticket(EE_ID,616);n=NativeSession(core,rom,f)
     try:
         n.drive(BOOT);before=n.ram(PARTY,100)
         n.drive(SELECT+' b8 -100 b8 -180')

@@ -1,7 +1,8 @@
 # R96: acquired TM policy, scoped native proof
 
-Based on R91's reviewed item identities, not numeric equivalence. Heart & Soul
-and Emerald Expansion TM35 native ID616 is Flamethrower/single-use; stock
+**R97 correction:** the R96 single-use entitlement was simulated using a historical H&S source-profile label, not acquired or consumed natively in H&S. R97 verified the exact original H&S TM35 is reusable (native teaching, ordinary Save and cold Continue). R96 repeatable acceptance now selects the verified EE source for the single-use class. See XGBA_TM_ACQUIRED_REVERSE_R97.md.
+
+Based on R91's reviewed item identities, not numeric equivalence. Emerald Expansion TM35 native ID616 is Flamethrower/single-use; stock
 FireRed ID323 is Flamethrower/single-use. Exact Radical Red 4.1 ID323 is
 Flamethrower/reusable, native move53, verified R75. H&S→Hoenn native consumption
 was already verified (XGBA_TARDIS_MACHINE_BAG.md). Do not retest it to count it

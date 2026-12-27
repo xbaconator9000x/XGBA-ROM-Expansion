@@ -33,7 +33,7 @@ class Compatibility(unittest.TestCase):
         self.assertEqual(d['coverage']['all_directed_decisions'],581*6)
         self.assertEqual(len(d['coverage']['routes']),42)
         self.assertFalse(d['native_save_written'])
-        self.assertEqual(d['coverage']['status_counts']['reviewed-reference:same-semantic-and-policy'],602)
+        self.assertEqual(d['coverage']['status_counts']['reviewed-reference:same-semantic-and-policy'],598)
         self.assertEqual(len(d['origin_effect_receipts']),5)
         egg=next(r for r in d['origin_effect_receipts'] if r['name']=='KINDER EGG')
         self.assertEqual((egg['source_origin'],egg['source_native_slot'],egg['hold_effect_native'],egg['hold_parameter_native']),(GG_ID,197,40,0))
@@ -64,6 +64,10 @@ class Compatibility(unittest.TestCase):
         self.assertEqual(self.i.match(HNS_ID,689,EE_ID)['reason'],'regional-key-or-machine')
 
     def test_tm_move_and_acquired_policy(self):
+        self.assertEqual(self.i.refs[(HNS_ID,616)].policy,'reusable')
+        self.assertEqual(self.i.match(HNS_ID,616,RR_ID)['reason'],'source-opt-in-checkpoint-required')
+        self.assertEqual(self.i.match(HNS_ID,616,RR_ID,allow_opt_in=True)['destination_slot'],323)
+        self.assertEqual(self.i.match(HNS_ID,616,EE_ID,allow_opt_in=True)['reason'],'policy-or-regional-conflict')
         self.assertEqual(self.i.match(HNS_ID,605,FR_ID)['destination_slot'],312)
         self.assertEqual(self.i.match(HNS_ID,632,EE_ID)['status'],'escrow')
         # Same native move but one reusable entitlement vs a consumable.

@@ -97,8 +97,16 @@ def reviewed_bindings():
                     record=RR_REVIEW[rule.item_id][2];evidence='R73-native-item-record'
             elif origin==UB_ID:evidence='native-Unbound-Potion-witness'
             elif origin==OD_ID:evidence='native-Odyssey-machine-witness'
-            bindings.append(Binding(origin,pin,rule.item_id,world,rule.semantic,cat,rule.policy,
-                'regional' if scoped else 'shared',support,evidence,profile.pin,record_sha256=record))
+            policy,source_pin=rule.policy,profile.pin
+            # R97 original H&S donor actually keeps TM35 after ordinary native
+            # teaching, Save and independent cold Continue. Do not extrapolate
+            # from this one witnessed machine to other H&S TM slots. The older
+            # generated source profile remains historical, not a native proof.
+            if origin==HNS_ID and rule.item_id==616 and rule.semantic=='tm:FLAMETHROWER':
+                policy='reusable';source_pin=pin
+                support='opt-in-checkpoint-only';evidence='R97-native-HNS-TM35-teaching-save-cold'
+            bindings.append(Binding(origin,pin,rule.item_id,world,rule.semantic,cat,policy,
+                'regional' if scoped else 'shared',support,evidence,source_pin,record_sha256=record))
         for slot,(name,code,param) in HELD_IDENTITIES[origin].items():
             bindings.append(Binding(origin,pin,slot,world,'held:'+name,'held','held','shared-identity',
               'identity-only-no-destination-effect','exact-name-description-effect-review',pin,
