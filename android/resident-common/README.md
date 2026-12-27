@@ -22,3 +22,24 @@ On the source checkpoint whose parent is `557556e3039eb5ab8f3fb51ba8f51b2099863d
 - Official Android NDK r27c (12479018), Clang 18.0.3, arm64-v8a / min API 26 linked all three native targets. Linux `readelf` confirmed AArch64 ELF, Android `/system/bin/linker64` for the CLI, JNI exports, and only Android system shared-library dependencies (`libm`, `libdl`, `libc`).
 - Host build of the same C verifier checked all seven privately supplied, exact native prepared ROM/Flash pairs; wrong regional Flash and wrong regional ROM refused, with all fourteen input SHA-256 values unchanged after checking. Authored test fixture also passed. No new gameplay claims from this loader test.
 - No physical Android device or emulator replay, actual APK packaging, Java/Android UI integration, seven-world mobile resident transaction, or Android shared PC/bag/party support has been verified. Next step is replacing the common coordinator's CLI/Python process boundary with a lifecycle-managed in-process transaction API, then wiring Android frame/input/audio and verified Heart & Soul-led travel to it. Do not present the older private two-world UI as the final demo.
+
+## Standalone Android owner-file preflight
+
+This is a separate app (`org.xgba.preflight`), not an upgrade to the older two-world player. It has no network or broad storage permissions. It intentionally cannot launch games. Use Android's document picker for each prepared ROM and matching 128 KiB Flash save. Each selection is bounded by its exact expected size, copied into app-private no-backup storage and checked against the same native profile. Wrong files never replace a verified copy. The final check re-verifies copies; it does not arm travel. Remove imported copies inside the app or by uninstalling.
+
+With a JDK, Gradle 8.9, Android SDK 35, CMake 3.22.1, and NDK r27c installed, prepare the patched mGBA checkout as above, then:
+
+```sh
+cd android/resident-common
+gradle :app:assembleRelease
+```
+
+The resulting release-configuration APK is intentionally unsigned. It is a developer preflight artifact, not an install-ready or playable XGBA release. No ROMs, saves, proprietary assets or keys are packaged.
+
+The host-side import test can be compiled with a plain JDK without the Android SDK:
+
+```sh
+out="$(mktemp -d)"
+javac -d "$out" app/src/main/java/org/xgba/preflight/ImportFiles.java tests/ImportFilesTest.java
+java -cp "$out" org.xgba.preflight.ImportFilesTest
+```

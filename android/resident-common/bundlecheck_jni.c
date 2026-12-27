@@ -7,3 +7,25 @@ JNIEXPORT jint JNICALL Java_org_xgba_tardisprivate_BundleCheck_verifySlot(JNIEnv
     int result=xgba_bundle_check_slot((unsigned)slot,r,s);
     (*e)->ReleaseStringUTFChars(e,save,s);(*e)->ReleaseStringUTFChars(e,rom,r);return result;
 }
+
+JNIEXPORT jint JNICALL Java_org_xgba_tardisprivate_BundleCheck_expectedSize(
+    JNIEnv *env, jclass cls, jint slot, jboolean save) {
+    (void)env; (void)cls;
+    const struct XgbaBundleProfile *profile = xgba_bundle_profile((unsigned)slot);
+    if (!profile) return -1;
+    return save ? XGBA_BUNDLE_FLASH_BYTES : (jint)profile->rom_size;
+}
+
+JNIEXPORT jint JNICALL Java_org_xgba_tardisprivate_BundleCheck_verifyInput(
+    JNIEnv *env, jclass cls, jint slot, jboolean save, jstring path) {
+    (void)cls;
+    const struct XgbaBundleProfile *profile = xgba_bundle_profile((unsigned)slot);
+    if (!profile || !path) return -1;
+    const char *value = (*env)->GetStringUTFChars(env, path, NULL);
+    if (!value) return -1;
+    int result = xgba_bundle_check_file(value,
+        save ? XGBA_BUNDLE_FLASH_BYTES : profile->rom_size,
+        save ? profile->flash_sha : profile->rom_sha);
+    (*env)->ReleaseStringUTFChars(env, path, value);
+    return result;
+}

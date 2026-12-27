@@ -17,6 +17,7 @@ target_link_libraries(xgba_common_coordinator PRIVATE mgba)
 add_library(xgba_bundlecheck SHARED bundlecheck.c)
 if(ANDROID)
   target_sources(xgba_bundlecheck PRIVATE bundlecheck_jni.c)
+  target_link_options(xgba_bundlecheck PRIVATE "-Wl,-z,max-page-size=16384")
 endif()
 target_link_libraries(xgba_bundlecheck PRIVATE mgba)
 # Host test exercises the exact same library ABI without any game's files.

@@ -11,6 +11,8 @@ public final class BundleCheck {
                             ODYSSEY=5, RADICAL_RED=6, HEART_SOUL=7;
     public static final int OK=0, INVALID=-1, FILE_OR_SIZE=-2, WRONG_SHA=-3;
     public static native int verifySlot(int slot, String romPath, String flashPath);
+    public static native int expectedSize(int slot, boolean save);
+    public static native int verifyInput(int slot, boolean save, String path);
     /** Returns a slot number (1–7) on rejection, 0 if all seven match, or
      * INVALID if the array shape itself is wrong. The order is native route ID.
      * Recheck at actual mount to avoid time-of-check/time-of-use mismatch. */
