@@ -1,0 +1,79 @@
+{
+  "schema": "xgba-paged-pc-r100-native",
+  "logical_slot": 3301,
+  "logical_boxes": 120,
+  "canonical_owners": 2,
+  "rows": [
+    {
+      "world": "radical-red",
+      "page": 0,
+      "capacity": 30,
+      "native_width": 58,
+      "native_slots": [],
+      "native_storage_sha": "7362fc797e555fec2faca6869193101f45d26e1f26c8cbcb65a8e161cfedf575",
+      "native_pc_ptr": "0x2029314",
+      "native_party_count": 1,
+      "native_flash_sha": "813659e6a9aa3986ba5c8066a1245b65d896ebc87a88f90c689bfb73e4317108",
+      "native_cold_readback": true,
+      "cartridge_sha": "dbc70098167bf7eff8ee8d784fafa49a8a43ecca42c5691bedace4cca1d2a2cd",
+      "original_donor_sha": "679d112cdfe699c2793d82c7e7999ac9dfca9e222ad5a85d4f8f1e457cd0283f"
+    },
+    {
+      "world": "radical-red",
+      "page": 110,
+      "capacity": 30,
+      "native_width": 58,
+      "native_slots": [
+        1
+      ],
+      "native_storage_sha": "2343ce7ee441b15d0bd9c06c80c900b0b83463d2141bd92fbc45689d876a6bab",
+      "native_pc_ptr": "0x2029314",
+      "native_party_count": 1,
+      "native_flash_sha": "2299b993497878734f3ff295be0fbbf446ddc27504116227a032bd3b2845d45f",
+      "native_cold_readback": true,
+      "cartridge_sha": "dbc70098167bf7eff8ee8d784fafa49a8a43ecca42c5691bedace4cca1d2a2cd",
+      "original_donor_sha": "679d112cdfe699c2793d82c7e7999ac9dfca9e222ad5a85d4f8f1e457cd0283f"
+    },
+    {
+      "world": "ghost-grey",
+      "page": 7,
+      "capacity": 420,
+      "native_width": 80,
+      "native_slots": [
+        361
+      ],
+      "native_storage_sha": "0a7ee689e176ec7efc99afdb0402854c4f18e266d25e0a57df672112c5d84d96",
+      "native_pc_ptr": "0x2029350",
+      "native_party_count": 1,
+      "native_flash_sha": "bd0e350d3ec771e23a18660e43b0224ebc92d8df341d7aa6cec5edbf5cd7c258",
+      "native_cold_readback": true,
+      "cartridge_sha": "3b0acc493b636339a664fed478161e5af60a5009c83cc6bcc2a17e62c74540a4",
+      "original_donor_sha": "2acb9cfc6e31400a6fe254cb2f0f061e9e997849a647c39a77cd0e897b2e965c"
+    }
+  ],
+  "separate_cold_mounts": true,
+  "whole_collection_native_ui": false,
+  "resident_tardis_transfer": false,
+  "migrated_r77_ledger": true,
+  "native_page_switch_while_mounted": false,
+  "synthetic_scale": {
+    "canonical_owners": 3072,
+    "boxed_owners": 3071,
+    "opaque_unknown_owners": 32,
+    "initial_logical_boxes": 120,
+    "expanded_logical_boxes": 150,
+    "initial_highest_slot": 3599,
+    "expanded_move_slot": 4499,
+    "canonical_checkpoint_bytes": 1013226,
+    "synthetic_420_slot_pages": 9,
+    "synthetic_420_visible_box_owners": 3039,
+    "synthetic_420_escrow_box_owners": 32,
+    "synthetic_30_slot_pages": 120,
+    "synthetic_30_visible_box_owners": 2762,
+    "synthetic_30_escrow_box_owners": 309,
+    "all_pages_no_duplicate_union_exact": true,
+    "fictional_native_records": true,
+    "unit_tests_passed": 9,
+    "durable_pre_replace_rollback_and_post_replace_uncertain_recovery": true
+  }
+}
