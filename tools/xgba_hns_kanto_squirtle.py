@@ -18,7 +18,8 @@ PALLET_MET=20
 
 def verify_native_registry(rom):
     """Audit the exact running combined private H&S cartridge."""
-    check(digest(rom)==PIN,'unreviewed Johto Squirtle destination')
+    from xgba_battle_sprite_framing import HEART_SOUL_FRAMED
+    check(digest(rom) in (PIN,HEART_SOUL_FRAMED),'unreviewed Johto Squirtle destination')
     species=u32(rom,0x1bc)-0x08000000
     moves=u32(rom,0x1cc)-0x08000000
     row=rom[species+7*268:species+8*268]

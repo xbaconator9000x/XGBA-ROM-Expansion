@@ -36,6 +36,7 @@ def translate_bottom(tiles,target):
 # output digest explicitly; do not relax the native travel hash gate.
 GHOST_COMBINED='ca7350df74e1262cd1bff37155a8b9d4fb424c1ddcb37ba4a8582c6179f726e5'
 HEART_SOUL_COMBINED='5d72afe520b60a02a400b153ed3d36def8adb1246a5e2ed4a416d27c6df7e6b2'
+GHOST_FRAMED='f1fb4efab4367b78a6c7647b6084e3e25575aea7bce7ce90943a9fc43f6c0c0c'
 HEART_SOUL_FRAMED='e7b36d4afd54fd1f0e4b11693e68a75e16daab07daeb6e22fec5f3714706c6cc'
 
 def frame_literal(out,ptr,source,target):
@@ -61,6 +62,7 @@ def ghost_candidate(raw,fr,ghost):
         at=tab+slot*8
         check(u16(raw,at+4)==2048 and u16(raw,at+6)==slot,'native foreign sheet registry mismatch')
         frame_literal(out,u32(raw,at),graphics(fr,species)[0]['back.tiles'],63)
+    check(digest(out)==GHOST_FRAMED,'reviewed Ghost framed output mismatch')
     return bytes(out)
 
 def hns_candidate(raw,ghost):
