@@ -10,6 +10,7 @@ from xgba_tardis_party import (checksum, checked_sections, digest,
     EXPECTED_TABLE, FR_LAYOUT, HNS_PARTY, pack_record, put16, put32, u16,
     u32, unpack_record)
 from xgba_tardis_rr_party_witness import RR_LAYOUT
+from xgba_tardis_hoenn_party import EE_LAYOUT,EE_PARTY
 
 ROWLET = 'ghost-grey.1.0.5.species.0001'
 STARTLE = 'ghost-grey.1.0.5.move.0021'
@@ -29,6 +30,8 @@ class Binding:
     party: int
 
 PROFILES = {
+    'ee': Binding('ee','ba3a141d2fd02b5cebc83031732da143e924d46c52eb0c542ee94f930d77fc9b',
+                  1573,(848,45,0,0),113,135,EE_LAYOUT,EE_PARTY),
     'rr': Binding('rr','26f4427e209f754ff235b6918b0e99177549374c254954594f796169ed4d8140',
                   252,(821,829,0,0),83,134,RR_LAYOUT,0x38),
     'hns': Binding('hns','e11c5089c0503636da272701bdd71c70ce4c0612fa4b568223ea042582fa3152',
@@ -91,13 +94,13 @@ def _parts(raw,b):
     else:
         _,_,p=unpack_record(raw)
         g,a,e,m=(p[k] for k in 'GAEM')
-    headers=(u16(g,0)&2047 if b.world=='hns' else u16(g,0),u16(g,2),a[:8])
+    headers=(u16(g,0)&2047 if b.world in ('hns','ee') else u16(g,0),u16(g,2),a[:8])
     require(headers==(b.species,0,struct.pack('<4H',*b.moves)),'species/held/move binding mismatch')
     iv=u32(m,4)
     if b.world=='rr':
         require(iv>>30==0 and u32(raw,0)&1 and g[10:12]==b'\x03\x00',
                 'RR must use second regular ability, not hidden ability')
-    elif b.world=='hns':
+    elif b.world in ('hns','ee'):
         require(iv>>30==0 and u32(m,8)>>29&3==1 and u16(raw,30)&0x3fff==u16(raw,88)-u16(raw,86),
                 'H&S Scrappy selector or cached HP mismatch')
     else:
@@ -115,7 +118,7 @@ def _dynamic(raw, b):
             and ups<16 and all(cur<=limit+limit*((ups>>(2*i))&3)//5
                                for i,(cur,limit) in enumerate(zip(pp,max_pp)))
             and sum(e[:6])<=510, 'unreviewed native party battle state')
-    require(a[10:12] in ((b'\0\0',b'\x23\x23') if b.world!='hns' else (b'\0\0',)),
+    require(a[10:12] in ((b'\0\0',b'\x23\x23') if b.world not in ('hns','ee') else (b'\0\0',)),
             'unreviewed empty-slot PP residue')
     return dict(progress=progress,pp=pp,pp_ups=ups,friendship=g[9],
                 evs=e[:6],ivs=u32(m,4)&IV_MASK,hp=hp,stats=tuple(stats))
@@ -125,10 +128,10 @@ def _fixed(raw,b):
     # Only observed non-semantic empty-slot/ribbon normalizations may differ.
     ribbons=u32(m,8)
     require(ribbons in ((0,0x80000000) if b.world=='rr' else
-                        (0x20000000,) if b.world=='hns' else (0,)),
+                        (0x20000000,) if b.world in ('hns','ee') else (0,)),
             'unreviewed native ribbons')
     return (raw[:28],raw[28:32] if b.world=='rr' else
-            (u16(raw,30)&0xc000 if b.world=='hns' else u16(raw,30)),
+            (u16(raw,30)&0xc000 if b.world in ('hns','ee') else u16(raw,30)),
             g[:4],g[10:12],e[6:],m[:4],u32(m,4)&~IV_MASK)
 
 def _replace(raw, b, state):
@@ -142,7 +145,7 @@ def _replace(raw, b, state):
     if b.world=='rr':
         return raw[:32]+bytes(g+a+e+m)+tail
     header=bytearray(raw[:32])
-    if b.world=='hns':
+    if b.world in ('hns','ee'):
         put16(header,30,(u16(header,30)&0xc000)|(state.stats[0]-state.hp))
     return pack_record(header,dict(G=g,A=a,E=e,M=m),tail)
 
@@ -157,7 +160,7 @@ def _template(origin, template, b):
     _,_,src=unpack_record(origin)
     om=src['M']
     expected=om[:4] if b.world=='fr' else (
-        bytes((om[0],0xd7 if b.world=='hns' else om[1]))+
+        bytes((om[0],0xd1 if b.world=='ee' else 0xd7 if b.world=='hns' else om[1]))+
         struct.pack('<H',u16(om,2)&~0x7800))
     require(m[:4]==expected,'native catch projection mismatch')
     _dynamic(template,b)
@@ -218,4 +221,5 @@ def stage_native(rom,flash,origin,template):
     put16(result,s+0xff6,checksum(result[s:s+b.layout[1][1]]))
     require(read_native(rom,result,origin,template)==(gen,origin),'native Flash readback failed')
     return bytes(result)
+
 
