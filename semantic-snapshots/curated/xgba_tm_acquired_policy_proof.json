@@ -1,0 +1,97 @@
+{
+  "schema": "xgba-tm-acquired-policy-r96",
+  "fixture_seed_sha": "32c5ced6c151a2262f93d6b0e00a093edb1d0c12ed0ad919a0b89cc568d8c5d0",
+  "fixture_sha": "e457805783538c367533fec1964b7a8bd12fb147455e439e8ca63cef18d64e4c",
+  "rr_donor_sha": "679d112cdfe699c2793d82c7e7999ac9dfca9e222ad5a85d4f8f1e457cd0283f",
+  "rows": [
+    {
+      "origin": "heart-soul.2.0.6",
+      "policy": "single-use",
+      "canonical_before": [
+        [
+          "tm:FLAMETHROWER",
+          "reusable",
+          1
+        ],
+        [
+          "tm:FLAMETHROWER",
+          "single-use",
+          2
+        ]
+      ],
+      "canonical_after": [
+        [
+          "tm:FLAMETHROWER",
+          "reusable",
+          1
+        ],
+        [
+          "tm:FLAMETHROWER",
+          "single-use",
+          1
+        ]
+      ],
+      "save_generation": 2,
+      "save_sha": "df622da82212725e35297b987ac4eb977628dc59e986e2a3e7d3e4637f3fb552",
+      "native_machine_rows": [
+        [
+          "keys",
+          364,
+          1
+        ]
+      ],
+      "native_party_sha": "9d39371ee3a37011946a344158388b57b6838c70b7a32941eb47bfdbc900d21e",
+      "prior_bank_unchanged": true,
+      "cold": true
+    },
+    {
+      "origin": "radical-red.4.1",
+      "policy": "reusable",
+      "canonical_before": [
+        [
+          "tm:FLAMETHROWER",
+          "reusable",
+          1
+        ],
+        [
+          "tm:FLAMETHROWER",
+          "single-use",
+          2
+        ]
+      ],
+      "canonical_after": [
+        [
+          "tm:FLAMETHROWER",
+          "reusable",
+          1
+        ],
+        [
+          "tm:FLAMETHROWER",
+          "single-use",
+          2
+        ]
+      ],
+      "save_generation": 2,
+      "save_sha": "33638201b6939e75dfbd5ab9d1445d9c7daf5e5122515fc2b12554b3a3b0e62e",
+      "native_machine_rows": [
+        [
+          "keys",
+          364,
+          1
+        ],
+        [
+          "machines",
+          323,
+          1
+        ]
+      ],
+      "native_party_sha": "9d39371ee3a37011946a344158388b57b6838c70b7a32941eb47bfdbc900d21e",
+      "prior_bank_unchanged": true,
+      "cold": true
+    }
+  ],
+  "native_cancel_unchanged": true,
+  "transaction_gate_only": true,
+  "resident_transfer": false,
+  "original_rr_cartridge_unmodified": true
+}
