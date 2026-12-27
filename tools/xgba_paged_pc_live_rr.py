@@ -50,12 +50,15 @@ def field_aliases(session,cartridge,*,cartridge_pin=None):
     return aliases
 
 def _write_flash(session,raw):
+    if hasattr(session,"pc_write_flash"):
+        session.pc_write_flash(raw);return
     ptr,n=session.lib.retro_get_memory_data(0),session.lib.retro_get_memory_size(0)
     require(ptr and n==len(raw)==0x20000,'resident Flash geometry')
     session.C.memmove(ptr,raw,n)
 
 def _write_ram_changes(session,changes,reverse=False):
-    ptr,n=session.memory[RAM_BASE]
+    direct=hasattr(session,"pc_compare_byte")
+    ptr,n=(None,len(session.ram(RAM_BASE,RAM_BYTES))) if direct else session.memory[RAM_BASE]
     require(n==RAM_BYTES,'resident EWRAM geometry')
     for c in changes:
         require(RAM_BASE<=c.address<RAM_BASE+n,'resident write outside EWRAM')
@@ -66,7 +69,8 @@ def _write_ram_changes(session,changes,reverse=False):
         actual=session.ram(c.address,1)[0]
         if reverse and actual==want:continue
         require(actual==expected,'stale/unexplained native PC change')
-        session.C.memmove(ptr+at,bytes([want]),1)
+        if direct:session.pc_compare_byte(c.address,expected,want)
+        else:session.C.memmove(ptr+at,bytes([want]),1)
 
 def execute(s,bindings,request,original_rom,cartridge,session,publish,*,gate=field_aliases,stage=stage_native,commit=commit_page,profile=None,field_witness=FIELD_LCD):
     """Trusted caller stops native execution throughout the transaction.

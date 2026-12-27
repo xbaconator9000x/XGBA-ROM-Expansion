@@ -88,6 +88,41 @@ class HostTest(unittest.TestCase):
                 self.assertEqual(raw,s.flash())
                 self.assertEqual(host.image().size,(240,160))
 
+    def test_direct_backend_transaction_dispatch(self):
+        # The real direct C ABI is tested in xgba_pc_core_smoke. Here verify
+        # both selectors use the explicit direct writer instead of libretro.
+        for world in (RR, GG):
+            with tempfile.TemporaryDirectory() as d, ExitStack() as stack:
+                _, _, cp, core, _, _ = fixture.Resident().create(world,stack,Path(d)/'pc.json')
+                calls=[];writes=[]
+                def frame(key):
+                    calls.append(key)
+                    if len(calls)==1:core.panel()
+                    elif len(calls)==2:core.close_request(TOKEN_BASE+111)
+                def flash(raw):
+                    writes.append('flash')
+                    ptr=core.lib.retro_get_memory_data(0)
+                    C.memmove(ptr,raw,len(raw))
+                def byte(addr,expected,want):
+                    self.assertEqual(core.ram(addr,1),bytes([expected]))
+                    writes.append('byte')
+                    C.memmove(core.memory[fixture.RAM_BASE][0]+addr-fixture.RAM_BASE,bytes([want]),1)
+                core.run_frame=frame
+                core.pc_write_flash=flash
+                core.pc_compare_byte=byte
+                core.close=lambda:None
+                with patch('xgba_pc_direct_core.DirectCore',return_value=core):
+                    with PCHost('direct-fixture',cp,direct=True) as host:
+                        count,notices=host.step('a',3)
+                        self.assertEqual(count,3)
+                        self.assertEqual([(n.kind,n.box) for n in notices],
+                                         [('armed',None),('committed',111)])
+                        self.assertEqual(calls,['a']*3)
+                        self.assertIn('flash',writes);self.assertIn('byte',writes)
+                        store,raw,_=cp.recover()
+                        self.assertEqual(store.cache(world).page,110)
+                        self.assertEqual(raw,core.flash())
+
     def test_fault_halts_and_thread_guards(self):
         with tempfile.TemporaryDirectory() as d, ExitStack() as stack:
             _,_,cp,core,_,_ = fixture.Resident().create(RR,stack,Path(d)/'pc.json')

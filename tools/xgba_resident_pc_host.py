@@ -20,7 +20,7 @@ class PCHost:
     suitable for UI frame loops, not a script that directly writes guest RAM.
     The returned notices and actual frame count let a caller stop on failure.
     """
-    def __init__(self, core, checkpoint):
+    def __init__(self, core, checkpoint, *, direct=False):
         self._owner = get_ident()
         self._closed = True
         self._fault = None
@@ -31,7 +31,11 @@ class PCHost:
         try:
             _, flash, _ = checkpoint.recover()
             starting = True
-            session = NativeSession(core, checkpoint.cart, flash)
+            if direct:
+                from xgba_pc_direct_core import DirectCore
+                session = DirectCore(core, checkpoint.cart, flash)
+            else:
+                session = NativeSession(core, checkpoint.cart, flash)
             self._pc = ResidentPC(checkpoint, session)
             self._session = session
             self._closed = False
@@ -67,6 +71,8 @@ class PCHost:
 
         def frame():
             nonlocal count
+            if hasattr(s,"run_frame"):
+                s.run_frame(key);count += 1;return
             s.key_id = 0 if key is None else KEYS[key]+1
             try:
                 s.lib.retro_run()

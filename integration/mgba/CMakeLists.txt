@@ -237,3 +237,13 @@ target_include_directories(xgba-r104-hoenn-resident PRIVATE
     "${XGBA_ROOT}/integration/mgba"
     "${XGBA_MGBA_CHECKOUT}/include"
     "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+
+# Direct native mCore shared-PC host (no libretro singleton).
+add_library(xgba_pc_core SHARED EXCLUDE_FROM_ALL xgba_pc_core.c)
+target_compile_definitions(xgba_pc_core PRIVATE ${_mgba_defs})
+target_include_directories(xgba_pc_core PRIVATE "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+target_link_libraries(xgba_pc_core PRIVATE mgba)
+add_executable(xgba_pc_core_smoke EXCLUDE_FROM_ALL "${XGBA_ROOT}/tests/xgba_pc_core_smoke.c")
+target_compile_definitions(xgba_pc_core_smoke PRIVATE ${_mgba_defs})
+target_include_directories(xgba_pc_core_smoke PRIVATE "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+target_link_libraries(xgba_pc_core_smoke PRIVATE mgba)
