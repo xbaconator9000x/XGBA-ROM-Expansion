@@ -16,11 +16,11 @@ MENUS=(
  ('digit0','digit1','digit2','digit3','digit4','more'),
  ('digit5','digit6','digit7','digit8','digit9','back'),
 )
-def number_script(addr):
+def number_script(addr,menu_count=MENU_COUNT):
     s=Script(addr)
     def setvar(v,n):s.emit(0x16);s.half(v);s.half(n)
     def addvar(v,n):s.emit(0x17);s.half(v);s.half(n)
-    def choice(n):s.emit(0x68,0x6f,0,0,MENU_COUNT+n,0)
+    def choice(n):s.emit(0x68,0x6f,0,0,menu_count+n,0)
     s.emit(0x6a)
     for v in TOKEN_VARS:setvar(v,0)
     s.message('intro');choice(0);s.eq(0x800d,0,'normal');s.eq(0x800d,1,'shared');s.goto('exit')

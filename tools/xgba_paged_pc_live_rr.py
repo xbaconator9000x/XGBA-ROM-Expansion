@@ -26,9 +26,9 @@ class Request:
     native_sha:str
     page:int
 
-def issue(s,bindings,page):
-    require(s.active==RR and type(page)==int and page>=0,'unsupported PC page request')
-    c=s.cache(RR);require(c is not None,'missing reviewed native PC cache')
+def issue(s,bindings,page,*,world=RR):
+    require(s.active==world and type(page)==int and page>=0,'unsupported PC page request')
+    c=s.cache(world);require(c is not None,'missing reviewed native PC cache')
     return Request(s.generation,state_hash(s,bindings),c.flash_sha,page)
 
 class FatalPageCommit(RuntimeError):pass
@@ -68,19 +68,19 @@ def _write_ram_changes(session,changes,reverse=False):
         require(actual==expected,'stale/unexplained native PC change')
         session.C.memmove(ptr+at,bytes([want]),1)
 
-def execute(s,bindings,request,original_rom,cartridge,session,publish,*,gate=field_aliases,stage=stage_native,commit=commit_page):
+def execute(s,bindings,request,original_rom,cartridge,session,publish,*,gate=field_aliases,stage=stage_native,commit=commit_page,profile=None,field_witness=FIELD_LCD):
     """Trusted caller stops native execution throughout the transaction.
 
     Apply only checked PC bytes and native Flash. Verify full exact readback
     before callback publication. On pre-publication failure restore both
     original native memory and Flash; on ambiguous publication stop.
     """
-    require(type(request)==Request and request==issue(s,bindings,request.page),
+    profile=profile or profiles()[RR]
+    require(type(request)==Request and request==issue(s,bindings,request.page,world=profile.world),
             'stale/altered PC page request')
     aliases=gate(session,cartridge)
     original_flash=session.flash()
     require(digest(original_flash)==request.native_sha,'unreconciled or stale native Flash')
-    profile=profiles()[RR]
     before=read(profile,original_rom,original_flash)
     prepared=stage(s,profile,request.page,bindings,original_rom,before)
     after=read(profile,original_rom,prepared.staged)
@@ -122,4 +122,4 @@ def execute(s,bindings,request,original_rom,cartridge,session,publish,*,gate=fie
         raise
     return next_store,dict(page=request.page,generation=next_store.generation,flash_sha=digest(after.flash),
         whole_ewram_sha=digest(candidate),live_pc_sha=digest(after.storage),native_changes=len(lp.changes),
-        native_slots=[i for i,_ in after.boxed],core_restarted=False,field_gate=FIELD_LCD)
+        native_slots=[i for i,_ in after.boxed],core_restarted=False,field_gate=field_witness)

@@ -12,14 +12,14 @@ NEIGHBOUR_SUFFIX=bytes.fromhex('bce3eca3ff00000000')
 def box_name(page):
     require(type(page)==int and 0<=page<MAX_BOXES,'invalid logical box name')
     return txt(f'Box{page+1}$').ljust(NAME_BYTES,b'\0')
-def _name(s,profile,prepared,rom,snapshot):
-    require(profile.world==RR and profile.slots==30 and profile.width==58,'unreviewed box label profile')
-    c=s.cache(RR);require(c is not None,'missing native label cache')
+def _name(s,profile,prepared,rom,snapshot,*,world=RR,width=58,prefix=NEIGHBOUR_PREFIX,suffix=NEIGHBOUR_SUFFIX):
+    require(profile.world==world and profile.slots==30 and profile.width==width,'unreviewed box label profile')
+    c=s.cache(world);require(c is not None,'missing native label cache')
     old=snapshot.storage[NAME_OFFSET:NAME_OFFSET+NAME_BYTES]
     require(old==box_name(c.page),'native first box label not expected projection')
     st=snapshot.storage
-    require(st[NAME_OFFSET-NAME_BYTES:NAME_OFFSET]==NEIGHBOUR_PREFIX and
-            st[NAME_OFFSET+NAME_BYTES:NAME_OFFSET+2*NAME_BYTES]==NEIGHBOUR_SUFFIX,'native name neighbours drift')
+    require(st[NAME_OFFSET-NAME_BYTES:NAME_OFFSET]==prefix and
+            st[NAME_OFFSET+NAME_BYTES:NAME_OFFSET+2*NAME_BYTES]==suffix,'native name neighbours drift')
     want=box_name(prepared.window.page);raw=bytearray(prepared.staged)
     off=0
     for sid in range(5,14):
@@ -38,8 +38,8 @@ def _name(s,profile,prepared,rom,snapshot):
     return replace(prepared,staged=bytes(raw))
 def named_stage(s,profile,page,bindings,rom,snapshot):
     return _name(s,profile,stage_native(s,profile,page,bindings,rom,snapshot),rom,snapshot)
-def named_commit(s,profile,prepared,bindings,rom,before,after):
-    require(prepared==named_stage(s,profile,prepared.window.page,bindings,rom,before),'stale named page prepare')
+def named_commit(s,profile,prepared,bindings,rom,before,after,*,stage=named_stage):
+    require(prepared==stage(s,profile,prepared.window.page,bindings,rom,before),'stale named page prepare')
     require(read(profile,rom,after.flash)==after and after.flash==prepared.staged,'native named page readback differs')
     out=make(profile.world,s.generation+1,s.boxes,s.entries,bindings,s.caches)
     return _cache_update(out,profile,prepared.window,after,prepared.window.native,bindings)
