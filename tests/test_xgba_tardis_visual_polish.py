@@ -25,3 +25,17 @@ class VisualPolish(unittest.TestCase):
         raw=Path(os.environ['XGBA_R88_GG']).read_bytes();out=ghost_contrast(raw)
         self.assertEqual(raw[:GG_PALETTE]+raw[GG_PALETTE+32:],out[:GG_PALETTE]+out[GG_PALETTE+32:])
         self.assertEqual(out[GG_PALETTE:GG_PALETTE+32],contrast(colors(GRAY)))
+    @unittest.skipUnless(os.getenv('XGBA_R88_HNS'),'No private reviewed H&S candidate')
+    def test_native_door_candidate(self):
+        raw=Path(os.environ['XGBA_R88_HNS']).read_bytes()
+        out=door_install(hns_shadowless(raw),'heart-soul')
+        self.assertEqual(sha(out),'da91b4cf1ad3743ce8c814889a19e9cae32d23a4ce996c10e38c910e46debb0b')
+        self.assertEqual(out[HNS_SHADOW],0x32)
+        self.assertEqual(out[0x1217d84:0x1217d84+30*30*2],raw[0x1217d84:0x1217d84+30*30*2])
+    @unittest.skipUnless(os.getenv('XGBA_R88_GG'),'No private reviewed Ghost candidate')
+    def test_ghost_native_door_candidate(self):
+        raw=Path(os.environ['XGBA_R88_GG']).read_bytes()
+        out=door_install(ghost_contrast(raw),'ghost')
+        self.assertEqual(sha(out),'cc1922c1add664c5c3b627bd92fc0b5d9e52b7f949e1592b1324b7d90de7aabb')
+        self.assertIn(b'\x5f\x01\x45\xfe',out[0x1ffe000:0x1fff000])
+        self.assertIn(b'\x5f\x00\x45\xfe',out[0x1ffe000:0x1fff000])
