@@ -160,8 +160,9 @@ class ResidentHandoff:
         self._last_owner_sha=None
         self._owned_session=False
         self._fault=False
+        self._portal_mode=False
     @classmethod
-    def open_recovered(cls,library,owner):
+    def open_recovered(cls,library,owner,*,portal=False):
         """Cold-mount both exact mirrors from a single durable owner.
 
         No path is supplied to C and no private save is exported. The
@@ -170,7 +171,8 @@ class ResidentHandoff:
         """
         require(isinstance(owner,MultiOwner),'multi-world canonical owner required')
         state,flashes,sha=owner.recover()
-        op=library.xgba_resident_pc_open
+        require(type(portal)==bool and (not portal or owner.shared_bag),'portal requires one shared bag owner')
+        op=library.xgba_resident_pc_open_portal if portal else library.xgba_resident_pc_open
         close=library.xgba_visual_close
         op.argtypes=[ctypes.c_char_p,ctypes.c_size_t]*4+[ctypes.c_uint,ctypes.c_char_p,ctypes.c_size_t]
         op.restype=ctypes.c_void_p
@@ -182,6 +184,7 @@ class ResidentHandoff:
         require(session,'paired native cold open refused: '+error.value.decode(errors='replace'))
         try:
             host=cls(library,session,owner)
+            host._portal_mode=portal
             host.recover_pair(sha)
             host._owned_session=True
             return host
@@ -218,8 +221,15 @@ class ResidentHandoff:
                 require(frozen.flash()==flashes[world],'cold native mirror differs from owner')
                 require(frozen.ram(0x020370b8,4)==bytes(4),'cold native selector token present')
                 native=read(p.native,c.original,frozen.flash())
-                self._owner.verify_bag_snapshot(world,bytes(raw))
-                live_plan(native,native,p.gate(frozen,c.selector),frozen.ram(BASE,RAM))
+                if self._portal_mode:
+                    from xgba_resident_pc_portal import portal_aliases
+                    boarded=world!=state.active
+                    self._owner.verify_bag_snapshot(world,bytes(raw),portal=boarded)
+                    aliases=portal_aliases(self._owner,world,frozen,boarded=boarded)
+                else:
+                    self._owner.verify_bag_snapshot(world,bytes(raw))
+                    aliases=p.gate(frozen,c.selector)
+                live_plan(native,native,aliases,frozen.ram(BASE,RAM))
                 pair[world]=raw
             require(self._current().value()==event and
                     ack(self._session,ctypes.byref(ce),pair[RR],pair[GG],SIZE),
@@ -245,6 +255,12 @@ class ResidentHandoff:
             for i in range(frames):
                 route=step(self._session,keys,1,pixels,error,len(error))
                 require(route==self._current().route and route in (3,6),'native frame refused: '+error.value.decode(errors='replace'))
+                if self._portal_mode and self._current().state==8:
+                    from xgba_resident_pc_portal import PortalHandoff
+                    event=self._current().value()
+                    _,_,receipt=self._owner.travel_portal(self._last_owner_sha,event,PortalHandoff(self._library,self._session))
+                    self._last_owner_sha=receipt
+                    return bytes(pixels),i+1,receipt
                 p=self.poll()
                 if p is not None:return bytes(pixels),i+1,self.commit(p)
             return bytes(pixels),frames,None

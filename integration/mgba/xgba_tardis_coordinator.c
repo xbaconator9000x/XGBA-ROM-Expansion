@@ -110,8 +110,8 @@ struct World {
  mColor *lcd;struct mCore *core;struct XgbaGbaDevice device;
  bool entered,gated,warmed,initialized;
 };
-struct PcLatch {struct XgbaPcEvent event;unsigned age,zero;bool staged;uint64_t stage_id;uint8_t before_sha[32],after_sha[32];};
-struct Session {struct World world[N+1];struct PcLatch pc;uint32_t configured;unsigned active;uint64_t generation,pc_serial;bool pc_owned,pc_saved,pc_cold;uint8_t pc_saved_sha[32],pc_save_seen_sha[32];uint32_t pc_saved_native_generation;unsigned pc_save_settle;
+struct PcLatch {struct XgbaPcEvent event;unsigned age,zero;bool staged;uint64_t stage_id;uint8_t before_sha[32],after_sha[32],source_sha[32];};
+struct Session {struct World world[N+1];struct PcLatch pc;uint32_t configured;unsigned active;uint64_t generation,pc_serial;bool pc_owned,pc_saved,pc_cold,pc_portal;uint8_t pc_saved_sha[32],pc_save_seen_sha[32];uint32_t pc_saved_native_generation;unsigned pc_save_settle;
  const char *bridge,*bag_donor[8],*joint_receipts;char work[64];bool api_release_latch,visual_route,johto_three,johto_start,checkpoint,sealed,seamless,resume_proof,pair_proof,mixed_proof,hns_mixed,ee_mixed,ub_mixed,od_mixed,pair_bag,pair_joint,trainer_joint,held_joint,object_warp,inside_warp,exiting;unsigned exit_frames;unsigned warp_frames,pending_dest,pending_source;uint64_t pending_generation;uint8_t checkpoint_sha[32];uint8_t *warp_audio;FILE *warp_pcm;size_t warp_samples;};
 
 /* The CLI and in-process visual pilot share one exact identity table. */
@@ -252,8 +252,9 @@ static uint32_t ready(const struct Session *s){
   else mask&=(s->world[3].entered?(1u<<3):0)|(s->world[1].warmed?(1u<<1):0)|(s->hns_mixed&&s->world[7].warmed?(1u<<7):0)|(s->ee_mixed&&s->world[2].warmed?(1u<<2):0)|(s->ub_mixed&&s->world[4].warmed?(1u<<4):0)|(s->od_mixed&&s->world[5].warmed?(1u<<5):0);
  }
  else if(s->pair_proof)mask&=(s->world[3].warmed||s->world[3].entered?(1u<<3):0)|(s->world[6].warmed||s->world[6].entered?(1u<<6):0);
+ else if(s->pc_portal){for(unsigned id=3;id<=6;id+=3)if(!s->world[id].warmed||!s->world[id].device.tardis_inside)mask&=~(1u<<id);}
  else if(s->seamless)mask&=(s->world[7].entered||!s->resume_proof?(1u<<7):0)|(s->world[4].warmed?(1u<<4):0)|(s->world[1].warmed?(1u<<1):0)|(s->world[2].warmed?(1u<<2):0)|(s->world[5].warmed?(1u<<5):0);
- return s->sealed||s->pc_owned||s->pc.event.state==XGBA_PC_READY||s->pc.event.state==XGBA_PC_REFUSED||s->pc.event.state==XGBA_PC_SAVE_READY||s->pc.event.state==XGBA_PC_RECOVERY_READY?0:mask;
+ return s->sealed||(s->pc_owned&&(!s->pc_portal||!s->pc_saved||s->pc_cold))||s->pc.event.state==XGBA_PC_PORTAL_READY||s->pc.event.state==XGBA_PC_READY||s->pc.event.state==XGBA_PC_REFUSED||s->pc.event.state==XGBA_PC_SAVE_READY||s->pc.event.state==XGBA_PC_RECOVERY_READY?0:mask;
 }
 static void activate(struct Session *s,unsigned id){
  s->active=id;struct World *w=s->world+id;++s->generation;memset(&s->pc,0,sizeof(s->pc));s->pc.event.route=id;s->pc.event.generation=s->generation;
@@ -1047,7 +1048,7 @@ static const struct PcProfile {unsigned route;const char *rom,*field,*panel;uint
 };
 static void rgb(mColor value,unsigned char c[3]);
 static bool pc_blocked(const struct Session*s){
- return s->pc.event.state==XGBA_PC_READY||s->pc.event.state==XGBA_PC_REFUSED||s->pc.event.state==XGBA_PC_SAVE_READY||s->pc.event.state==XGBA_PC_RECOVERY_READY;
+ return s->pc.event.state==XGBA_PC_PORTAL_READY||s->pc.event.state==XGBA_PC_READY||s->pc.event.state==XGBA_PC_REFUSED||s->pc.event.state==XGBA_PC_SAVE_READY||s->pc.event.state==XGBA_PC_RECOVERY_READY;
 }
 static unsigned pc_profile(const struct Session*s){
  char digest[65];hex(s->world[s->active].digest,digest);
@@ -1072,6 +1073,48 @@ static bool pc_lcd(struct World*w,unsigned width,unsigned height,const char*expe
 /* Track complete native Flash, not isolated sector writes. Only the exact
  * idle field with a closed selector can acknowledge a normal game Save.
  * The canonical owner still validates all native party/PC aliases. */
+/* Portal witnesses are distinct from the fixed PC-facing LCD witness.
+ * Match previously reviewed Pallet route coordinates, native callback
+ * pair, valid native Flash bank, zero PC token and actual boarding/OAM.
+ * Closed title/menu or guessed coordinates alone are never sufficient. */
+static bool pc_portal_field(struct World*w,unsigned profile,bool boarded){
+ if(!w||!w->core||(profile!=1&&profile!=2))return false;
+ unsigned route=profile==1?6:3,x=profile==1?20:25;char hash[65];hex(w->digest,hash);
+ if(strcmp(hash,pc_profiles[profile-1].rom))return false;
+ struct mCore*c=w->core;uint32_t sb=c->busRead32(c,0x03005008);
+ if(sb<0x02000000u||sb>0x02040000u-0x3d68u||(sb&3)||
+    c->busRead32(c,UB_CB1)!=UB_FIELD_CB1||c->busRead32(c,UB_CB2)!=UB_FIELD_CB2||
+    c->busRead32(c,0x020370b8)||c->busRead16(c,sb)!=x||
+    c->busRead16(c,sb+2)!=(boarded?13:14)||c->busRead8(c,sb+4)!=3||c->busRead8(c,sb+5)!=0||
+    (!!w->device.tardis_inside)!=boarded||native_tardis_oam(w,route)<0)return false;
+ size_t fn=0;const uint8_t*fl=c->getMemoryBlock(c,15,&fn);unsigned slots[14];uint32_t gen;
+ if(!fl||fn!=FLASH||!xpg_bank(fl,profile==1?xpg_rr:xpg_gg,slots,&gen))return false;
+ const uint8_t*saved=fl+slots[1];unsigned sx=xpg16(saved);
+ return (sx==x||(profile==1&&boarded&&sx==x+1))&&xpg16(saved+2)==14&&saved[4]==3&&!saved[5];
+}
+static bool pc_copy_snapshot(struct World*w,uint8_t*out,size_t n){
+ if(!w||!w->core||!out||n!=XGBA_PC_SNAPSHOT_BYTES)return false;
+ struct mCore*c=w->core;size_t en=0,in=0,fn=0;
+ const uint8_t*ew=c->getMemoryBlock(c,2,&en),*iw=c->getMemoryBlock(c,3,&in),*fl=c->getMemoryBlock(c,15,&fn);
+ if(!ew||!iw||!fl||en!=XGBA_PC_EW||in!=XGBA_PC_IW||fn!=FLASH)return false;
+ memcpy(out,ew,en);out+=en;memcpy(out,iw,in);out+=in;memcpy(out,fl,fn);out+=fn;
+ for(unsigned i=0;i<W*H;i++)rgb(w->lcd[i],out+3*i);
+ return true;
+}
+static bool pc_portal_event_ready(struct Session*s,const struct XgbaTardisRequest*r){
+ if(!s||!r||!s->pc_owned||!s->pc_portal||!s->pc_saved||s->pc_cold||s->sealed||s->pc.staged||
+    s->pc.event.state==XGBA_PC_ARMED||pc_blocked(s)||r->target==s->active||
+    (r->target!=3&&r->target!=6)||(s->active!=3&&s->active!=6)||
+    !(ready(s)&(1u<<r->target))||r->generation!=s->generation||
+    memcmp(r->source_sha256,s->world[s->active].digest,32))return false;
+ unsigned src=s->active==6?1:2,dst=r->target==6?1:2;
+ if(!pc_portal_field(s->world+s->active,src,true)||!pc_portal_field(s->world+r->target,dst,true))return false;
+ size_t n=0;const uint8_t*fl=s->world[s->active].core->getMemoryBlock(s->world[s->active].core,15,&n);uint8_t sha[32];
+ if(!fl||n!=FLASH)return false;
+ XgbaProviderSha256(fl,n,sha);if(memcmp(sha,s->pc_saved_sha,32))return false;
+ s->pc.event=(struct XgbaPcEvent){XGBA_PC_PORTAL_READY,s->active,src,s->generation,(uint16_t)r->target,0};
+ XgbaTardisDisarm(&s->world[s->active].device);return true;
+}
 static bool pc_flash_generation(unsigned profile,const uint8_t*flash,uint32_t *generation){
  unsigned slots[14];
  return (profile==1||profile==2)&&flash&&xpg_bank(flash,profile==1?xpg_rr:xpg_gg,slots,generation);
@@ -1164,7 +1207,13 @@ static void advance(struct Session *s,unsigned keys,unsigned frames){
   }
   if(route_request&&s->pc.event.state==XGBA_PC_ARMED){s->pc.event.state=XGBA_PC_REFUSED;s->sealed=true;puts("RESIDENT PC HANDOFF conflicting travel refused");return;}
   if(!route_request)continue;
-  if(s->pc_owned){s->sealed=true;puts("SHARED PC OWNER route adapter not enabled; legacy travel refused");return;}
+  if(s->pc_owned){
+   struct XgbaTardisRequest duplicate={0};
+   if(XgbaTardisTake(&w->device,&duplicate)||!pc_portal_event_ready(s,&request)){
+    s->sealed=true;puts("SHARED PC OWNER portal request refused; no native writes");
+   }else puts("SHARED PC OWNER portal request frozen; paired canonical stage required");
+   return;
+  }
   need(request.target>0&&request.target<=N&&(ready(s)&(1u<<request.target))&&
        request.generation==s->generation&&!memcmp(request.source_sha256,w->digest,32),"native route request did not match active session");
   struct XgbaTardisRequest duplicate={0};
@@ -1756,12 +1805,12 @@ static bool pc_cold_inputs(const uint8_t*rr,size_t rn,const uint8_t*gg,size_t gn
  XgbaProviderSha256(gg,gn,sha);hex(sha,hash);if(strcmp(hash,pc_profiles[1].rom))return false;
  return pc_flash_generation(1,rf,&gen)&&pc_flash_generation(2,gf,&gen);
 }
-struct XgbaVisual *xgba_resident_pc_open(const uint8_t*rr,size_t rn,const uint8_t*gg,size_t gn,const uint8_t*rf,size_t rfn,const uint8_t*gf,size_t gfn,unsigned active,char*error,size_t cap){
+static struct XgbaVisual *pc_open_mode(const uint8_t*rr,size_t rn,const uint8_t*gg,size_t gn,const uint8_t*rf,size_t rfn,const uint8_t*gf,size_t gfn,unsigned active,char*error,size_t cap,bool portal){
  if(error&&cap)*error=0;
  if(!pc_cold_inputs(rr,rn,gg,gn,rf,rfn,gf,gfn,active)){if(error&&cap)snprintf(error,cap,"exact paired selector inputs refused");return NULL;}
  if(atomic_flag_test_and_set(&api_busy))return NULL;
  struct Session*s=calloc(1,sizeof(*s));if(!s){atomic_flag_clear(&api_busy);return NULL;}
- s->configured=(1u<<6)|(1u<<3);s->pc_owned=true;s->pc_cold=true;s->seamless=true;
+ s->configured=(1u<<6)|(1u<<3);s->pc_owned=true;s->pc_cold=true;s->seamless=true;s->pc_portal=portal;s->object_warp=s->inside_warp=portal;
  jmp_buf trap;visual_error=error;visual_error_cap=cap;visual_trap=&trap;
  if(setjmp(trap)){visual_trap=NULL;visual_dispose(s);return NULL;}
  mLogSetDefaultLogger(&logger);
@@ -1770,12 +1819,32 @@ struct XgbaVisual *xgba_resident_pc_open(const uint8_t*rr,size_t rn,const uint8_
   w->rom=malloc(rn);w->flash=malloc(FLASH);need(w->rom&&w->flash,"paired core allocation");
   memcpy(w->rom,i==1?rr:gg,rn);memcpy(w->flash,i==1?rf:gf,FLASH);w->flash_size=FLASH;
   XgbaProviderSha256(w->rom,rn,w->digest);mount(w,id);
-  need(pc_cold_warm(w,i),"paired native Continue did not reach exact safe field");
+  if(!portal)need(pc_cold_warm(w,i),"paired native Continue did not reach exact safe field");
+  else{
+   w->core->rtc.override=RTC_FIXED;w->core->rtc.value=1797991200000LL;
+   if(i==1){static const unsigned keys[]={0,8,0,1,0,1,0,1,0,1,0},frames[]={900,15,60,8,140,12,75,10,155,10,395};
+    for(unsigned j=0;j<sizeof keys/sizeof *keys;j++)hidden_frames(w,keys[j],frames[j]);}
+   else{hidden_frames(w,0,300);hidden_frames(w,8,1);hidden_frames(w,0,30);hidden_frames(w,1,1);hidden_frames(w,0,24);hidden_frames(w,0,180);
+    for(unsigned j=0;j<8;j++){hidden_frames(w,1,1);hidden_frames(w,0,24);}hidden_frames(w,0,600);
+    for(unsigned j=0;j<12;j++){hidden_frames(w,1,1);hidden_frames(w,0,24);}hidden_frames(w,0,600);
+    for(unsigned j=0;j<6;j++){hidden_frames(w,2,1);hidden_frames(w,0,24);}hidden_frames(w,0,100);}
+   need(pc_portal_field(w,i,false),"paired portal native Continue did not reach exact Pallet field");
+   w->device.tardis_walk_enabled=1;w->device.tardis_walk_phase=1;
+   if(id!=active){hidden_frames(w,64,8);hidden_frames(w,0,30);
+    for(unsigned j=0;j<6&&!w->device.tardis_inside;j++){hidden_frames(w,1,1);hidden_frames(w,0,120);}
+    need(pc_portal_field(w,i,true),"dormant native boarding refused");}
+  }
   w->warmed=true;
  }
  activate(s,active);
  s->pc.event=(struct XgbaPcEvent){XGBA_PC_RECOVERY_READY,active,pc_profile(s),s->generation,0,0};
  visual_trap=NULL;api_session=s;return (struct XgbaVisual*)s;
+}
+struct XgbaVisual *xgba_resident_pc_open(const uint8_t*rr,size_t rn,const uint8_t*gg,size_t gn,const uint8_t*rf,size_t rfn,const uint8_t*gf,size_t gfn,unsigned active,char*error,size_t cap){
+ return pc_open_mode(rr,rn,gg,gn,rf,rfn,gf,gfn,active,error,cap,false);
+}
+struct XgbaVisual *xgba_resident_pc_open_portal(const uint8_t*rr,size_t rn,const uint8_t*gg,size_t gn,const uint8_t*rf,size_t rfn,const uint8_t*gf,size_t gfn,unsigned active,char*error,size_t cap){
+ return pc_open_mode(rr,rn,gg,gn,rf,rfn,gf,gfn,active,error,cap,true);
 }
 static bool pc_recover_event(struct Session*s,const struct XgbaPcEvent*e){
  return s&&e&&s->pc_cold&&s->pc_owned&&!s->pc_saved&&!s->sealed&&!s->visual_route&&!s->bridge&&!s->checkpoint&&
@@ -1788,7 +1857,7 @@ bool xgba_resident_pc_recovery_snapshot(struct XgbaVisual*session,const struct X
  unsigned profile=route==6?1:2;struct World*w=s->world+route;
  struct mCore*c=w->core;const struct PcProfile*p=pc_profiles+profile-1;
  char hash[65];hex(w->digest,hash);
- if(strcmp(hash,p->rom)||!pc_field(w,p)||!pc_lcd(w,W,H,p->field)||c->busRead32(c,0x020370b8))return false;
+ if(strcmp(hash,p->rom)||(s->pc_portal?!pc_portal_field(w,profile,route!=s->active):(!pc_field(w,p)||!pc_lcd(w,W,H,p->field)))||c->busRead32(c,0x020370b8))return false;
  size_t en=0,in=0,fn=0;const uint8_t*ew=c->getMemoryBlock(c,2,&en),*iw=c->getMemoryBlock(c,3,&in),*fl=c->getMemoryBlock(c,15,&fn);
  if(!ew||!iw||!fl||en!=XGBA_PC_EW||in!=XGBA_PC_IW||fn!=FLASH||memcmp(fl,w->flash,FLASH))return false;
  memcpy(out,ew,en);out+=en;memcpy(out,iw,in);out+=in;memcpy(out,fl,fn);out+=fn;
@@ -1803,8 +1872,62 @@ bool xgba_resident_pc_recovery_ack(struct XgbaVisual*session,const struct XgbaPc
   xgba_resident_pc_recovery_snapshot(session,e,3,buf,n)&&!memcmp(gg,buf,n);
  const uint8_t*f=(s->active==6?rr:gg)+XGBA_PC_FLASH_AT;
  if(ok)ok=pc_flash_generation(e->profile,f,&s->pc_saved_native_generation);
- if(ok){XgbaProviderSha256(f,FLASH,s->pc_saved_sha);s->pc_saved=true;s->pc_cold=false;s->pc_save_settle=0;s->pc.event.state=XGBA_PC_IDLE;s->api_release_latch=true;}
+ if(ok){XgbaProviderSha256(f,FLASH,s->pc_saved_sha);s->pc_saved=true;s->pc_cold=false;s->pc_save_settle=0;s->pc.event.state=XGBA_PC_IDLE;s->api_release_latch=true;
+  if(s->pc_portal&&(!ready(s)||!XgbaTardisArm(&s->world[s->active].device,s->world[s->active].digest,ready(s),s->generation))){s->sealed=true;ok=false;}
+ }
  free(buf);return ok;
+}
+static bool pc_portal_match(struct Session*s,const struct XgbaPcEvent*e){
+ if(!s||!e||s->sealed||!s->pc_portal||!s->pc_owned||s->pc_cold||
+    e->state!=XGBA_PC_PORTAL_READY||s->pc.event.state!=e->state||e->route!=s->active||
+    e->profile!=pc_profile(s)||e->generation!=s->generation||e->token!=s->pc.event.token||e->magic||
+    (e->token!=3&&e->token!=6)||e->token==e->route)return false;
+ return pc_portal_field(s->world+e->route,e->profile,true)&&pc_portal_field(s->world+e->token,e->token==6?1:2,true);
+}
+bool xgba_resident_pc_portal_snapshot(struct XgbaVisual*session,const struct XgbaPcEvent*e,unsigned route,uint8_t*out,size_t n){
+ struct Session*s=(struct Session*)session;
+ return s==api_session&&pc_portal_match(s,e)&&(route==e->route||route==e->token)&&pc_copy_snapshot(s->world+route,out,n);
+}
+/* Exact full readback before any write. Independent R119 guard restricts
+ * changed bytes to authenticated native party, PC and approved bag mirrors.
+ * No guest-controlled address/pointer escapes the reviewed byte images. */
+static bool pc_portal_write(struct World*w,const uint8_t*image){
+ struct mCore*c=w->core;size_t en=0,fn=0;uint8_t*ew=c->getMemoryBlock(c,2,&en),*fl=c->getMemoryBlock(c,15,&fn);
+ if(!ew||!fl||en!=XGBA_PC_EW||fn!=FLASH)return false;
+ memcpy(ew,image,en);memcpy(fl,image+XGBA_PC_FLASH_AT,fn);return true;
+}
+static bool pc_portal_pair_exact(struct XgbaVisual*session,const struct XgbaPcEvent*e,const uint8_t*src,const uint8_t*dst,uint8_t*tmp,size_t n){
+ return xgba_resident_pc_portal_snapshot(session,e,e->route,tmp,n)&&!memcmp(tmp,src,n)&&
+        xgba_resident_pc_portal_snapshot(session,e,e->token,tmp,n)&&!memcmp(tmp,dst,n);
+}
+bool xgba_resident_pc_portal_stage(struct XgbaVisual*session,const struct XgbaPcEvent*e,const uint8_t*source,const uint8_t*before,const uint8_t*after,size_t n,uint64_t*id){
+ struct Session*s=(struct Session*)session;
+ if(s!=api_session||!pc_portal_match(s,e)||s->pc.staged||s->pc_serial==UINT64_MAX||!source||!id||
+    !xgba_pc_joint_guard(e->token==6?1:2,before,after,n))return false;
+ uint8_t*tmp=malloc(n);if(!tmp)return false;
+ if(!pc_portal_pair_exact(session,e,source,before,tmp,n)){free(tmp);return false;}
+ struct World*w=s->world+e->token;
+ bool ok=pc_portal_write(w,after)&&pc_portal_pair_exact(session,e,source,after,tmp,n);
+ if(!ok){if(!pc_portal_write(w,before)||!pc_portal_pair_exact(session,e,source,before,tmp,n))s->sealed=true;free(tmp);return false;}
+ free(tmp);s->pc.staged=true;s->pc.stage_id=++s->pc_serial;
+ XgbaProviderSha256(source,n,s->pc.source_sha);XgbaProviderSha256(before,n,s->pc.before_sha);XgbaProviderSha256(after,n,s->pc.after_sha);*id=s->pc.stage_id;return true;
+}
+bool xgba_resident_pc_portal_resolve(struct XgbaVisual*session,const struct XgbaPcEvent*e,uint64_t id,const uint8_t*source,const uint8_t*before,const uint8_t*after,size_t n,bool published){
+ struct Session*s=(struct Session*)session;
+ if(s!=api_session||!pc_portal_match(s,e)||!s->pc.staged||id!=s->pc.stage_id||!source||
+    !xgba_pc_joint_guard(e->token==6?1:2,before,after,n))return false;
+ uint8_t h[32];XgbaProviderSha256(source,n,h);if(memcmp(h,s->pc.source_sha,32))return false;
+ XgbaProviderSha256(before,n,h);if(memcmp(h,s->pc.before_sha,32))return false;
+ XgbaProviderSha256(after,n,h);if(memcmp(h,s->pc.after_sha,32))return false;
+ uint8_t*tmp=malloc(n);if(!tmp)return false;
+ if(!pc_portal_pair_exact(session,e,source,after,tmp,n)){s->sealed=true;free(tmp);return false;}
+ if(!published){bool ok=pc_portal_write(s->world+e->token,before)&&pc_portal_pair_exact(session,e,source,before,tmp,n);
+  s->pc.staged=false;s->sealed=true;free(tmp);return ok;}
+ if(!pc_flash_generation(e->token==6?1:2,after+XGBA_PC_FLASH_AT,&s->pc_saved_native_generation)){s->sealed=true;free(tmp);return false;}
+ XgbaProviderSha256(after+XGBA_PC_FLASH_AT,FLASH,s->pc_saved_sha);s->pc_save_settle=0;
+ s->pending_source=e->route;s->pending_dest=e->token;s->pending_generation=e->generation;
+ s->world[e->route].device.tardis_walk_phase=1;s->warp_samples=0;s->warp_frames=WARP_TOTAL;
+ s->pc.staged=false;s->pc.event.state=XGBA_PC_IDLE;s->api_release_latch=true;free(tmp);return true;
 }
 bool xgba_resident_pc_joint_projection(unsigned profile,const uint8_t*before,const uint8_t*after,size_t n){
  return xgba_pc_joint_guard(profile,before,after,n);

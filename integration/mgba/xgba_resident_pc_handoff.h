@@ -6,7 +6,7 @@
 /* Trusted paused-core handoff. No resume or guest mutation API until one
  * authoritative canonical owner is shared by both TARDIS and PC. */
 enum XgbaPcState { XGBA_PC_DISABLED, XGBA_PC_IDLE, XGBA_PC_ARMED,
- XGBA_PC_READY, XGBA_PC_REFUSED, XGBA_PC_CANCELLED, XGBA_PC_SAVE_READY, XGBA_PC_RECOVERY_READY };
+ XGBA_PC_READY, XGBA_PC_REFUSED, XGBA_PC_CANCELLED, XGBA_PC_SAVE_READY, XGBA_PC_RECOVERY_READY, XGBA_PC_PORTAL_READY };
 struct XgbaPcEvent {
  unsigned state, route, profile;
  uint64_t generation;
@@ -36,4 +36,15 @@ bool xgba_resident_pc_recovery_snapshot(struct XgbaVisual *,const struct XgbaPcE
 bool xgba_resident_pc_recovery_ack(struct XgbaVisual *,const struct XgbaPcEvent *,const uint8_t *rr,const uint8_t *gg,size_t);
 /* Pure full destination byte/alias validation, not route admission. */
 bool xgba_resident_pc_joint_projection(unsigned profile,const uint8_t*before,const uint8_t*after,size_t n);
+/* Private portal-mode opener: exact numeric selector cartridges, ordinary
+ * Pallet saves and an actual native dormant boarding sequence. Never used
+ * by the public visual manifest. PORTAL_READY token is the destination route,
+ * not a PC selector token. Only the trusted owner may stage and resolve. */
+struct XgbaVisual *xgba_resident_pc_open_portal(const uint8_t *,size_t,const uint8_t *,size_t,
+ const uint8_t *,size_t,const uint8_t *,size_t,unsigned,char *,size_t);
+bool xgba_resident_pc_portal_snapshot(struct XgbaVisual *,const struct XgbaPcEvent *,unsigned,uint8_t *,size_t);
+bool xgba_resident_pc_portal_stage(struct XgbaVisual *,const struct XgbaPcEvent *,
+ const uint8_t *source,const uint8_t *before,const uint8_t *after,size_t,uint64_t *);
+bool xgba_resident_pc_portal_resolve(struct XgbaVisual *,const struct XgbaPcEvent *,uint64_t,
+ const uint8_t *source,const uint8_t *before,const uint8_t *after,size_t,bool published);
 #endif

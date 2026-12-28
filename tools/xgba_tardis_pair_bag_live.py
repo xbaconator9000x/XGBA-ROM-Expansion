@@ -59,8 +59,9 @@ def portal_coords(world,native,saved):
     require(native==(x,13,3,0) and saved in anchors,
             'native portal position/map differs: '+str((native,saved)))
 
-def live_read(world,donor,raw,snapshot,*,portal=False,allow_rr_held=False,allow_pc_selector=False):
+def live_read(world,donor,raw,snapshot,*,portal=False,allow_rr_held=False,allow_pc_selector=False,allow_selector_portal=False):
     adapter=region(world);s=parse_snapshot(snapshot)
+    require(not allow_selector_portal or (portal and allow_pc_selector),'explicit paired selector portal required')
     # Original exact donor or the independently pinned resident pair builds.
     # Exact R71 guarded evolution cart shares this reviewed native pocket ABI.
     # Existing party bridge still independently requires its explicit R67 pins.
@@ -71,7 +72,7 @@ def live_read(world,donor,raw,snapshot,*,portal=False,allow_rr_held=False,allow_
         # cold PC-context verification, not the old native route adapter.
         from xgba_rr_shared_pc_numeric_request import NUM_CART
         from xgba_ghost_shared_pc_request import CART
-        require(not portal and not allow_rr_held,'selector bag snapshot not a portal')
+        require((not portal or allow_selector_portal) and not allow_rr_held,'selector bag snapshot not a portal')
         require(s.mounted_rom==(NUM_CART if world==RR else CART),'wrong exact PC selector bag cartridge')
     else:
         require(s.mounted_rom in (adapter.PIN,*party.ROM[world],*pc_pins),'unreviewed mounted game')
@@ -106,14 +107,14 @@ class LivePlan:
         require(len(self.changes)<=MAX_PLAN,'native plan exceeds cap')
         return b'XGBP'+bytes.fromhex(self.old_flash_sha)+bytes.fromhex(self.new_flash_sha)+bytes.fromhex(self.snapshot_sha)+struct.pack('<I',len(self.changes))+b''.join(struct.pack('<IBBxx',*row) for row in self.changes)
 
-def plan(world,donor,old,ledger,snapshot,*,expected_sha,expected_save_generation,portal=False,allow_rr_held=False,allow_pc_selector=False):
+def plan(world,donor,old,ledger,snapshot,*,expected_sha,expected_save_generation,portal=False,allow_rr_held=False,allow_pc_selector=False,allow_selector_portal=False):
     """Return the staged bag-only Flash and reviewed live bytes.
 
     The whole native pocket arrays must match both saved checkpoint and the
     destination's current live quantities. No local item is moved or changed.
     """
     adapter=region(world)
-    s,g,_,key,fields,before=live_read(world,donor,old,snapshot,portal=portal,allow_rr_held=allow_rr_held,allow_pc_selector=allow_pc_selector)
+    s,g,_,key,fields,before=live_read(world,donor,old,snapshot,portal=portal,allow_rr_held=allow_rr_held,allow_pc_selector=allow_pc_selector,allow_selector_portal=allow_selector_portal)
     new=adapter.rewrite(donor,old,ledger,expected_sha=expected_sha,expected_save_generation=expected_save_generation)
     _,_,_,after=adapter.slots(donor,new)
     changes=[]

@@ -108,10 +108,74 @@ static int cold_admission_guard(void){
  assert(strstr(err,"exact paired selector inputs refused")&&!api_session);
  assert(!xgba_resident_pc_open(cart,XGBA_PC_CART_BYTES,cart,XGBA_PC_CART_BYTES,flash,FLASH,flash,FLASH,6,err,sizeof err));
  assert(strstr(err,"exact paired selector inputs refused")&&!api_session);
+ assert(!xgba_resident_pc_open_portal(cart,XGBA_PC_CART_BYTES,cart,XGBA_PC_CART_BYTES,flash,FLASH,flash,FLASH,6,err,sizeof err));
  assert(!atomic_flag_test_and_set(&api_busy));atomic_flag_clear(&api_busy);
  free(cart);free(flash);puts("PASS actual C cold admission rejects malformed and unreviewed cartridge pairs before core start");return 0;
 }
+/* Original inert native mCore fixture: manufacture only an original blank
+ * 64x64 test object's descriptors and mark the reviewed identity in this
+ * test process. Not a commercial donor, guest-script or ordinary gameplay.
+ * Exercising real C stage/readback/rollback with actual native memory. */
+static void portal_fixture_world(struct World*w,unsigned route,const uint8_t*image){
+ inert_world(w,route,image+XGBA_PC_FLASH_AT);
+ unsigned profile=route==6?1:2;
+ for(unsigned j=0;j<32;j++){unsigned v;assert(sscanf(pc_profiles[profile-1].rom+2*j,"%2x",&v)==1);w->digest[j]=(uint8_t)v;}
+ memcpy(w->device.provider.host.source_sha256,w->digest,32);
+ size_t en=0,in=0;uint8_t*ew=w->core->getMemoryBlock(w->core,2,&en),*iw=w->core->getMemoryBlock(w->core,3,&in);
+ assert(ew&&iw&&en==XGBA_PC_EW&&in==XGBA_PC_IW);
+ memcpy(ew,image,en);memcpy(iw,image+en,in);
+ /* Original blank art in inert ROM; no protected graphical data. */
+ unsigned table=route==6?0xeb1000:0x100000,slot=route==6?239:152;
+ if(route==3){uint32_t p=0x08000000u+table;memcpy(w->rom+0x5f2f4,&p,4);}
+ uint32_t v=0x08120000u;memcpy(w->rom+table+slot*4,&v,4);
+ uint16_t fields[]={2048,64,64};memcpy(w->rom+0x120000+6,fields,6);
+ v=0x08120100u;memcpy(w->rom+0x120000+28,&v,4);v=0x08121000u;memcpy(w->rom+0x120100,&v,4);
+ w->core->busWrite16(w->core,0x04000000,0x40);
+ w->core->busWrite16(w->core,0x07000000,0);
+ w->core->busWrite16(w->core,0x07000002,0xc000);
+ w->core->busWrite16(w->core,0x07000004,0);
+ for(unsigned j=0;j<2048;j+=2)w->core->busWrite16(w->core,0x06010000+j,0);
+ w->device.tardis_walk_enabled=1;w->device.tardis_inside=1;w->device.tardis_walk_phase=1;w->warmed=true;
+ memset(w->lcd,0,W*H*sizeof(mColor));
+ assert(pc_portal_field(w,profile,true));
+}
+static int original_portal_stage(const char*srcfile,const char*dstfile,const char*afterfile){
+ size_t n=XGBA_PC_SNAPSHOT_BYTES;uint8_t*src=input(srcfile,n),*dst=input(dstfile,n),*after=input(afterfile,n),*tmp=malloc(n);
+ assert(src&&dst&&after&&tmp&&xgba_pc_joint_guard(2,dst,after,n));
+ for(unsigned publish=0;publish<2;publish++){
+  struct Session*s=calloc(1,sizeof(*s));assert(s);s->configured=(1u<<3)|(1u<<6);
+  s->active=6;s->generation=1;s->pc_owned=s->pc_portal=s->pc_saved=s->seamless=s->object_warp=s->inside_warp=true;
+  mLogSetDefaultLogger(&logger);portal_fixture_world(s->world+6,6,src);portal_fixture_world(s->world+3,3,dst);
+  api_session=s;atomic_flag_test_and_set(&api_busy);s->pc.event=(struct XgbaPcEvent){XGBA_PC_IDLE,6,1,1,0,0};
+  XgbaProviderSha256(src+XGBA_PC_FLASH_AT,FLASH,s->pc_saved_sha);
+  struct World*w=s->world+6;assert(ready(s)==(1u<<3));assert(XgbaTardisArm(&w->device,w->digest,ready(s),1));
+  w->core->busWrite32(w->core,XGBA_TARDIS_REG_TARGET,3);w->core->busWrite32(w->core,XGBA_TARDIS_REG_COMMAND,1);
+  struct XgbaTardisRequest r={0};assert(XgbaTardisTake(&w->device,&r));
+  struct XgbaTardisRequest stale=r;stale.generation++;assert(!pc_portal_event_ready(s,&stale));
+  assert(pc_portal_event_ready(s,&r)&&pc_blocked(s));
+  struct XgbaPcEvent e=s->pc.event,bad=e;bad.generation++;
+  assert(!xgba_resident_pc_portal_snapshot((struct XgbaVisual*)s,&bad,6,tmp,n));
+  assert(xgba_resident_pc_portal_snapshot((struct XgbaVisual*)s,&e,6,tmp,n));
+  if(memcmp(tmp,src,n)){for(size_t at=0;at<n;at++)if(tmp[at]!=src[at]){fprintf(stderr,"source native fixture differs at %zx actual=%02x expected=%02x\n",at,tmp[at],src[at]);break;}assert(0);}
+  assert(xgba_resident_pc_portal_snapshot((struct XgbaVisual*)s,&e,3,tmp,n)&&!memcmp(tmp,dst,n));
+  uint8_t h0[32],h1[32];state_hash(w,h0);advance(s,1,30);advance(s,0,30);state_hash(w,h1);assert(!memcmp(h0,h1,32));
+  uint64_t id=0;assert(!xgba_resident_pc_portal_stage((struct XgbaVisual*)s,&bad,src,dst,after,n,&id));
+  assert(xgba_resident_pc_portal_stage((struct XgbaVisual*)s,&e,src,dst,after,n,&id)&&id);
+  assert(!xgba_resident_pc_portal_resolve((struct XgbaVisual*)s,&e,id+1,src,dst,after,n,publish));
+  state_hash(w,h1);assert(!memcmp(h0,h1,32));
+  assert(xgba_resident_pc_portal_resolve((struct XgbaVisual*)s,&e,id,src,dst,after,n,publish));
+  assert(!xgba_resident_pc_portal_resolve((struct XgbaVisual*)s,&e,id,src,dst,after,n,publish));
+  assert(pc_copy_snapshot(s->world+3,tmp,n)&&!memcmp(tmp,publish?after:dst,n));
+  assert(pc_copy_snapshot(w,tmp,n)&&!memcmp(tmp,src,n));
+  assert(publish?(s->warp_frames==WARP_TOTAL&&s->pending_dest==3&&!s->sealed):(s->sealed&&!s->warp_frames));
+  xgba_visual_close((struct XgbaVisual*)s);
+ }
+ free(src);free(dst);free(after);free(tmp);
+ puts("PASS actual original inert paired mCores: MMIO request, stale refusal, full frozen snapshot, guarded stage/rollback and one-use published transition scheduling; not commercial guest-script or actual walk-out");
+ return 0;
+}
 int main(int argc,char**argv){
+ if(argc==5&&!strcmp(argv[1],"--original-portal-stage"))return original_portal_stage(argv[2],argv[3],argv[4]);
  if(argc==2&&!strcmp(argv[1],"--cold-admission-guard"))return cold_admission_guard();
  if(argc==4&&!strcmp(argv[1],"--original-save-observer"))return original_save_observer(argv[2],argv[3]);
  if(argc==4&&!strcmp(argv[1],"--original-projection"))return original_projection(argv[2],argv[3]);

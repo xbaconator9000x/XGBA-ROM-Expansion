@@ -80,11 +80,11 @@ class MultiOwner(Checkpoint):
         snapshot=b'XGBS'+bytes.fromhex(digest(c.selector))+bytes.fromhex(digest(flash))+raw[ew+0x5008:ew+0x5010]+raw[ew+0x30f0:ew+0x30f8]+raw[:ew]
         return flash,snapshot
 
-    def verify_bag_snapshot(self,world,raw):
+    def verify_bag_snapshot(self,world,raw,*,portal=False):
         """Authenticate full live pocket arrays before committing a bag owner."""
         if self.shared_bag:
             flash,witness=self._bag_witness(world,raw)
-            live_read(world,self.carts[world].original,flash,witness,allow_pc_selector=True)
+            live_read(world,self.carts[world].original,flash,witness,allow_pc_selector=True,portal=portal,allow_selector_portal=portal)
 
     def _validate(self,s,flashes):
         require(set(flashes)==set(self.carts)=={c.world for c in s.caches},
@@ -235,6 +235,40 @@ class MultiOwner(Checkpoint):
                 raise
             return out,result
 
+    def _joint_candidate(self,s,flashes,bag,dest,page,original_source,original_target,*,portal=False):
+        from xgba_resident_pc_frozen_plan import FrozenSnapshot, RAM, IWRAM, LCD
+        out,new,before,after=self._stage(s,flashes,dest,page)
+        src=s.active;sc,dc=self.carts[src],self.carts[dest]
+        sf=FrozenSnapshot(original_source,sc.selector);df=FrozenSnapshot(original_target,dc.selector)
+        require(sf.flash()==flashes[src] and df.flash()==before.flash,'unreconciled or changed native mirrors')
+        if portal:
+            from xgba_resident_pc_portal import portal_aliases
+            sa=portal_aliases(self,src,sf,boarded=True);da=portal_aliases(self,dest,df,boarded=True)
+        else:
+            sa=self.profiles[src].gate(sf,sc.selector);da=self.profiles[dest].gate(df,dc.selector)
+        require(sf.ram(0x020370b8,4)==df.ram(0x020370b8,4)==bytes(4),'selector token overlaps joint travel')
+        self.verify_bag_snapshot(src,original_source,portal=portal)
+        _,dw=self._bag_witness(dest,original_target)
+        plan(read(self.profiles[src].native,sc.original,sf.flash()),read(self.profiles[src].native,sc.original,sf.flash()),sa,sf.ram(0x02000000,RAM))
+        src_adapter,dst_adapter=region(src),region(dest)
+        bag_next=src_adapter.stage_depart(sc.original,sf.flash(),bag,s.generation,dst_adapter.PROFILE)
+        bag_only,bp=bag_plan(dest,dc.original,before.flash,bag_next,dw,expected_sha=digest(before.flash),
+                           expected_save_generation=before.generation,allow_pc_selector=True,portal=portal,allow_selector_portal=portal)
+        final=dst_adapter.rewrite(dc.original,after.flash,bag_next,expected_sha=digest(after.flash),expected_save_generation=after.generation)
+        require(dst_adapter.capture(dc.original,final)==dst_adapter.capture(dc.original,bag_only),'joint bag projection differs')
+        final_pc=read(self.profiles[dest].native,dc.original,final)
+        require((final_pc.storage,final_pc.party,final_pc.generation)==(after.storage,after.party,after.generation),'bag changed PC or party')
+        delta=compose(plan(before,after,da,df.ram(0x02000000,RAM)),tuple(Change(*c) for c in bp.changes))
+        merged=apply_bytes(delta,df.ram(0x02000000,RAM))
+        projected=merged+original_target[RAM:RAM+IWRAM]+final+original_target[-LCD:]
+        self.verify_bag_snapshot(dest,projected,portal=portal)
+        out=make(dest,out.generation,out.boxes,out.entries,self.bindings,
+                 tuple(replace(c,flash_sha=digest(final)) if c.world==dest else c for c in out.caches))
+        new={**flashes,dest:final}
+        # Prepublication full validation includes dormant local custody.
+        self._validate(out,new);self._validate_bag(out,new,bag_next)
+        return out,new,bag_next,before,final,delta,projected
+
     def travel_joint(self,dest,page,expected_sha,source_peer,dest_peer,*,projection_guard=None):
         """Private paired PC-field handoff with one PC/bag publication.
 
@@ -250,36 +284,11 @@ class MultiOwner(Checkpoint):
         with self._lock():
             s,flashes,sha,bag=self._read_joint()
             require(sha==expected_sha,'stale canonical checkpoint')
-            out,new,before,after=self._stage(s,flashes,dest,page)
-            src=s.active;sc,dc=self.carts[src],self.carts[dest]
             original_source=source_peer.read_snapshot();original_target=dest_peer.read_snapshot()
-            sf=FrozenSnapshot(original_source,sc.selector);df=FrozenSnapshot(original_target,dc.selector)
-            require(sf.flash()==flashes[src] and df.flash()==before.flash,'unreconciled or changed native mirrors')
-            sa=self.profiles[src].gate(sf,sc.selector);da=self.profiles[dest].gate(df,dc.selector)
-            require(sf.ram(0x020370b8,4)==df.ram(0x020370b8,4)==bytes(4),'selector token overlaps joint travel')
-            self.verify_bag_snapshot(src,original_source)
-            _,dw=self._bag_witness(dest,original_target)
-            plan(read(self.profiles[src].native,sc.original,sf.flash()),read(self.profiles[src].native,sc.original,sf.flash()),sa,sf.ram(0x02000000,RAM))
-            src_adapter,dst_adapter=region(src),region(dest)
-            bag_next=src_adapter.stage_depart(sc.original,sf.flash(),bag,s.generation,dst_adapter.PROFILE)
-            bag_only,bp=bag_plan(dest,dc.original,before.flash,bag_next,dw,expected_sha=digest(before.flash),
-                               expected_save_generation=before.generation,allow_pc_selector=True)
-            final=dst_adapter.rewrite(dc.original,after.flash,bag_next,expected_sha=digest(after.flash),expected_save_generation=after.generation)
-            require(dst_adapter.capture(dc.original,final)==dst_adapter.capture(dc.original,bag_only),'joint bag projection differs')
-            final_pc=read(self.profiles[dest].native,dc.original,final)
-            require((final_pc.storage,final_pc.party,final_pc.generation)==(after.storage,after.party,after.generation),'bag changed PC or party')
-            delta=compose(plan(before,after,da,df.ram(0x02000000,RAM)),tuple(Change(*c) for c in bp.changes))
-            merged=apply_bytes(delta,df.ram(0x02000000,RAM))
-            projected=merged+original_target[RAM:RAM+IWRAM]+final+original_target[-LCD:]
-            self.verify_bag_snapshot(dest,projected)
+            out,new,bag_next,before,final,delta,projected=self._joint_candidate(s,flashes,bag,dest,page,original_source,original_target)
             if projection_guard is not None:
                 require(projection_guard(dest,original_target,projected) is True,
                         'native joint destination projection refused')
-            out=make(dest,out.generation,out.boxes,out.entries,self.bindings,
-                     tuple(replace(c,flash_sha=digest(final)) if c.world==dest else c for c in out.caches))
-            new={**flashes,dest:final}
-            # Prepublication full validation includes dormant local custody.
-            self._validate(out,new);self._validate_bag(out,new,bag_next)
             def exact(a,b):return source_peer.read_snapshot()==a and dest_peer.read_snapshot()==b
             require(exact(original_source,original_target),'native peer changed during preflight')
             try:
@@ -301,6 +310,33 @@ class MultiOwner(Checkpoint):
                     require(exact(original_source,original_target),'joint paired rollback readback mismatch')
                 except Exception as exc:raise FatalTravel('joint rollback unsafe; stop both peers') from exc
                 raise
+            return out,bag_next,receipt
+
+    def travel_portal(self,expected_sha,event,adapter):
+        """Single owner publication on a guest-requested frozen native pair.
+        The trusted adapter is the same-thread C ABI, never a guest request
+        payload or direct unrestricted memory accessor. Destination page is
+        its existing logical cache, not a foreign user-controlled index.
+        """
+        from xgba_resident_pc_portal import route_worlds
+        require(self.shared_bag,'regional owner required for portal travel')
+        src,dest=route_worlds(event)
+        with self._lock():
+            s,flashes,sha,bag=self._read_joint()
+            require(sha==expected_sha and s.active==src,'stale portal canonical owner')
+            source,before=adapter.capture(event)
+            out,new,bag_next,_,_,_,after=self._joint_candidate(s,flashes,bag,dest,s.cache(dest).page,source,before,portal=True)
+            sid=adapter.stage(event,source,before,after)
+            try:
+                receipt=self._write_locked(out,new,bag_next)
+            except DurabilityUncertain as exc:
+                raise FatalTravel('portal publication uncertain; both native cores remain frozen') from exc
+            except Exception:
+                try:adapter.resolve(event,sid,source,before,after,False)
+                except Exception as exc:raise FatalTravel('portal rollback refused; stop both peers') from exc
+                raise
+            try:adapter.resolve(event,sid,source,before,after,True)
+            except Exception as exc:raise FatalTravel('portal acknowledgement refused after publication; recover both mirrors') from exc
             return out,bag_next,receipt
 
 class FatalTravel(RuntimeError):pass
