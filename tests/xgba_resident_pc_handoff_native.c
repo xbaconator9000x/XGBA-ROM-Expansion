@@ -99,7 +99,20 @@ static int original_save_observer(const char*a_path,const char*b_path){
  puts("PASS actual two original inert mCores: stable newer native-layout Flash freezes frames, changed same-generation refused, active/dormant serialized states and Flash unchanged");
  return 0;
 }
+/* Actual public C admission rejects unreviewed original cartridges and
+ * malformed sizes before allocating/starting a native game core. */
+static int cold_admission_guard(void){
+ uint8_t*cart=calloc(1,XGBA_PC_CART_BYTES),*flash=calloc(1,FLASH);
+ char err[128]={0};assert(cart&&flash);
+ assert(!xgba_resident_pc_open(cart,1,cart,XGBA_PC_CART_BYTES,flash,FLASH,flash,FLASH,6,err,sizeof err));
+ assert(strstr(err,"exact paired selector inputs refused")&&!api_session);
+ assert(!xgba_resident_pc_open(cart,XGBA_PC_CART_BYTES,cart,XGBA_PC_CART_BYTES,flash,FLASH,flash,FLASH,6,err,sizeof err));
+ assert(strstr(err,"exact paired selector inputs refused")&&!api_session);
+ assert(!atomic_flag_test_and_set(&api_busy));atomic_flag_clear(&api_busy);
+ free(cart);free(flash);puts("PASS actual C cold admission rejects malformed and unreviewed cartridge pairs before core start");return 0;
+}
 int main(int argc,char**argv){
+ if(argc==2&&!strcmp(argv[1],"--cold-admission-guard"))return cold_admission_guard();
  if(argc==4&&!strcmp(argv[1],"--original-save-observer"))return original_save_observer(argv[2],argv[3]);
  if(argc==4&&!strcmp(argv[1],"--original-projection"))return original_projection(argv[2],argv[3]);
  if(argc!=3){fprintf(stderr,"Usage: native-origin-selector private-seed\n");return 2;}

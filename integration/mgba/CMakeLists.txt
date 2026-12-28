@@ -248,6 +248,13 @@ target_compile_definitions(xgba_pc_core_smoke PRIVATE ${_mgba_defs})
 target_include_directories(xgba_pc_core_smoke PRIVATE "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
 target_link_libraries(xgba_pc_core_smoke PRIVATE mgba)
 
+# Trusted desktop paired-owner entry point. The public visual manifest
+# remains unchanged; no fixture-only symbols are included.
+add_library(xgba_resident_pc SHARED EXCLUDE_FROM_ALL xgba_tardis_coordinator.c)
+target_compile_definitions(xgba_resident_pc PRIVATE ${_mgba_defs} XGBA_VISUAL_API=1)
+target_include_directories(xgba_resident_pc PRIVATE "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")
+target_link_libraries(xgba_resident_pc PRIVATE mgba)
+
 add_executable(xgba_resident_pc_handoff_native EXCLUDE_FROM_ALL "${XGBA_ROOT}/tests/xgba_resident_pc_handoff_native.c")
 target_compile_definitions(xgba_resident_pc_handoff_native PRIVATE ${_mgba_defs})
 target_include_directories(xgba_resident_pc_handoff_native PRIVATE "${XGBA_MGBA_CHECKOUT}/include" "${CMAKE_BINARY_DIR}/upstream-mgba/include")

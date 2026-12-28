@@ -22,6 +22,7 @@ SIZE=RAM+IWRAM+FLASH+LCD
 ARMED=2
 READY=3
 SAVE_READY=6
+RECOVERY_READY=7
 PROFILES={RR:(6,1), GG:(3,2)}
 
 @dataclass(frozen=True)
@@ -155,8 +156,107 @@ class ResidentHandoff:
         self._snapshot.restype=ctypes.c_bool
         self._arm=None
         self._last_owner_sha=None
+        self._owned_session=False
+        self._fault=False
+    @classmethod
+    def open_recovered(cls,library,owner):
+        """Cold-mount both exact mirrors from a single durable owner.
+
+        No path is supplied to C and no private save is exported. The
+        native boot can refuse unsupported saved locations. Both peers
+        stay frozen until the host has re-read their entire snapshots.
+        """
+        require(isinstance(owner,MultiOwner),'multi-world canonical owner required')
+        state,flashes,sha=owner.recover()
+        op=library.xgba_resident_pc_open
+        close=library.xgba_visual_close
+        op.argtypes=[ctypes.c_char_p,ctypes.c_size_t]*4+[ctypes.c_uint,ctypes.c_char_p,ctypes.c_size_t]
+        op.restype=ctypes.c_void_p
+        close.argtypes=[ctypes.c_void_p];close.restype=None
+        r,g=owner.carts[RR].selector,owner.carts[GG].selector
+        error=ctypes.create_string_buffer(256)
+        session=op(r,len(r),g,len(g),flashes[RR],len(flashes[RR]),flashes[GG],len(flashes[GG]),
+                   PROFILES[state.active][0],error,len(error))
+        require(session,'paired native cold open refused: '+error.value.decode(errors='replace'))
+        try:
+            host=cls(library,session,owner)
+            host.recover_pair(sha)
+            host._owned_session=True
+            return host
+        except BaseException:
+            close(session)
+            raise
+
+    def recover_pair(self,expected_sha):
+        """Verify the frozen native cold pair, then acknowledge once.
+
+        The lock prevents a second owner publisher from changing the
+        receipt during validation and acknowledgement.
+        """
+        require(get_ident()==self._thread and self._arm is None and self._prepared is None
+                and self._last_owner_sha is None,'resident already initialized or wrong thread')
+        ce=self._current();event=ce.value()
+        require(event.state==RECOVERY_READY and not event.token and not event.magic,'native cold pair not frozen')
+        snap=self._library.xgba_resident_pc_recovery_snapshot
+        ack=self._library.xgba_resident_pc_recovery_ack
+        ptr=ctypes.POINTER(ctypes.c_uint8);ep=ctypes.POINTER(_CEvent)
+        snap.argtypes=[ctypes.c_void_p,ep,ctypes.c_uint,ptr,ctypes.c_size_t];snap.restype=ctypes.c_bool
+        ack.argtypes=[ctypes.c_void_p,ep,ptr,ptr,ctypes.c_size_t];ack.restype=ctypes.c_bool
+        with self._owner._lock():
+            state,flashes,sha=self._owner._read()
+            require(sha==expected_sha,'stale cold canonical owner')
+            _route(state,event)
+            pair={}
+            for world in (RR,GG):
+                c=self._owner.carts[world];p=self._owner.profiles[world]
+                raw=(ctypes.c_uint8*SIZE)()
+                require(snap(self._session,ctypes.byref(ce),PROFILES[world][0],raw,SIZE)
+                        and self._current().value()==event,'cold native snapshot refused or changed')
+                frozen=FrozenSnapshot(bytes(raw),c.selector)
+                require(frozen.flash()==flashes[world],'cold native mirror differs from owner')
+                require(frozen.ram(0x020370b8,4)==bytes(4),'cold native selector token present')
+                native=read(p.native,c.original,frozen.flash())
+                live_plan(native,native,p.gate(frozen,c.selector),frozen.ram(BASE,RAM))
+                pair[world]=raw
+            require(self._current().value()==event and
+                    ack(self._session,ctypes.byref(ce),pair[RR],pair[GG],SIZE),
+                    'cold pair acknowledgement refused; do not resume')
+            self._last_owner_sha=sha
+            return sha
+
+    def step_recovered(self,keys=0,frames=1):
+        """Drive only through the trusted owner, polling each released frame.
+
+        Stop the batch at a committed PC/Save event so held input cannot
+        cross it. A fault never silently advances native state again.
+        Returns the latest native ARGB framebuffer, frame count and receipt.
+        """
+        require(get_ident()==self._thread and self._owned_session and self._session
+                and not self._fault,'cold resident host closed, faulted or wrong thread')
+        require(type(keys)==int and 0<=keys<=0x3ff and type(frames)==int and 1<=frames<=3600,'invalid native input')
+        step=self._library.xgba_visual_step
+        step.argtypes=[ctypes.c_void_p,ctypes.c_uint,ctypes.c_uint,ctypes.POINTER(ctypes.c_uint32),ctypes.c_char_p,ctypes.c_size_t]
+        step.restype=ctypes.c_int
+        pixels=(ctypes.c_uint32*(240*160))();error=ctypes.create_string_buffer(256)
+        try:
+            for i in range(frames):
+                route=step(self._session,keys,1,pixels,error,len(error))
+                require(route==self._current().route and route in (3,6),'native frame refused: '+error.value.decode(errors='replace'))
+                p=self.poll()
+                if p is not None:return bytes(pixels),i+1,self.commit(p)
+            return bytes(pixels),frames,None
+        except BaseException:
+            self._fault=True
+            raise
+
+    def close_recovered(self):
+        require(get_ident()==self._thread and self._owned_session,'not an owned cold resident session')
+        if self._session:
+            self._library.xgba_visual_close(self._session)
+            self._session=None
+
     def _current(self):
-        require(get_ident()==self._thread,'wrong resident owner thread')
+        require(get_ident()==self._thread and self._session,'closed or wrong resident owner thread')
         event=_CEvent()
         require(self._event(self._session,ctypes.byref(event)),'native event unavailable')
         return event

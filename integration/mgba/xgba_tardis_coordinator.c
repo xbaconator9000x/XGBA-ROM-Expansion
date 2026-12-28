@@ -110,7 +110,7 @@ struct World {
  bool entered,gated,warmed,initialized;
 };
 struct PcLatch {struct XgbaPcEvent event;unsigned age,zero;bool staged;uint64_t stage_id;uint8_t before_sha[32],after_sha[32];};
-struct Session {struct World world[N+1];struct PcLatch pc;uint32_t configured;unsigned active;uint64_t generation,pc_serial;bool pc_owned,pc_saved;uint8_t pc_saved_sha[32],pc_save_seen_sha[32];uint32_t pc_saved_native_generation;unsigned pc_save_settle;
+struct Session {struct World world[N+1];struct PcLatch pc;uint32_t configured;unsigned active;uint64_t generation,pc_serial;bool pc_owned,pc_saved,pc_cold;uint8_t pc_saved_sha[32],pc_save_seen_sha[32];uint32_t pc_saved_native_generation;unsigned pc_save_settle;
  const char *bridge,*bag_donor[8],*joint_receipts;char work[64];bool api_release_latch,visual_route,johto_three,johto_start,checkpoint,sealed,seamless,resume_proof,pair_proof,mixed_proof,hns_mixed,ee_mixed,ub_mixed,od_mixed,pair_bag,pair_joint,trainer_joint,held_joint,object_warp,inside_warp,exiting;unsigned exit_frames;unsigned warp_frames,pending_dest,pending_source;uint64_t pending_generation;uint8_t checkpoint_sha[32];uint8_t *warp_audio;FILE *warp_pcm;size_t warp_samples;};
 
 /* The CLI and in-process visual pilot share one exact identity table. */
@@ -252,7 +252,7 @@ static uint32_t ready(const struct Session *s){
  }
  else if(s->pair_proof)mask&=(s->world[3].warmed||s->world[3].entered?(1u<<3):0)|(s->world[6].warmed||s->world[6].entered?(1u<<6):0);
  else if(s->seamless)mask&=(s->world[7].entered||!s->resume_proof?(1u<<7):0)|(s->world[4].warmed?(1u<<4):0)|(s->world[1].warmed?(1u<<1):0)|(s->world[2].warmed?(1u<<2):0)|(s->world[5].warmed?(1u<<5):0);
- return s->sealed||s->pc_owned||s->pc.event.state==XGBA_PC_READY||s->pc.event.state==XGBA_PC_REFUSED||s->pc.event.state==XGBA_PC_SAVE_READY?0:mask;
+ return s->sealed||s->pc_owned||s->pc.event.state==XGBA_PC_READY||s->pc.event.state==XGBA_PC_REFUSED||s->pc.event.state==XGBA_PC_SAVE_READY||s->pc.event.state==XGBA_PC_RECOVERY_READY?0:mask;
 }
 static void activate(struct Session *s,unsigned id){
  s->active=id;struct World *w=s->world+id;++s->generation;memset(&s->pc,0,sizeof(s->pc));s->pc.event.route=id;s->pc.event.generation=s->generation;
@@ -1046,7 +1046,7 @@ static const struct PcProfile {unsigned route;const char *rom,*field,*panel;uint
 };
 static void rgb(mColor value,unsigned char c[3]);
 static bool pc_blocked(const struct Session*s){
- return s->pc.event.state==XGBA_PC_READY||s->pc.event.state==XGBA_PC_REFUSED||s->pc.event.state==XGBA_PC_SAVE_READY;
+ return s->pc.event.state==XGBA_PC_READY||s->pc.event.state==XGBA_PC_REFUSED||s->pc.event.state==XGBA_PC_SAVE_READY||s->pc.event.state==XGBA_PC_RECOVERY_READY;
 }
 static unsigned pc_profile(const struct Session*s){
  char digest[65];hex(s->world[s->active].digest,digest);
@@ -1735,6 +1735,75 @@ bool xgba_visual_pc_save_ack(struct XgbaVisual*session,const struct XgbaPcEvent*
  bool ok=pc_snapshot(s,e,cur,n)&&!memcmp(cur,raw,n)&&pc_flash_generation(e->profile,raw+XGBA_PC_FLASH_AT,&gen)&&gen>s->pc_saved_native_generation;
  if(ok){XgbaProviderSha256(raw+XGBA_PC_FLASH_AT,FLASH,s->pc_saved_sha);s->pc_saved_native_generation=gen;s->pc_save_settle=0;s->pc.event.state=XGBA_PC_IDLE;s->api_release_latch=true;}
  free(cur);return ok;
+}
+/* Initial cold Continue uses the previously reviewed native button
+ * sequence, not a savestate, guessed callback write or new game. */
+static bool pc_cold_warm(struct World*w,unsigned profile){
+ static const unsigned keys[]={0,8,0,1,0,1,0,1,0,1,0};
+ static const unsigned frames[]={900,15,60,8,140,12,75,10,155,10,395};
+ for(unsigned i=0;i<sizeof keys/sizeof *keys;i++)hidden_frames(w,keys[i],frames[i]);
+ if(profile==2){hidden_frames(w,2,8);hidden_frames(w,0,100);hidden_frames(w,2,8);hidden_frames(w,0,100);hidden_frames(w,2,8);hidden_frames(w,0,720);}
+ const struct PcProfile*p=pc_profiles+profile-1;size_t n=0;
+ const uint8_t *fl=w->core->getMemoryBlock(w->core,15,&n);
+ return pc_field(w,p)&&pc_lcd(w,W,H,p->field)&&!w->core->busRead32(w->core,0x020370b8)&&
+        fl&&n==FLASH&&!memcmp(fl,w->flash,FLASH);
+}
+static bool pc_cold_inputs(const uint8_t*rr,size_t rn,const uint8_t*gg,size_t gn,const uint8_t*rf,size_t rfn,const uint8_t*gf,size_t gfn,unsigned active){
+ if(!rr||!gg||!rf||!gf||rn!=XGBA_PC_CART_BYTES||gn!=rn||rfn!=FLASH||gfn!=FLASH||(active!=6&&active!=3))return false;
+ uint8_t sha[32];char hash[65];uint32_t gen;
+ XgbaProviderSha256(rr,rn,sha);hex(sha,hash);if(strcmp(hash,pc_profiles[0].rom))return false;
+ XgbaProviderSha256(gg,gn,sha);hex(sha,hash);if(strcmp(hash,pc_profiles[1].rom))return false;
+ return pc_flash_generation(1,rf,&gen)&&pc_flash_generation(2,gf,&gen);
+}
+struct XgbaVisual *xgba_resident_pc_open(const uint8_t*rr,size_t rn,const uint8_t*gg,size_t gn,const uint8_t*rf,size_t rfn,const uint8_t*gf,size_t gfn,unsigned active,char*error,size_t cap){
+ if(error&&cap)*error=0;
+ if(!pc_cold_inputs(rr,rn,gg,gn,rf,rfn,gf,gfn,active)){if(error&&cap)snprintf(error,cap,"exact paired selector inputs refused");return NULL;}
+ if(atomic_flag_test_and_set(&api_busy))return NULL;
+ struct Session*s=calloc(1,sizeof(*s));if(!s){atomic_flag_clear(&api_busy);return NULL;}
+ s->configured=(1u<<6)|(1u<<3);s->pc_owned=true;s->pc_cold=true;s->seamless=true;
+ jmp_buf trap;visual_error=error;visual_error_cap=cap;visual_trap=&trap;
+ if(setjmp(trap)){visual_trap=NULL;visual_dispose(s);return NULL;}
+ mLogSetDefaultLogger(&logger);
+ for(unsigned i=1;i<=2;i++){
+  unsigned id=pc_profiles[i-1].route;struct World*w=s->world+id;
+  w->rom=malloc(rn);w->flash=malloc(FLASH);need(w->rom&&w->flash,"paired core allocation");
+  memcpy(w->rom,i==1?rr:gg,rn);memcpy(w->flash,i==1?rf:gf,FLASH);w->flash_size=FLASH;
+  XgbaProviderSha256(w->rom,rn,w->digest);mount(w,id);
+  need(pc_cold_warm(w,i),"paired native Continue did not reach exact safe field");
+  w->warmed=true;
+ }
+ activate(s,active);
+ s->pc.event=(struct XgbaPcEvent){XGBA_PC_RECOVERY_READY,active,pc_profile(s),s->generation,0,0};
+ visual_trap=NULL;api_session=s;return (struct XgbaVisual*)s;
+}
+static bool pc_recover_event(struct Session*s,const struct XgbaPcEvent*e){
+ return s&&e&&s->pc_cold&&s->pc_owned&&!s->pc_saved&&!s->sealed&&!s->visual_route&&!s->bridge&&!s->checkpoint&&
+  e->state==XGBA_PC_RECOVERY_READY&&s->pc.event.state==e->state&&e->route==s->active&&e->profile==pc_profile(s)&&
+  e->generation==s->generation&&!e->token&&!e->magic;
+}
+bool xgba_resident_pc_recovery_snapshot(struct XgbaVisual*session,const struct XgbaPcEvent*e,unsigned route,uint8_t*out,size_t n){
+ struct Session*s=(struct Session*)session;
+ if(s!=api_session||!pc_recover_event(s,e)||!out||n!=XGBA_PC_SNAPSHOT_BYTES||(route!=6&&route!=3))return false;
+ unsigned profile=route==6?1:2;struct World*w=s->world+route;
+ struct mCore*c=w->core;const struct PcProfile*p=pc_profiles+profile-1;
+ char hash[65];hex(w->digest,hash);
+ if(strcmp(hash,p->rom)||!pc_field(w,p)||!pc_lcd(w,W,H,p->field)||c->busRead32(c,0x020370b8))return false;
+ size_t en=0,in=0,fn=0;const uint8_t*ew=c->getMemoryBlock(c,2,&en),*iw=c->getMemoryBlock(c,3,&in),*fl=c->getMemoryBlock(c,15,&fn);
+ if(!ew||!iw||!fl||en!=XGBA_PC_EW||in!=XGBA_PC_IW||fn!=FLASH||memcmp(fl,w->flash,FLASH))return false;
+ memcpy(out,ew,en);out+=en;memcpy(out,iw,in);out+=in;memcpy(out,fl,fn);out+=fn;
+ for(unsigned i=0;i<W*H;i++)rgb(w->lcd[i],out+3*i);
+ return true;
+}
+bool xgba_resident_pc_recovery_ack(struct XgbaVisual*session,const struct XgbaPcEvent*e,const uint8_t*rr,const uint8_t*gg,size_t n){
+ struct Session*s=(struct Session*)session;
+ if(s!=api_session||!pc_recover_event(s,e)||!rr||!gg||n!=XGBA_PC_SNAPSHOT_BYTES)return false;
+ uint8_t *buf=malloc(n);if(!buf)return false;
+ bool ok=xgba_resident_pc_recovery_snapshot(session,e,6,buf,n)&&!memcmp(rr,buf,n)&&
+  xgba_resident_pc_recovery_snapshot(session,e,3,buf,n)&&!memcmp(gg,buf,n);
+ const uint8_t*f=(s->active==6?rr:gg)+XGBA_PC_FLASH_AT;
+ if(ok)ok=pc_flash_generation(e->profile,f,&s->pc_saved_native_generation);
+ if(ok){XgbaProviderSha256(f,FLASH,s->pc_saved_sha);s->pc_saved=true;s->pc_cold=false;s->pc_save_settle=0;s->pc.event.state=XGBA_PC_IDLE;s->api_release_latch=true;}
+ free(buf);return ok;
 }
 void xgba_visual_close(struct XgbaVisual*session){if(session&&(struct Session*)session==api_session)visual_dispose(api_session);}
 #endif

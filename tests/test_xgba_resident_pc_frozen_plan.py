@@ -74,6 +74,37 @@ void set_event(unsigned state,unsigned route,unsigned profile,uint64_t gen,uint1
  now=(struct XgbaPcEvent){state,route,profile,gen,token,magic};
 }
 void set_raw(const uint8_t *p){memcpy(raw,p,sizeof raw);}
+static uint8_t cold_rr[XGBA_PC_SNAPSHOT_BYTES],cold_gg[XGBA_PC_SNAPSHOT_BYTES];
+static unsigned closed;
+void set_cold_pair(const uint8_t*r,const uint8_t*g){memcpy(cold_rr,r,sizeof cold_rr);memcpy(cold_gg,g,sizeof cold_gg);}
+unsigned closed_count(void){return closed;}
+struct XgbaVisual *xgba_resident_pc_open(const uint8_t*r,size_t rn,const uint8_t*g,size_t gn,const uint8_t*rf,size_t rfn,const uint8_t*gf,size_t gfn,unsigned active,char*err,size_t cap){
+ (void)err;(void)cap;
+ if(!r||!g||!rn||!gn||rfn!=XGBA_PC_FLASH||gfn!=rfn||(active!=6&&active!=3)||
+    memcmp(rf,cold_rr+XGBA_PC_FLASH_AT,rfn)||memcmp(gf,cold_gg+XGBA_PC_FLASH_AT,gfn))return NULL;
+ now=(struct XgbaPcEvent){XGBA_PC_RECOVERY_READY,active,active==6?1:2,1,0,0};
+ return (struct XgbaVisual*)(uintptr_t)1;
+}
+void xgba_visual_close(struct XgbaVisual*s){if(s)++closed;}
+static unsigned frames_step;
+static bool fail_step;
+unsigned step_count(void){return frames_step;}
+void fail_next_step(void){fail_step=true;}
+int xgba_visual_step(struct XgbaVisual*s,unsigned keys,unsigned n,uint32_t*out,char*err,size_t cap){
+ (void)keys;(void)err;(void)cap;
+ if(!s||n!=1||!out||fail_step)return -1;
+ ++frames_step;out[0]=0xffaabbcc;return now.route;
+}
+
+bool xgba_resident_pc_recovery_snapshot(struct XgbaVisual*s,const struct XgbaPcEvent*e,unsigned route,uint8_t*out,size_t n){
+ if(!s||!e||e->state!=XGBA_PC_RECOVERY_READY||now.state!=e->state||n!=sizeof raw||(route!=6&&route!=3))return false;
+ memcpy(out,route==6?cold_rr:cold_gg,n);return true;
+}
+bool xgba_resident_pc_recovery_ack(struct XgbaVisual*s,const struct XgbaPcEvent*e,const uint8_t*r,const uint8_t*g,size_t n){
+ if(!s||!e||now.state!=XGBA_PC_RECOVERY_READY||n!=sizeof raw||memcmp(r,cold_rr,n)||memcmp(g,cold_gg,n)||fail_ack)return false;
+ now.state=XGBA_PC_IDLE;return true;
+}
+
 bool xgba_visual_pc_event(struct XgbaVisual *s,struct XgbaPcEvent *out){if(!s||!out)return false;*out=now;return true;}
 bool xgba_visual_pc_snapshot(struct XgbaVisual *s,const struct XgbaPcEvent *e,uint8_t *out,size_t n){
  if(!s||!e||!out||e->state!=now.state||(e->state!=XGBA_PC_READY&&e->state!=XGBA_PC_SAVE_READY)||e->route!=now.route||e->profile!=now.profile||e->generation!=now.generation||e->token!=now.token||e->magic!=now.magic||n!=sizeof raw)return false;
@@ -124,6 +155,55 @@ bool xgba_visual_pc_save_ack(struct XgbaVisual*s,const struct XgbaPcEvent*e,cons
         self.assertEqual(f[GG],self.flashes[GG])
         self.assertIsNone(host.poll())
         with self.assertRaisesRegex(ValueError,'stale'):host.commit(p)
+
+    def cold_fixture(self,corrupt=None):
+        lib,_,_,_=self.native_fixture()
+        rr_raw=bytearray(self.raw(self.rr,0,FIELD_COORDS));rr_raw[0x370b8:0x370bc]=bytes(4)
+        gg_raw=bytearray(self.raw(self.gg,0,gg.COORDS));gg_raw[0x370b8:0x370bc]=bytes(4)
+        if corrupt is not None:gg_raw[corrupt]^=1
+        ptr=ctypes.POINTER(ctypes.c_uint8)
+        lib.set_cold_pair.argtypes=[ptr,ptr]
+        lib.set_cold_pair((ctypes.c_uint8*SIZE).from_buffer_copy(rr_raw),(ctypes.c_uint8*SIZE).from_buffer_copy(gg_raw))
+        return lib
+
+    def test_cold_open_recovers_both_exact_native_mirrors(self):
+        lib=self.cold_fixture()
+        host=ResidentHandoff.open_recovered(lib,self.o)
+        self.assertEqual(host._last_owner_sha,self.h)
+        self.assertEqual(host._current().state,1)
+        self.assertEqual(self.o.recover(),(self.s,self.flashes,self.h))
+        with self.assertRaisesRegex(ValueError,'already initialized'):host.recover_pair(self.h)
+        pixels,frames,receipt=host.step_recovered(0,3)
+        self.assertEqual((len(pixels),frames,receipt,lib.step_count()),(240*160*4,3,None,3))
+        lib.fail_next_step()
+        with self.assertRaisesRegex(ValueError,'native frame refused'):host.step_recovered()
+        with self.assertRaisesRegex(ValueError,'faulted'):host.step_recovered()
+        self.assertEqual(lib.step_count(),3)
+        host.close_recovered();host.close_recovered()
+        self.assertEqual(lib.closed_count(),1)
+
+
+    def test_cold_open_refuses_dormant_alias_and_closes(self):
+        lib=self.cold_fixture(PC-BASE)
+        with self.assertRaisesRegex(ValueError,'stale native party/PC alias'):ResidentHandoff.open_recovered(lib,self.o)
+        self.assertEqual(lib.closed_count(),1)
+        self.assertEqual(self.o.recover(),(self.s,self.flashes,self.h))
+
+    def test_cold_open_refuses_stale_or_changed_mirror(self):
+        lib=self.cold_fixture(RAM+IWRAM)
+        with self.assertRaisesRegex(ValueError,'cold open refused'):ResidentHandoff.open_recovered(lib,self.o)
+        self.assertEqual(self.o.recover(),(self.s,self.flashes,self.h))
+        lib=self.cold_fixture()
+        lib.set_event(RECOVERY_READY,6,1,1,0,0)
+        host=ResidentHandoff(lib,1,self.o)
+        with self.assertRaisesRegex(ValueError,'stale cold canonical owner'):host.recover_pair('wrong')
+        self.assertEqual(host._current().state,RECOVERY_READY)
+
+    def test_cold_open_ack_error_closes_without_owner_mutation(self):
+        lib=self.cold_fixture();lib.fail_acknowledgment()
+        with self.assertRaisesRegex(ValueError,'acknowledgement refused'):ResidentHandoff.open_recovered(lib,self.o)
+        self.assertEqual(lib.closed_count(),1)
+        self.assertEqual(self.o.recover(),(self.s,self.flashes,self.h))
 
     def test_native_guard_rejects_unrelated_bytes(self):
         lib,host,p,raw=self.native_fixture()
