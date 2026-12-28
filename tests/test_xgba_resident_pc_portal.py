@@ -45,7 +45,7 @@ class PortalOwner(unittest.TestCase):
         # Native independent full projection guard compiled by R119 harness.
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
         root=Path(__file__).resolve().parents[1];p=Path(temp.name)
-        (p/'guard.c').write_text('#include "xgba_pc_joint_guard.h"\nbool guard(unsigned p,const uint8_t*a,const uint8_t*b,size_t n){return xgba_pc_joint_guard(p,a,b,n);}')
+        (p/'guard.c').write_text('#include "xgba_pc_joint_guard.h"\nbool guard(unsigned p,const uint8_t*a,const uint8_t*b,size_t n){return xgba_pc_joint_guard_portal(p,a,b,n);}')
         subprocess.run(['cc','-shared','-fPIC','-I',str(root/'integration/mgba'),str(p/'guard.c'),'-o',str(p/'guard.so')],check=True)
         self.native=ctypes.CDLL(str(p/'guard.so'));self.native.guard.argtypes=[ctypes.c_uint,ctypes.c_char_p,ctypes.c_char_p,ctypes.c_size_t];self.native.guard.restype=ctypes.c_bool
         self.adapter=Adapter(self.pair,lambda p,a,b:self.native.guard(p,a,b,len(a)))
@@ -62,6 +62,20 @@ class PortalOwner(unittest.TestCase):
         self.assertEqual(self.adapter.pair[0],self.pair[0]);self.assertEqual(self.adapter.resolved,[True])
         self.assertEqual(self.owner.recover_joint()[2],sha)
         with self.assertRaisesRegex(ValueError,'stale portal'):self.owner.travel_portal(self.sha,self.event,self.adapter)
+    def test_exact_native_boarding_scratch_is_not_selector_token(self):
+        src, dst = map(bytearray, self.pair)
+        # Native source selected Ghost route 3; dormant Ghost coordinates 25,14.
+        src[0x370b8:0x370bc]=struct.pack('<HH',3,14)
+        dst[0x370b8:0x370bc]=struct.pack('<HH',25,14)
+        self.adapter.original=self.adapter.pair=(bytes(src),bytes(dst))
+        s,_,_=self.owner.travel_portal(self.sha,self.event,self.adapter)
+        self.assertEqual(s.active,GG)
+        self.assertEqual(self.adapter.pair[0][0x370b8:0x370bc],struct.pack('<HH',3,14))
+        self.assertEqual(self.adapter.pair[1][0x370b8:0x370bc],struct.pack('<HH',25,14))
+        bad=bytearray(self.adapter.original[1]);bad[0x370b8:0x370bc]=struct.pack('<HH',0xb001,0xc105)
+        self.assertFalse(self.native.guard(2,bytes(bad),bytes(bad),len(bad)))
+        bad=bytearray(self.adapter.original[1]);bad[0x370b8]^=1
+        self.assertFalse(self.native.guard(2,self.adapter.original[1],bytes(bad),len(bad)))
     def test_wrong_portal_and_pc_token_refused_before_stage(self):
         for at in (SB-BASE+2,SB-BASE+4,0x370b8,RAM+0x30f0):
             bad=bytearray(self.pair[0]);bad[at]^=1

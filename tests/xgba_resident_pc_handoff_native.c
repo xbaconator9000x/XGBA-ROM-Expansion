@@ -148,7 +148,15 @@ static int original_portal_stage(const char*srcfile,const char*dstfile,const cha
   mLogSetDefaultLogger(&logger);portal_fixture_world(s->world+6,6,src);portal_fixture_world(s->world+3,3,dst);
   api_session=s;atomic_flag_test_and_set(&api_busy);s->pc.event=(struct XgbaPcEvent){XGBA_PC_IDLE,6,1,1,0,0};
   XgbaProviderSha256(src+XGBA_PC_FLASH_AT,FLASH,s->pc_saved_sha);
-  struct World*w=s->world+6;assert(ready(s)==(1u<<3));assert(XgbaTardisArm(&w->device,w->digest,ready(s),1));
+  struct World*w=s->world+6;assert(ready(s)==(1u<<3));
+  w->core->busWrite32(w->core,0x020370b8,(14u<<16)|3u);
+  assert(pc_portal_field_selected(w,1,true,3)&&!pc_portal_field(w,1,true));
+  w->core->busWrite32(w->core,0x020370b8,0xc105b001u);
+  assert(!pc_portal_field_selected(w,1,true,3));
+  w->core->busWrite32(w->core,0x020370b8,0);
+  struct World *g=s->world+3;g->core->busWrite32(g->core,0x020370b8,(14u<<16)|25u);
+  assert(pc_portal_field(g,2,true));g->core->busWrite32(g->core,0x020370b8,0);
+assert(XgbaTardisArm(&w->device,w->digest,ready(s),1));
   w->core->busWrite32(w->core,XGBA_TARDIS_REG_TARGET,3);w->core->busWrite32(w->core,XGBA_TARDIS_REG_COMMAND,1);
   struct XgbaTardisRequest r={0};assert(XgbaTardisTake(&w->device,&r));
   struct XgbaTardisRequest stale=r;stale.generation++;assert(!pc_portal_event_ready(s,&stale));

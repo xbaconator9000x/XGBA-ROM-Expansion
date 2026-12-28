@@ -25,12 +25,17 @@ def route_worlds(event):
             PROFILES[ROUTES[event.route]][1]==event.profile,'invalid frozen native portal event')
     return ROUTES[event.route],ROUTES[event.token]
 
-def portal_aliases(owner,world,frozen,*,boarded):
+def portal_aliases(owner,world,frozen,*,boarded,selected=0):
     require(world in PROFILES and world in owner.carts,'unknown native portal')
     cart=owner.carts[world];p=owner.profiles[world]
     require(digest(cart.selector)==p.cart_sha and frozen.buf.raw==cart.selector and frozen.key_id==0,
             'wrong paired selector identity')
-    require(frozen.ram(0x030030f0,8)==FIELD_CB and frozen.ram(0x020370b8,4)==bytes(4),
+    x=20 if world==RR else 25
+    allowed={bytes(4)}
+    if boarded:
+        allowed.add(struct.pack('<HH',x,14))
+        if selected in ROUTES and selected!=PROFILES[world][0]:allowed.add(struct.pack('<HH',selected,14))
+    require(frozen.ram(0x030030f0,8)==FIELD_CB and frozen.ram(0x020370b8,4) in allowed,
             'portal callback or PC token differs')
     sb,pc=struct.unpack('<II',frozen.ram(0x03005008,4)+frozen.ram(0x03005010,4))
     native=read(p.native,cart.original,frozen.flash())

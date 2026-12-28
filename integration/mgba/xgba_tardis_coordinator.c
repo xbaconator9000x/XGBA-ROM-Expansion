@@ -1077,21 +1077,28 @@ static bool pc_lcd(struct World*w,unsigned width,unsigned height,const char*expe
  * Match previously reviewed Pallet route coordinates, native callback
  * pair, valid native Flash bank, zero PC token and actual boarding/OAM.
  * Closed title/menu or guessed coordinates alone are never sufficient. */
-static bool pc_portal_field(struct World*w,unsigned profile,bool boarded){
+static bool pc_portal_field_selected(struct World*w,unsigned profile,bool boarded,unsigned selected){
  if(!w||!w->core||(profile!=1&&profile!=2))return false;
  unsigned route=profile==1?6:3,x=profile==1?20:25;char hash[65];hex(w->digest,hash);
  if(strcmp(hash,pc_profiles[profile-1].rom))return false;
  struct mCore*c=w->core;uint32_t sb=c->busRead32(c,0x03005008);
  if(sb<0x02000000u||sb>0x02040000u-0x3d68u||(sb&3)||
     c->busRead32(c,UB_CB1)!=UB_FIELD_CB1||c->busRead32(c,UB_CB2)!=UB_FIELD_CB2||
-    c->busRead32(c,0x020370b8)||c->busRead16(c,sb)!=x||
+    c->busRead16(c,sb)!=x||
     c->busRead16(c,sb+2)!=(boarded?13:14)||c->busRead8(c,sb+4)!=3||c->busRead8(c,sb+5)!=0||
     (!!w->device.tardis_inside)!=boarded||native_tardis_oam(w,route)<0)return false;
+ /* The original verified guest boarding script uses VAR_8000/8001
+  * (the selector scratch words) for the Pallet x/y and selected route.
+  * Accept only those exact native values while boarded; never a PC token. */
+ uint32_t scratch=c->busRead32(c,0x020370b8);
+ if(scratch&&(!boarded||(scratch!=(14u<<16|x)&&
+     (!(selected==3||selected==6)||selected==route||scratch!=(14u<<16|selected)))))return false;
  size_t fn=0;const uint8_t*fl=c->getMemoryBlock(c,15,&fn);unsigned slots[14];uint32_t gen;
  if(!fl||fn!=FLASH||!xpg_bank(fl,profile==1?xpg_rr:xpg_gg,slots,&gen))return false;
  const uint8_t*saved=fl+slots[1];unsigned sx=xpg16(saved);
  return (sx==x||(profile==1&&boarded&&sx==x+1))&&xpg16(saved+2)==14&&saved[4]==3&&!saved[5];
 }
+static bool pc_portal_field(struct World*w,unsigned profile,bool boarded){return pc_portal_field_selected(w,profile,boarded,0);}
 static bool pc_copy_snapshot(struct World*w,uint8_t*out,size_t n){
  if(!w||!w->core||!out||n!=XGBA_PC_SNAPSHOT_BYTES)return false;
  struct mCore*c=w->core;size_t en=0,in=0,fn=0;
@@ -1108,7 +1115,7 @@ static bool pc_portal_event_ready(struct Session*s,const struct XgbaTardisReques
     !(ready(s)&(1u<<r->target))||r->generation!=s->generation||
     memcmp(r->source_sha256,s->world[s->active].digest,32))return false;
  unsigned src=s->active==6?1:2,dst=r->target==6?1:2;
- if(!pc_portal_field(s->world+s->active,src,true)||!pc_portal_field(s->world+r->target,dst,true))return false;
+ if(!pc_portal_field_selected(s->world+s->active,src,true,r->target)||!pc_portal_field(s->world+r->target,dst,true))return false;
  size_t n=0;const uint8_t*fl=s->world[s->active].core->getMemoryBlock(s->world[s->active].core,15,&n);uint8_t sha[32];
  if(!fl||n!=FLASH)return false;
  XgbaProviderSha256(fl,n,sha);if(memcmp(sha,s->pc_saved_sha,32))return false;
@@ -1129,7 +1136,7 @@ static bool pc_portal_save_snapshot(struct Session*s,struct World*w,unsigned pro
  if(!s->pc_owned||!s->pc_portal||s->pc_cold||!s->pc_saved||
     (profile!=1&&profile!=2)||w->device.tardis_inside||
     !pc_copy_snapshot(w,raw,n))return false;
- if(!xgba_pc_joint_guard(profile,raw,raw,n))return false;
+ if(!xgba_pc_joint_guard_portal_save(profile,raw,n))return false;
  unsigned sections[14],sb;uint32_t gen;
  const uint8_t*flash=raw+XGBA_PC_FLASH_AT;
  if(!xpg_bank(flash,profile==1?xpg_rr:xpg_gg,sections,&gen)||
@@ -1181,7 +1188,7 @@ static void pc_observe(struct Session*s){
  uint16_t token=w->core->busRead16(w->core,0x020370b8),magic=w->core->busRead16(w->core,0x020370ba);
  if(l->event.state==XGBA_PC_IDLE){
   if(!token&&!magic&&field&&pc_lcd(w,96,86,p->panel)){l->event.state=XGBA_PC_ARMED;s->pc_save_settle=0;}
-  else if(!token&&!magic&&s->pc_owned&&
+  else if(s->pc_owned&&(!token&&!magic||(s->pc_portal&&xj_portal_idle_scratch(profile,(uint32_t)token|((uint32_t)magic<<16))))&&
           ((field&&pc_lcd(w,W,H,p->field))||
            (s->pc_portal&&!s->pc_cold&&!w->device.tardis_inside&&
             w->core->busRead32(w->core,UB_CB1)==UB_FIELD_CB1&&w->core->busRead32(w->core,UB_CB2)==UB_FIELD_CB2)))
@@ -1873,7 +1880,7 @@ static struct XgbaVisual *pc_open_mode(const uint8_t*rr,size_t rn,const uint8_t*
     for(unsigned j=0;j<12;j++){hidden_frames(w,1,1);hidden_frames(w,0,24);}hidden_frames(w,0,600);
     for(unsigned j=0;j<6;j++){hidden_frames(w,2,1);hidden_frames(w,0,24);}hidden_frames(w,0,100);}
    need(pc_portal_field(w,i,false),"paired portal native Continue did not reach exact Pallet field");
-   w->device.tardis_walk_enabled=1;w->device.tardis_walk_phase=1;
+   w->device.tardis_walk_enabled=1;w->device.tardis_walk_phase=id!=active?1:0;
    if(id!=active){hidden_frames(w,64,8);hidden_frames(w,0,30);
     for(unsigned j=0;j<6&&!w->device.tardis_inside;j++){hidden_frames(w,1,1);hidden_frames(w,0,120);}
     need(pc_portal_field(w,i,true),"dormant native boarding refused");}
@@ -1901,7 +1908,7 @@ bool xgba_resident_pc_recovery_snapshot(struct XgbaVisual*session,const struct X
  unsigned profile=route==6?1:2;struct World*w=s->world+route;
  struct mCore*c=w->core;const struct PcProfile*p=pc_profiles+profile-1;
  char hash[65];hex(w->digest,hash);
- if(strcmp(hash,p->rom)||(s->pc_portal?!pc_portal_field(w,profile,route!=s->active):(!pc_field(w,p)||!pc_lcd(w,W,H,p->field)))||c->busRead32(c,0x020370b8))return false;
+ if(strcmp(hash,p->rom)||(s->pc_portal?!pc_portal_field(w,profile,route!=s->active):(!pc_field(w,p)||!pc_lcd(w,W,H,p->field)||c->busRead32(c,0x020370b8))))return false;
  size_t en=0,in=0,fn=0;const uint8_t*ew=c->getMemoryBlock(c,2,&en),*iw=c->getMemoryBlock(c,3,&in),*fl=c->getMemoryBlock(c,15,&fn);
  if(!ew||!iw||!fl||en!=XGBA_PC_EW||in!=XGBA_PC_IW||fn!=FLASH||memcmp(fl,w->flash,FLASH))return false;
  memcpy(out,ew,en);out+=en;memcpy(out,iw,in);out+=in;memcpy(out,fl,fn);out+=fn;
@@ -1926,7 +1933,7 @@ static bool pc_portal_match(struct Session*s,const struct XgbaPcEvent*e){
     e->state!=XGBA_PC_PORTAL_READY||s->pc.event.state!=e->state||e->route!=s->active||
     e->profile!=pc_profile(s)||e->generation!=s->generation||e->token!=s->pc.event.token||e->magic||
     (e->token!=3&&e->token!=6)||e->token==e->route)return false;
- return pc_portal_field(s->world+e->route,e->profile,true)&&pc_portal_field(s->world+e->token,e->token==6?1:2,true);
+ return pc_portal_field_selected(s->world+e->route,e->profile,true,e->token)&&pc_portal_field(s->world+e->token,e->token==6?1:2,true);
 }
 bool xgba_resident_pc_portal_snapshot(struct XgbaVisual*session,const struct XgbaPcEvent*e,unsigned route,uint8_t*out,size_t n){
  struct Session*s=(struct Session*)session;
@@ -1947,7 +1954,7 @@ static bool pc_portal_pair_exact(struct XgbaVisual*session,const struct XgbaPcEv
 bool xgba_resident_pc_portal_stage(struct XgbaVisual*session,const struct XgbaPcEvent*e,const uint8_t*source,const uint8_t*before,const uint8_t*after,size_t n,uint64_t*id){
  struct Session*s=(struct Session*)session;
  if(s!=api_session||!pc_portal_match(s,e)||s->pc.staged||s->pc_serial==UINT64_MAX||!source||!id||
-    !xgba_pc_joint_guard(e->token==6?1:2,before,after,n))return false;
+    !xgba_pc_joint_guard_portal(e->token==6?1:2,before,after,n))return false;
  uint8_t*tmp=malloc(n);if(!tmp)return false;
  if(!pc_portal_pair_exact(session,e,source,before,tmp,n)){free(tmp);return false;}
  struct World*w=s->world+e->token;
@@ -1959,7 +1966,7 @@ bool xgba_resident_pc_portal_stage(struct XgbaVisual*session,const struct XgbaPc
 bool xgba_resident_pc_portal_resolve(struct XgbaVisual*session,const struct XgbaPcEvent*e,uint64_t id,const uint8_t*source,const uint8_t*before,const uint8_t*after,size_t n,bool published){
  struct Session*s=(struct Session*)session;
  if(s!=api_session||!pc_portal_match(s,e)||!s->pc.staged||id!=s->pc.stage_id||!source||
-    !xgba_pc_joint_guard(e->token==6?1:2,before,after,n))return false;
+    !xgba_pc_joint_guard_portal(e->token==6?1:2,before,after,n))return false;
  uint8_t h[32];XgbaProviderSha256(source,n,h);if(memcmp(h,s->pc.source_sha,32))return false;
  XgbaProviderSha256(before,n,h);if(memcmp(h,s->pc.before_sha,32))return false;
  XgbaProviderSha256(after,n,h);if(memcmp(h,s->pc.after_sha,32))return false;

@@ -143,7 +143,11 @@ def prepare_save(owner,event,raw,expected_sha,*,portal_mode=False):
     require(event.state==SAVE_READY and not event.token and not event.magic,
             'native Save is not settled')
     c=owner.carts[world];p=owner.profiles[world];frozen=FrozenSnapshot(raw,c.selector)
-    require(frozen.ram(0x020370b8,4)==bytes(4),'native Save overlaps selector token')
+    scratch=frozen.ram(0x020370b8,4)
+    if portal_mode:
+        allowed=(bytes(4),struct.pack('<HH',20 if world==RR else 25,14),struct.pack('<HH',3 if world==RR else 6,14))
+        require(scratch in allowed,'native Save overlaps selector token')
+    else:require(scratch==bytes(4),'native Save overlaps selector token')
     require(frozen.flash()!=flashes[world],'native Save has no new Flash bytes')
     owner.verify_bag_snapshot(world,raw)
     current=read(p.native,c.original,frozen.flash())
@@ -242,7 +246,7 @@ class ResidentHandoff:
                         and self._current().value()==event,'cold native snapshot refused or changed')
                 frozen=FrozenSnapshot(bytes(raw),c.selector)
                 require(frozen.flash()==flashes[world],'cold native mirror differs from owner')
-                require(frozen.ram(0x020370b8,4)==bytes(4),'cold native selector token present')
+                if not self._portal_mode:require(frozen.ram(0x020370b8,4)==bytes(4),'cold native selector token present')
                 native=read(p.native,c.original,frozen.flash())
                 if self._portal_mode:
                     from xgba_resident_pc_portal import portal_aliases

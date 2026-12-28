@@ -242,11 +242,11 @@ class MultiOwner(Checkpoint):
         sf=FrozenSnapshot(original_source,sc.selector);df=FrozenSnapshot(original_target,dc.selector)
         require(sf.flash()==flashes[src] and df.flash()==before.flash,'unreconciled or changed native mirrors')
         if portal:
-            from xgba_resident_pc_portal import portal_aliases
-            sa=portal_aliases(self,src,sf,boarded=True);da=portal_aliases(self,dest,df,boarded=True)
+            from xgba_resident_pc_portal import portal_aliases,PROFILES
+            sa=portal_aliases(self,src,sf,boarded=True,selected=PROFILES[dest][0]);da=portal_aliases(self,dest,df,boarded=True)
         else:
             sa=self.profiles[src].gate(sf,sc.selector);da=self.profiles[dest].gate(df,dc.selector)
-        require(sf.ram(0x020370b8,4)==df.ram(0x020370b8,4)==bytes(4),'selector token overlaps joint travel')
+        if not portal:require(sf.ram(0x020370b8,4)==df.ram(0x020370b8,4)==bytes(4),'selector token overlaps joint travel')
         self.verify_bag_snapshot(src,original_source,portal=portal)
         _,dw=self._bag_witness(dest,original_target)
         plan(read(self.profiles[src].native,sc.original,sf.flash()),read(self.profiles[src].native,sc.original,sf.flash()),sa,sf.ram(0x02000000,RAM))

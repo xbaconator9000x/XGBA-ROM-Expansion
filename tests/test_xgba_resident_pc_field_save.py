@@ -40,6 +40,14 @@ class FieldSave(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'stale'):
             prepare_save(f.p,e,raw,f.h,portal_mode=True)
 
+    def test_post_portal_native_scratch_allows_normal_save_but_not_selector(self):
+        f=self.f;new=field_flash(RR,f.flashes[RR],4,2,(19,27,3,12))
+        e=Event(SAVE_READY,6,1,7,0,0)
+        for token,magic in ((20,14),(3,14),(0xb001,0xc105),(3,13),(25,14)):
+            raw=bytearray(f.snapshot(RR,new));raw[0x370b8:0x370bc]=struct.pack('<HH',token,magic)
+            if magic==14 and token in (20,3):self.assertEqual(prepare_save(f.p,e,bytes(raw),f.h,portal_mode=True).flash,new)
+            else:
+                with self.assertRaisesRegex(ValueError,'selector token'):prepare_save(f.p,e,bytes(raw),f.h,portal_mode=True)
     def test_field_save_refuses_mismatch_and_invalid_location(self):
         f=self.f;new=field_flash(RR,f.flashes[RR],4,2,(19,27,3,12))
         raw=f.snapshot(RR,new);e=Event(SAVE_READY,6,1,7,0,0)

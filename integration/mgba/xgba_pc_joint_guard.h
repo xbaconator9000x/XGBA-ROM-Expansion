@@ -74,11 +74,11 @@ static bool xj_bag(unsigned profile,const uint8_t*before,const uint8_t*after,
 /* Validate the complete before/after destination projection of R118's
  * combined party/PC and regional bag plan. All unowned bytes are immutable.
  * The source must be unchanged in its independent full snapshot. */
-static bool xgba_pc_joint_guard(unsigned profile,const uint8_t*before,const uint8_t*after,size_t n){
+static bool xgba_pc_joint_guard_scratch(unsigned profile,const uint8_t*before,const uint8_t*after,size_t n,uint32_t scratch){
  if(!before||!after||n!=XGBA_PC_SNAPSHOT_BYTES||(profile!=1&&profile!=2))return false;
  if(memcmp(before+XGBA_PC_EW,after+XGBA_PC_EW,XGBA_PC_IW)||
     memcmp(before+XGBA_PC_FLASH_AT+XGBA_PC_FLASH,after+XGBA_PC_FLASH_AT+XGBA_PC_FLASH,n-XGBA_PC_FLASH_AT-XGBA_PC_FLASH)||
-    xpg32(before+0x370b8)||xpg32(after+0x370b8)||
+    xpg32(before+0x370b8)!=scratch||xpg32(after+0x370b8)!=scratch||
     xpg32(before+XGBA_PC_EW+0x30f0)!=0x08056535u||xpg32(before+XGBA_PC_EW+0x30f4)!=0x080565b5u)return false;
  const unsigned *length=profile==1?xpg_rr:xpg_gg;
  unsigned sb1,sb2,pc;
@@ -121,5 +121,27 @@ static bool xgba_pc_joint_guard(unsigned profile,const uint8_t*before,const uint
  }
  for(unsigned i=0;i<XGBA_PC_FLASH;i++)if(a[i]!=b[i]&&!allow[i])return false;
  return true;
+}
+static bool xgba_pc_joint_guard(unsigned profile,const uint8_t*before,const uint8_t*after,size_t n){
+ return xgba_pc_joint_guard_scratch(profile,before,after,n,0);
+}
+/* Dormant portal board writes exact native Pallet coordinate scratch.
+ * The entire four bytes are immutable, and remain distinct from selector magic. */
+static bool xgba_pc_joint_guard_portal(unsigned profile,const uint8_t*before,const uint8_t*after,size_t n){
+ if(!before||!after||n!=XGBA_PC_SNAPSHOT_BYTES||(profile!=1&&profile!=2))return false;
+ uint32_t v=xpg32(before+0x370b8),coord=(14u<<16)|(profile==1?20u:25u);
+ return (v==0||v==coord)&&xgba_pc_joint_guard_scratch(profile,before,after,n,v);
+}
+/* In the closed field after walking out, the native script can leave the
+ * exact Pallet coordinates or its selected other route in the same scratch
+ * words. These are not a partial or completed PC selector response. */
+static bool xj_portal_idle_scratch(unsigned profile,uint32_t v){
+ if(profile!=1&&profile!=2)return false;
+ return !v||v==((14u<<16)|(profile==1?20u:25u))||v==((14u<<16)|(profile==1?3u:6u));
+}
+static bool xgba_pc_joint_guard_portal_save(unsigned profile,const uint8_t*raw,size_t n){
+ if(!raw||n!=XGBA_PC_SNAPSHOT_BYTES)return false;
+ uint32_t v=xpg32(raw+0x370b8);
+ return xj_portal_idle_scratch(profile,v)&&xgba_pc_joint_guard_scratch(profile,raw,raw,n,v);
 }
 #endif
