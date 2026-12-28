@@ -253,8 +253,8 @@ class MultiOwner(Checkpoint):
         src_adapter,dst_adapter=region(src),region(dest)
         bag_next=src_adapter.stage_depart(sc.original,sf.flash(),bag,s.generation,dst_adapter.PROFILE)
         bag_only,bp=bag_plan(dest,dc.original,before.flash,bag_next,dw,expected_sha=digest(before.flash),
-                           expected_save_generation=before.generation,allow_pc_selector=True,portal=portal,allow_selector_portal=portal)
-        final=dst_adapter.rewrite(dc.original,after.flash,bag_next,expected_sha=digest(after.flash),expected_save_generation=after.generation)
+                           expected_save_generation=before.generation,allow_pc_selector=True,portal=portal,allow_selector_portal=portal,compact_shared=True)
+        final=dst_adapter.rewrite(dc.original,after.flash,bag_next,expected_sha=digest(after.flash),expected_save_generation=after.generation,compact_shared=True)
         require(dst_adapter.capture(dc.original,final)==dst_adapter.capture(dc.original,bag_only),'joint bag projection differs')
         final_pc=read(self.profiles[dest].native,dc.original,final)
         require((final_pc.storage,final_pc.party,final_pc.generation)==(after.storage,after.party,after.generation),'bag changed PC or party')

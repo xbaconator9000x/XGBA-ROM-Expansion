@@ -6,7 +6,7 @@ remain origin-local. This is a checkpoint adapter, not resident RAM wiring.
 """
 from hashlib import sha256
 import struct
-from regional_bag import partition, project, depart
+from regional_bag import partition, project, depart, project_pocket
 from xgba_tardis_machine_bag import Profile, Rule
 from xgba_tardis_shared_potion import FR_LAYOUT, checked_sections, checksum
 from xgba_shared_item_catalogue import GG_ID, PROFILES
@@ -63,12 +63,12 @@ def capture(rom,raw):
 def stage_depart(rom,raw,ledger,generation,next_profile):
     """Regional ledger departure reads exact native quantities, including local keys/TMs."""
     return depart(ledger,PROFILE,native(rom,raw)[2],generation,next_profile)
-def rewrite(rom,raw,ledger,*,expected_sha,expected_save_generation):
+def rewrite(rom,raw,ledger,*,expected_sha,expected_save_generation,compact_shared=False):
     """Immutable projection; write only reviewed ball rows and active CRC.
 
     Destination local custody must match its existing authenticated native
     checkpoint exactly. The caller commits/rolls back this staged byte string
-    under the active transaction ledger. Unsupported quantities/holes refuse.
+    under the active transaction ledger. Unsupported quantities refuse; only the paused joint owner may compact holes.
     """
     require(ledger.active==PROFILE.name,'Ghost bag projection not active')
     require(digest(raw)==expected_sha,'Stale Ghost destination checkpoint')
@@ -79,15 +79,8 @@ def rewrite(rom,raw,ledger,*,expected_sha,expected_save_generation):
     require(partition(PROFILE,current)[1]==local,'Ghost destination regional custody mismatch')
     wanted=dict(shared.native)
     require(all(i in REVIEWS and 1<=q<=99 for i,q in wanted.items()),'Ghost reviewed ball stack projection limit')
-    rows=list(a['balls']);before=tuple(rows)
-    for j,(i,q) in enumerate(rows):
-        if i in REVIEWS:rows[j]=(i,wanted[i]) if i in wanted else (0,0)
-    for i,q in shared.native:
-        if i not in {x for x,_ in rows}:
-            require((0,0) in rows,'Ghost balls pocket capacity')
-            rows[rows.index((0,0))]=(i,q)
-    occupied=[j for j,(i,q) in enumerate(rows) if i]
-    require(not occupied or all(i for i,q in rows[:max(occupied)+1]),'Ghost projection would hide local ball slot')
+    before=a['balls']
+    rows=project_pocket(before,REVIEWS,shared.native,compact_shared=compact_shared)
     out=bytearray(raw);allowed=set();off=s[1]+FIELDS['balls'][0]
     for j,(old,new) in enumerate(zip(before,rows)):
         if old!=new:

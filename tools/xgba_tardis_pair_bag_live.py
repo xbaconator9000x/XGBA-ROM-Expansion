@@ -107,15 +107,16 @@ class LivePlan:
         require(len(self.changes)<=MAX_PLAN,'native plan exceeds cap')
         return b'XGBP'+bytes.fromhex(self.old_flash_sha)+bytes.fromhex(self.new_flash_sha)+bytes.fromhex(self.snapshot_sha)+struct.pack('<I',len(self.changes))+b''.join(struct.pack('<IBBxx',*row) for row in self.changes)
 
-def plan(world,donor,old,ledger,snapshot,*,expected_sha,expected_save_generation,portal=False,allow_rr_held=False,allow_pc_selector=False,allow_selector_portal=False):
+def plan(world,donor,old,ledger,snapshot,*,expected_sha,expected_save_generation,portal=False,allow_rr_held=False,allow_pc_selector=False,allow_selector_portal=False,compact_shared=False):
     """Return the staged bag-only Flash and reviewed live bytes.
 
     The whole native pocket arrays must match both saved checkpoint and the
-    destination's current live quantities. No local item is moved or changed.
+    destination's current live quantities. Only the paused joint owner opts
+    into compacting a shared pocket after removing an exhausted stack.
     """
     adapter=region(world)
     s,g,_,key,fields,before=live_read(world,donor,old,snapshot,portal=portal,allow_rr_held=allow_rr_held,allow_pc_selector=allow_pc_selector,allow_selector_portal=allow_selector_portal)
-    new=adapter.rewrite(donor,old,ledger,expected_sha=expected_sha,expected_save_generation=expected_save_generation)
+    new=adapter.rewrite(donor,old,ledger,expected_sha=expected_sha,expected_save_generation=expected_save_generation,compact_shared=compact_shared)
     _,_,_,after=adapter.slots(donor,new)
     changes=[]
     for name,(addr,n) in fields.items():

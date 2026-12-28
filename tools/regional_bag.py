@@ -65,3 +65,53 @@ def depart(ledger, profile, native_slots, generation, next_profile):
     new=RegionalLedger(saved.shared,saved.buckets,next_profile.name,saved.generation)
     project(new,next_profile)
     return new
+
+
+def project_pocket(before, reviewed_ids, wanted_rows, *, compact_shared=False):
+    """Compute the same deterministic native projection for the two reviewed codecs.
+
+    Existing shared slots are updated in place, newly visible shared IDs enter
+    the first vacant slot in ascending native-ID order, and other rows stay
+    untouched unless removing the final shared stack leaves a hole. Only the
+    paused joint owner opts into compaction. Every surviving local row retains
+    its exact identity, quantity and relative order. The adapters still own
+    authenticated pocket geometry, encryption, CRCs and complete readback.
+    """
+    if type(compact_shared) is not bool:
+        raise ValueError('Explicit shared pocket projection mode required')
+    wanted = {}
+    for item, qty in wanted_rows:
+        if item not in reviewed_ids:
+            raise ValueError('Unreviewed shared pocket item')
+        if type(item) is not int or type(qty) is not int or not 1 <= qty <= 99 or item in wanted:
+            raise ValueError('Invalid shared pocket row or quantity')
+        wanted[item] = qty
+    seen = set(); vacant = False
+    for item, qty in before:
+        if type(item) is not int or type(qty) is not int or not 0 <= item < 65536:
+            raise ValueError('Invalid native pocket row')
+        if not item:
+            if qty:
+                raise ValueError('Invalid native pocket vacancy')
+            vacant = True
+        elif vacant or item in seen or not 1 <= qty <= 999:
+            raise ValueError('Native pocket is not a canonical compact array')
+        else:
+            seen.add(item)
+    rows = [(i, wanted[i]) if i in reviewed_ids and i in wanted else
+            (0, 0) if i in reviewed_ids else (i, q) for i, q in before]
+    for i, q in sorted(wanted.items()):
+        if i not in {x for x, _ in rows}:
+            if (0, 0) not in rows:
+                raise ValueError('Native pocket capacity')
+            rows[rows.index((0, 0))] = (i, q)
+    occupied = [j for j, (i, _) in enumerate(rows) if i]
+    if occupied and not all(i for i, _ in rows[:max(occupied)+1]):
+        if not compact_shared:
+            raise ValueError('Native projection would hide local item')
+        filled = [row for row in rows if row[0]]
+        rows = filled + [(0, 0)] * (len(rows) - len(filled))
+    if [row for row in rows if row[0] and row[0] not in reviewed_ids] != [
+            row for row in before if row[0] and row[0] not in reviewed_ids]:
+        raise ValueError('Native projection changed regional custody or order')
+    return tuple(rows)

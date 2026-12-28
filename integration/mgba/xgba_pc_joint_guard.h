@@ -20,6 +20,60 @@ static bool xj_disjoint(const struct XjSpan*s,unsigned n){
 static bool xj_reviewed_row(unsigned profile,bool items,unsigned id){
  return !id||(profile==1?(items?id==13:id>=1&&id<=4):(!items&&(id==1||id==3||id==4)));
 }
+/* Independently reconstruct the only permitted compacted shared-pocket
+ * projection from the two fully mirrored native arrays. Existing local
+ * records may shift only as a consequence of shared stack removal; identity,
+ * quantity, order and other pockets remain immutable. The canonical owner
+ * decides which reviewed shared quantities are actually owned. */
+struct XjBagRow {uint16_t id,qty;};
+enum { XJ_MAX_POCKET=450 };
+static bool xj_row_equal(struct XjBagRow a,struct XjBagRow b){
+ return a.id==b.id&&a.qty==b.qty;
+}
+static bool xj_pocket_valid(const struct XjBagRow *rows,unsigned n){
+ bool vacant=false;
+ for(unsigned i=0;i<n;i++){
+  if(!rows[i].id){if(rows[i].qty)return false;vacant=true;continue;}
+  if(vacant||!rows[i].qty||rows[i].qty>999)return false;
+  for(unsigned j=0;j<i;j++)if(rows[j].id==rows[i].id)return false;
+ }
+ return true;
+}
+static bool xj_compact_projection(unsigned profile,bool items,const struct XjBagRow *before,
+ const struct XjBagRow *after,unsigned n){
+ if(n>XJ_MAX_POCKET||!xj_pocket_valid(before,n)||!xj_pocket_valid(after,n))return false;
+ /* The only reviewed shared IDs in this narrow paired ABI are 1..4
+  * (Ghost excludes 2), or RR Potion 13. All other rows remain local. */
+ unsigned wanted[14]={0};
+ struct XjBagRow expected[XJ_MAX_POCKET];
+ for(unsigned i=0;i<n;i++){
+  unsigned id=after[i].id;
+  if(id&&xj_reviewed_row(profile,items,id)){
+   if(after[i].qty>99)return false;
+   wanted[id]=after[i].qty;
+  }
+ }
+ for(unsigned i=0;i<n;i++){
+  unsigned id=before[i].id;
+  expected[i]=before[i];
+  if(id&&xj_reviewed_row(profile,items,id)){
+   /* Preserve the previous strict projection bound for changed stacks. */
+   if(before[i].qty>99)return false;
+   expected[i]=wanted[id]?(struct XjBagRow){id,wanted[id]}:(struct XjBagRow){0,0};
+   wanted[id]=0;
+  }
+ }
+ for(unsigned id=1;id<14;id++)if(wanted[id]){
+  unsigned i=0;while(i<n&&expected[i].id)i++;
+  if(i==n)return false;
+  expected[i]=(struct XjBagRow){id,wanted[id]};
+ }
+ unsigned k=0;
+ for(unsigned i=0;i<n;i++)if(expected[i].id)expected[k++]=expected[i];
+ while(k<n)expected[k++]=(struct XjBagRow){0,0};
+ for(unsigned i=0;i<n;i++)if(!xj_row_equal(expected[i],after[i]))return false;
+ return true;
+}
 /* Native extended RR bytes are split between three active-section tails
  * and fixed extra sectors, never an invented contiguous Flash offset. */
 static bool xj_rr_extension(const unsigned*sectors,unsigned*out){
@@ -42,7 +96,8 @@ static bool xj_bag(unsigned profile,const uint8_t*before,const uint8_t*after,
  uint16_t live_key=profile==2?xpg16(before+sb2+0xf20):0;
  if(profile==2&&(xpg16(b+sectors[0]+0xf20)!=saved_key||xpg16(after+sb2+0xf20)!=live_key))return false;
  /* Existing complete pocket mirrors checked, but only reviewed shared
-  * pockets may change. Key/TM/berries and unsupported rows remain exact. */
+  * pockets may change. Key/TM/berries remain byte-exact; local rows in a
+  * mutable pocket may shift only by deterministic shared-row compaction. */
  const unsigned rra[]={0x3bb20,0x3c228,0x3c354,0x3c41c,0x3c61c};
  const unsigned rrc[]={450,75,50,128,75};
  const unsigned gga[]={0x310,0x3b8,0x430,0x464,0x54c};
@@ -50,7 +105,8 @@ static bool xj_bag(unsigned profile,const uint8_t*before,const uint8_t*after,
  for(unsigned p=0;p<5;p++){
   unsigned off=profile==1?rra[p]:sb1+gga[p],count=profile==1?rrc[p]:ggc[p];
   bool mutable_pocket=p==2||(profile==1&&p==0);
-  if(off>XGBA_PC_EW-count*4)return false;
+  if(count>XJ_MAX_POCKET||off>XGBA_PC_EW-count*4)return false;
+  struct XjBagRow old_rows[XJ_MAX_POCKET],new_rows[XJ_MAX_POCKET];bool changed=false;
   /* All pocket spans participate in alias disjointness, including unchanged local pockets. */
   ram_spans[(*ram_count)++]=(struct XjSpan){off,count*4};
   for(unsigned j=0;j<count;j++){
@@ -62,12 +118,14 @@ static bool xj_bag(unsigned profile,const uint8_t*before,const uint8_t*after,
    unsigned l=off+j*4,id=xpg16(old),nid=xpg16(next),q=xpg16(old+2)^saved_key,nq=xpg16(next+2)^saved_key;
    if(xpg16(before+l)!=id||(xpg16(before+l+2)^live_key)!=q||
       xpg16(after+l)!=nid||(xpg16(after+l+2)^live_key)!=nq)return false;
+   old_rows[j]=(struct XjBagRow){id,q};new_rows[j]=(struct XjBagRow){nid,nq};
    if(memcmp(old,next,4)){
-    if(!mutable_pocket||!xj_reviewed_row(profile,p==0,id)||!xj_reviewed_row(profile,p==0,nid)||
-      (id?(q<1||q>99):q!=0)||(nid?(nq<1||nq>99):nq!=0))return false;
+    if(!mutable_pocket)return false;
+    changed=true;
     for(unsigned k=0;k<4;k++)flash_allow[fa[k]]=1;
    }
   }
+  if(changed&&!xj_compact_projection(profile,p==0,old_rows,new_rows,count))return false;
  }
  return true;
 }

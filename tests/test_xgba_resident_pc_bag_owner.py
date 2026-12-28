@@ -16,9 +16,9 @@ import xgba_tardis_rr_bag as rb
 import xgba_tardis_ghost_bag as gb
 
 SB2=0x02020000
-def bag_flash(world,raw,qty,keyitem=0,gen=None):
+def bag_flash(world,raw,qty,keyitem=0,gen=None,*,pockets=None):
     """Explicit original fictional pockets, not a found commercial save."""
-    a=bytearray(raw);code=region(world)
+    a=bytearray(raw);code=region(world);pockets=pockets or {}
     if world==RR:
         g,sections=rb.checked_sections(raw,rb.RR_LAYOUT);ix=rb.offsets(sections)
         for i in ix:a[i]=0
@@ -28,11 +28,12 @@ def bag_flash(world,raw,qty,keyitem=0,gen=None):
             for at,val in zip(ix[off:off+4*count],b''.join(struct.pack('<HH',*r) for r in rows+[(0,0)]*(count-len(rows)))):a[at]=val
         write('balls',[(4,qty)] if qty else [])
         write('keys',[(364,1)] if keyitem else [])
+        for name,rows in pockets.items():write(name,rows)
     else:
         g,sections=gb.checked_sections(raw,gb.FR_LAYOUT);key=0x1234
         put16(a,sections[0]+gb.KEY,key)
         for name,(off,count,_) in gb.FIELDS.items():
-            rows=[(4,qty)] if name=='balls' and qty else [(68,1)] if name=='key' and keyitem else []
+            rows=pockets.get(name,[(4,qty)] if name=='balls' and qty else [(68,1)] if name=='key' and keyitem else [])
             data=b''.join(struct.pack('<HH',i,q^key) for i,q in rows+[(0,0)]*(count-len(rows)))
             a[sections[1]+off:sections[1]+off+len(data)]=data
     a[sections[1]:sections[1]+6]=FIELD_COORDS if world==RR else gg.COORDS
@@ -63,9 +64,9 @@ class BagOwner(unittest.TestCase):
         roms={}
         for w,code in ((RR,rb),(GG,gb)):
             fake=bytearray(44*750)
-            for item,pocket in [(4,3),(13,1),(364,2),(68,2)]:
+            for item,pocket in [(4,3),(13,1),(364,2),(68,2),(1,3),(2,3),(3,3),(5,3),(6,3),(14,1)]:
                 if w==RR:
-                    pocket=rb.FIELDS['balls' if item==4 else 'items' if item==13 else 'keys'][2]
+                    pocket=rb.FIELDS['balls' if pocket==3 else 'items' if pocket==1 else 'keys'][2]
                 fake[item*44+26]=pocket
             roms[w]=bytes(fake)
             self.stack.enter_context(patch.object(code,'BASE',0))

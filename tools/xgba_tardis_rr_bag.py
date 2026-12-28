@@ -7,7 +7,7 @@ are checked before/after projection. No resident RAM transaction is installed.
 """
 from hashlib import sha256
 import struct
-from regional_bag import partition, project, depart
+from regional_bag import partition, project, depart, project_pocket
 from xgba_tardis_machine_bag import Profile, Rule
 from xgba_tardis_rr_party_witness import RR_SHA, RR_LAYOUT, RR_SECTOR_TABLE
 from xgba_tardis_shared_potion import checked_sections
@@ -87,7 +87,7 @@ def capture(rom,raw):return partition(PROFILE,native(rom,raw)[2])
 def stage_depart(rom,raw,ledger,generation,next_profile):
     return depart(ledger,PROFILE,native(rom,raw)[2],generation,next_profile)
 
-def rewrite(rom,raw,ledger,*,expected_sha,expected_save_generation):
+def rewrite(rom,raw,ledger,*,expected_sha,expected_save_generation,compact_shared=False):
     require(ledger.active==PROFILE.name,'RR bag projection not active')
     require(digest(raw)==expected_sha,'Stale RR destination checkpoint')
     g,s,ix,a=slots(rom,raw)
@@ -99,14 +99,10 @@ def rewrite(rom,raw,ledger,*,expected_sha,expected_save_generation):
     require(all(i in REVIEWS and 1<=q<=99 for i,q in wanted.items()),'RR reviewed consumable stack projection limit')
     out=bytearray(raw);allowed=set()
     for name in ('items','balls'):
-        before=a[name];rows=list(before)
-        for j,(i,q) in enumerate(rows):
-            if i in REVIEWS:rows[j]=(i,wanted[i]) if i in wanted else (0,0)
-        for i,q in shared.native:
-            if REVIEWS[i][1]==name and i not in {x for x,_ in rows}:
-                require((0,0) in rows,'RR native pocket capacity');rows[rows.index((0,0))]=(i,q)
-        occupied=[j for j,(i,q) in enumerate(rows) if i]
-        require(not occupied or all(i for i,q in rows[:max(occupied)+1]),'RR projection would hide local item')
+        before=a[name]
+        reviewed_ids={i for i,(_,pocket,_) in REVIEWS.items() if pocket==name}
+        rows=project_pocket(before,reviewed_ids,tuple((i,q) for i,q in shared.native if i in reviewed_ids),
+                            compact_shared=compact_shared)
         for j,(old,new) in enumerate(zip(before,rows)):
             if old!=new:
                 start=FIELDS[name][0]+j*4
