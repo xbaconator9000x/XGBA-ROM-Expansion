@@ -144,4 +144,17 @@ static bool xgba_pc_joint_guard_portal_save(unsigned profile,const uint8_t*raw,s
  uint32_t v=xpg32(raw+0x370b8);
  return xj_portal_idle_scratch(profile,v)&&xgba_pc_joint_guard_scratch(profile,raw,raw,n,v);
 }
+/* Cold active field admission must not require any particular map, portal
+ * sprite, or previously retained script scratch. Continue supplies the saved
+ * coordinates and full native mirrors; the caller additionally authenticates
+ * the final mounted cartridge, owner Flash, and non-boarded native context. */
+static bool xgba_pc_joint_guard_cold_field(unsigned profile,const uint8_t*raw,size_t n){
+ if(!xgba_pc_joint_guard(profile,raw,raw,n))return false;
+ unsigned sections[14],sb;uint32_t gen;
+ const uint8_t*f=raw+XGBA_PC_FLASH_AT;
+ if(!xpg_bank(f,profile==1?xpg_rr:xpg_gg,sections,&gen)||
+    !xj_span(xpg32(raw+XGBA_PC_EW+0x5008),0x3d68,&sb))return false;
+ const uint8_t*p=f+sections[1];
+ return xpg16(p)<0x8000u&&xpg16(p+2)<0x8000u&&p[4]!=0xff&&p[5]!=0xff&&!memcmp(raw+sb,p,6);
+}
 #endif

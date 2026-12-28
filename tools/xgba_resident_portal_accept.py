@@ -59,14 +59,19 @@ def accept(source,selectors,core,out,*,save=False):
             saved=dict(generation=current.generation,native_generation=snap.generation,position=position,receipt=sha,flash_sha=digest(snap.flash))
         else:saved=None
     finally:host.close_recovered()
-    # The initially reviewed cold portal opener is still Pallet-only. Do
-    # not imply it can open an off-portal field save; only re-open the
-    # unchanged Pallet mirror immediately after the transfer.
-    if not save:
-        again=ResidentHandoff.open_recovered(library,owner,portal=True)
-        try:require(again._current().value().route==6 and owner.recover_joint()[2]==transfer['receipt'],'cold destination receipt differs')
-        finally:again.close_recovered()
-    return dict(schema='xgba-r122-native-paired-portal',seed=seed,transfer=transfer,ordinary_save=saved,exact_pallet_cold_reopen=not save,receipts=receipts)
+    # Independently mount the published owner, including the active saved
+    # field outside the portal when the native Save sequence ran. This
+    # intentionally leaves the dormant peer at its reviewed Pallet board.
+    expected=owner.recover_joint()
+    again=ResidentHandoff.open_recovered(library,owner,portal=True)
+    try:
+        require(again._current().value().route==6 and owner.recover_joint()==expected,'cold destination receipt or mirrors differ')
+        raw,n,receipt=again.step_recovered(0,1)
+        require(n==1 and receipt is None and owner.recover_joint()==expected,'cold native idle changed the published checkpoint')
+        Image.frombytes('RGBA',(240,160),raw,'raw','BGRA').convert('RGB').save(out/'cold-recovered.png')
+    finally:again.close_recovered()
+    require(owner.recover_joint()==expected,'cold close changed the published checkpoint')
+    return dict(schema='xgba-r123-native-paired-portal',seed=seed,transfer=transfer,ordinary_save=saved,exact_pallet_cold_reopen=not save,exact_off_portal_cold_reopen=save,cold_owner_unchanged=True,receipts=receipts)
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)

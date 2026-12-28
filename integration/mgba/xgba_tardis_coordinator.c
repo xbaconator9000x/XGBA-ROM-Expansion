@@ -1108,6 +1108,17 @@ static bool pc_copy_snapshot(struct World*w,uint8_t*out,size_t n){
  for(unsigned i=0;i<W*H;i++)rgb(w->lcd[i],out+3*i);
  return true;
 }
+/* Active cold Continue is independent of the dormant peer's strict Pallet
+ * boarding admission. This is a read-only witness, not a warp or travel gate. */
+static bool pc_portal_cold_active(struct World*w,unsigned profile){
+ if(!w||!w->core||(profile!=1&&profile!=2)||w->device.tardis_inside||!w->flash||w->flash_size!=FLASH)return false;
+ char hash[65];hex(w->digest,hash);if(strcmp(hash,pc_profiles[profile-1].rom))return false;
+ uint8_t*raw=malloc(XGBA_PC_SNAPSHOT_BYTES);if(!raw)return false;
+ bool ok=pc_copy_snapshot(w,raw,XGBA_PC_SNAPSHOT_BYTES)&&
+         xgba_pc_joint_guard_cold_field(profile,raw,XGBA_PC_SNAPSHOT_BYTES)&&
+         !memcmp(raw+XGBA_PC_FLASH_AT,w->flash,FLASH);
+ free(raw);return ok;
+}
 static bool pc_portal_event_ready(struct Session*s,const struct XgbaTardisRequest*r){
  if(!s||!r||!s->pc_owned||!s->pc_portal||!s->pc_saved||s->pc_cold||s->sealed||s->pc.staged||
     s->pc.event.state==XGBA_PC_ARMED||pc_blocked(s)||r->target==s->active||
@@ -1879,7 +1890,8 @@ static struct XgbaVisual *pc_open_mode(const uint8_t*rr,size_t rn,const uint8_t*
     for(unsigned j=0;j<8;j++){hidden_frames(w,1,1);hidden_frames(w,0,24);}hidden_frames(w,0,600);
     for(unsigned j=0;j<12;j++){hidden_frames(w,1,1);hidden_frames(w,0,24);}hidden_frames(w,0,600);
     for(unsigned j=0;j<6;j++){hidden_frames(w,2,1);hidden_frames(w,0,24);}hidden_frames(w,0,100);}
-   need(pc_portal_field(w,i,false),"paired portal native Continue did not reach exact Pallet field");
+   need(id==active?pc_portal_cold_active(w,i):pc_portal_field(w,i,false),
+        "paired portal native Continue did not reach authenticated saved field");
    w->device.tardis_walk_enabled=1;w->device.tardis_walk_phase=id!=active?1:0;
    if(id!=active){hidden_frames(w,64,8);hidden_frames(w,0,30);
     for(unsigned j=0;j<6&&!w->device.tardis_inside;j++){hidden_frames(w,1,1);hidden_frames(w,0,120);}
@@ -1908,7 +1920,7 @@ bool xgba_resident_pc_recovery_snapshot(struct XgbaVisual*session,const struct X
  unsigned profile=route==6?1:2;struct World*w=s->world+route;
  struct mCore*c=w->core;const struct PcProfile*p=pc_profiles+profile-1;
  char hash[65];hex(w->digest,hash);
- if(strcmp(hash,p->rom)||(s->pc_portal?!pc_portal_field(w,profile,route!=s->active):(!pc_field(w,p)||!pc_lcd(w,W,H,p->field)||c->busRead32(c,0x020370b8))))return false;
+ if(strcmp(hash,p->rom)||(s->pc_portal?(route==s->active?!pc_portal_cold_active(w,profile):!pc_portal_field(w,profile,true)):(!pc_field(w,p)||!pc_lcd(w,W,H,p->field)||c->busRead32(c,0x020370b8))))return false;
  size_t en=0,in=0,fn=0;const uint8_t*ew=c->getMemoryBlock(c,2,&en),*iw=c->getMemoryBlock(c,3,&in),*fl=c->getMemoryBlock(c,15,&fn);
  if(!ew||!iw||!fl||en!=XGBA_PC_EW||in!=XGBA_PC_IW||fn!=FLASH||memcmp(fl,w->flash,FLASH))return false;
  memcpy(out,ew,en);out+=en;memcpy(out,iw,in);out+=in;memcpy(out,fl,fn);out+=fn;

@@ -252,7 +252,11 @@ class ResidentHandoff:
                     from xgba_resident_pc_portal import portal_aliases
                     boarded=world!=state.active
                     self._owner.verify_bag_snapshot(world,bytes(raw),portal=boarded)
-                    aliases=portal_aliases(self._owner,world,frozen,boarded=boarded)
+                    if boarded:
+                        aliases=portal_aliases(self._owner,world,frozen,boarded=True)
+                    else:
+                        require(frozen.ram(0x020370b8,4)==bytes(4),'cold active native selector scratch present')
+                        aliases=save_field_aliases(frozen,c,p,native)
                 else:
                     self._owner.verify_bag_snapshot(world,bytes(raw))
                     aliases=p.gate(frozen,c.selector)

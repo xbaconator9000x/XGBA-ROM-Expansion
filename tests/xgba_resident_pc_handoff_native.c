@@ -190,6 +190,17 @@ static int original_field_save(unsigned profile,const char*before,const char*aft
  uint8_t*a=input(before,n),*b=input(after,n),*copy=malloc(n);
  assert(a&&b&&copy&&(profile==1||profile==2));
  assert(xgba_pc_joint_guard(profile,b,b,n));
+ /* New admission policy is independent from the ordinary Save observer.
+  * This reviewed-layout fixture is away from Pallet. Cold scratch must
+  * be zero, and exact coordinates, callbacks and all aliases must agree. */
+ assert(xgba_pc_joint_guard_cold_field(profile,b,n));
+ unsigned cold_sb=xpg32(b+XGBA_PC_EW+0x5008)-0x02000000u;
+ unsigned cold_pc=xpg32(b+XGBA_PC_EW+0x5010)-0x02000000u;
+ unsigned cold_at[]={cold_sb,cold_sb+4,cold_pc,0x24284,0x370b8,XGBA_PC_EW+0x30f0,XGBA_PC_EW+0x5008,profile==1?0x3c354+2:cold_sb+0x430+2};
+ for(unsigned j=0;j<sizeof cold_at/sizeof *cold_at;j++){
+  memcpy(copy,b,n);copy[cold_at[j]]^=1;
+  assert(!xgba_pc_joint_guard_cold_field(profile,copy,n));
+ }
  unsigned route=profile==1?6:3,other=route==6?3:6;uint32_t ga,gb;
  assert(pc_flash_generation(profile,a+XGBA_PC_FLASH_AT,&ga)&&
         pc_flash_generation(profile,b+XGBA_PC_FLASH_AT,&gb)&&gb>ga);
