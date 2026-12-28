@@ -113,7 +113,7 @@ def _ram(raw,addr,n):
     require(BASE<=addr<=BASE+RAM-n,'H&S live RAM span outside EWRAM')
     return raw[addr-BASE:addr-BASE+n]
 
-def live_aliases(rom,mounted,raw,snapshot):
+def live_aliases(rom,mounted,raw,snapshot,*,prepared_boarded=False):
     """Validate exact full frozen native geometry, complete six pockets and
     trainer/position. This is a read-only safe-field ABI, not a portal guard.
     """
@@ -128,7 +128,16 @@ def live_aliases(rom,mounted,raw,snapshot):
     require(all(BASE<=x<y<=BASE+RAM for x,y in spans) and all(x[1]<=y[0] for x,y in zip(spans,spans[1:])),
             'H&S SaveBlock pointer geometry differs')
     saved=raw[s[0]:s[0]+14];live=_ram(snapshot,sb2,14)
-    require(live==saved and _ram(snapshot,sb1,10)==raw[s[1]:s[1]+10],'H&S native trainer/position differs')
+    require(type(prepared_boarded)==bool and live==saved,'H&S native trainer differs')
+    livepos=_ram(snapshot,sb1,10);savedpos=raw[s[1]:s[1]+10]
+    if prepared_boarded:
+        # Separate exact prepared diagnostic lane, never the production gate.
+        require(digest(mounted)==PORTAL_CANDIDATE and livepos[:4]==savedpos[:4]
+                and struct.unpack_from('<hhBB',livepos,4)==(23,13,0,0)
+                and struct.unpack_from('<hhBB',savedpos,4)==(23,14,0,0)
+                and struct.unpack_from('<HH',snapshot,0x1780)==(14,23),
+                'H&S prepared native boarding position differs')
+    else:require(livepos==savedpos,'H&S native position differs')
     lk=struct.unpack('<H',_ram(snapshot,sb2+KEY,2))[0]
     for name,(off,n,idx) in FIELDS.items():
         ptr,cap,tag,res=struct.unpack('<IBBH',_ram(snapshot,DESCRIPTOR+idx*8,8))
@@ -137,8 +146,8 @@ def live_aliases(rom,mounted,raw,snapshot):
         require(observed==a[name],'H&S complete live pocket alias differs')
     return sb1,sb2,pc,lk
 
-def live_plan(rom,mounted,raw,snapshot,ledger):
-    sb1,_,_,lk=live_aliases(rom,mounted,raw,snapshot)
+def live_plan(rom,mounted,raw,snapshot,ledger,*,prepared_boarded=False):
+    sb1,_,_,lk=live_aliases(rom,mounted,raw,snapshot,prepared_boarded=prepared_boarded)
     g,s,_,a=slots(rom,raw)
     after=rewrite(rom,raw,ledger,expected_sha=digest(raw),expected_save_generation=g,compact_shared=True)
     _,_,_,b=slots(rom,after);changes=[]
