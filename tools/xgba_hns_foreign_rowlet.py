@@ -35,8 +35,9 @@ def pages(ghost):
     p[PREFIX+'icon.palette']=pal
     return p
 
-def bind(hns,ghost,catalogue):
-    check(digest(hns)==HNS_ROM and digest(ghost)==SOURCE,'exact pinned H&S walk / Ghost donors required')
+def bind(hns,ghost,catalogue,*,prepared=False):
+    check(type(prepared)==bool,'explicit H&S diagnostic mode required')
+    check(digest(hns)==(PREPARED_ROM if prepared else HNS_ROM) and digest(ghost)==SOURCE,'exact pinned H&S walk / Ghost donors required')
     check(u32(hns,0x1bc)==BASE+SPECIES and u32(hns,0x1cc)==BASE+MOVES,'native registry pointer drift')
     m=load(catalogue);p=pages(ghost)
     for k,v in p.items():check(b''.join(iter_resource_chunks(m,k,256))==v,'shared Ghost origin page drift')
@@ -125,9 +126,11 @@ def bind(hns,ghost,catalogue):
     for site in bounds:struct.pack_into('<I',out,site,MOVE_ID)
     out[at:at+268]=r
     check(out[SPECIES+722*268:SPECIES+723*268]==row and out[MOVES:MOVES+MOVE_ID*68]==hns[MOVES:MOVES+MOVE_ID*68],'native existing species or moves overwritten')
-    check(digest(out)==CANDIDATE,'reviewed private candidate drift')
+    check(digest(out)==(PREPARED_CANDIDATE if prepared else CANDIDATE),'reviewed private candidate drift')
     return bytes(out)
 
+PREPARED_ROM='2943c31b8ae129bf757a1ceb416bc8f661ed0740bcee0327f8c7afa0c7210fd5'
+PREPARED_CANDIDATE='69f46c26617903f8877a400289134e4a41aafe7c0829c8174f917c065af7ca71'
 CANDIDATE='e11c5089c0503636da272701bdd71c70ce4c0612fa4b568223ea042582fa3152'
 
 def stage(ghostsave,hnsraw,rom):

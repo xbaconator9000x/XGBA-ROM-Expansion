@@ -10,14 +10,14 @@ from xgba_whole_hns_profile import HNS_SHA,TABLE,EXPECTED_TABLE
 from xgba_tardis_shared_potion import FR_SHA,FR_TABLE,FR_LAYOUT
 from xgba_tardis_fr_roster import project_fr_mon,restore_fr_mon,fr_id
 from xgba_tardis_hoenn_roster import validate_mon
-from xgba_hns_foreign_rowlet import CANDIDATE
+from xgba_hns_foreign_rowlet import CANDIDATE,PREPARED_CANDIDATE
 
 HNS='heart-soul';FR='fire-red'
 HNS_COUNT=0x238;HNS_PARTY=0x23c;HNS_STORAGE=34144;FUSION=33744
 HNS_COUNT_RAM=0x020342a4;HNS_PARTY_RAM=0x02034764
 
 def validate_hns(rom,raw):
-    require(len(rom)==32<<20 and digest(rom) in (HNS_SHA,CANDIDATE),'exact reviewed H&S executable required')
+    require(len(rom)==32<<20 and digest(rom) in (HNS_SHA,CANDIDATE,PREPARED_CANDIDATE),'exact reviewed H&S executable required')
     at=TABLE if digest(rom)==HNS_SHA else 0xd5df38
     require(tuple(struct.iter_unpack('<HH',rom[at:at+56]))==EXPECTED_TABLE,'H&S native Flash table drift')
     _,sec=checked_sections(raw,EXPECTED_TABLE)
