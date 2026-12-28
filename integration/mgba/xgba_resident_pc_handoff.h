@@ -34,4 +34,6 @@ struct XgbaVisual *xgba_resident_pc_open(const uint8_t *rr,size_t rr_n,const uin
  unsigned active,char *error,size_t cap);
 bool xgba_resident_pc_recovery_snapshot(struct XgbaVisual *,const struct XgbaPcEvent *,unsigned route,uint8_t *,size_t);
 bool xgba_resident_pc_recovery_ack(struct XgbaVisual *,const struct XgbaPcEvent *,const uint8_t *rr,const uint8_t *gg,size_t);
+/* Pure full destination byte/alias validation, not route admission. */
+bool xgba_resident_pc_joint_projection(unsigned profile,const uint8_t*before,const uint8_t*after,size_t n);
 #endif

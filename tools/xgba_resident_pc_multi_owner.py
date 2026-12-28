@@ -235,13 +235,15 @@ class MultiOwner(Checkpoint):
                 raise
             return out,result
 
-    def travel_joint(self,dest,page,expected_sha,source_peer,dest_peer):
+    def travel_joint(self,dest,page,expected_sha,source_peer,dest_peer,*,projection_guard=None):
         """Private paired PC-field handoff with one PC/bag publication.
 
         Both peers supply complete paused native snapshots and exact
         compare/write access. This is a reviewed PC-context diagnostic
         handoff, NOT a guest-triggered TARDIS route or open-world gate.
         The actual C portal adapter must bind its own event/context.
+        An optional independent native byte/alias validator can refuse the
+        fully computed destination image before either peer is changed.
         """
         from xgba_resident_pc_frozen_plan import FrozenSnapshot, RAM, IWRAM, LCD
         require(self.shared_bag,'regional owner required for joint travel')
@@ -270,6 +272,9 @@ class MultiOwner(Checkpoint):
             merged=apply_bytes(delta,df.ram(0x02000000,RAM))
             projected=merged+original_target[RAM:RAM+IWRAM]+final+original_target[-LCD:]
             self.verify_bag_snapshot(dest,projected)
+            if projection_guard is not None:
+                require(projection_guard(dest,original_target,projected) is True,
+                        'native joint destination projection refused')
             out=make(dest,out.generation,out.boxes,out.entries,self.bindings,
                      tuple(replace(c,flash_sha=digest(final)) if c.world==dest else c for c in out.caches))
             new={**flashes,dest:final}

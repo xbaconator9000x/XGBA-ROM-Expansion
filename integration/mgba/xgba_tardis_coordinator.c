@@ -10,6 +10,7 @@
 #include "xgba_tardis_fr_bag.h"
 #include "xgba_resident_pc_handoff.h"
 #include "xgba_pc_page_guard.h"
+#include "xgba_pc_joint_guard.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <stdint.h>
@@ -1804,6 +1805,9 @@ bool xgba_resident_pc_recovery_ack(struct XgbaVisual*session,const struct XgbaPc
  if(ok)ok=pc_flash_generation(e->profile,f,&s->pc_saved_native_generation);
  if(ok){XgbaProviderSha256(f,FLASH,s->pc_saved_sha);s->pc_saved=true;s->pc_cold=false;s->pc_save_settle=0;s->pc.event.state=XGBA_PC_IDLE;s->api_release_latch=true;}
  free(buf);return ok;
+}
+bool xgba_resident_pc_joint_projection(unsigned profile,const uint8_t*before,const uint8_t*after,size_t n){
+ return xgba_pc_joint_guard(profile,before,after,n);
 }
 void xgba_visual_close(struct XgbaVisual*session){if(session&&(struct Session*)session==api_session)visual_dispose(api_session);}
 #endif

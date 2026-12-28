@@ -1,0 +1,125 @@
+#ifndef XGBA_PC_JOINT_GUARD_H
+#define XGBA_PC_JOINT_GUARD_H
+#include "xgba_pc_page_guard.h"
+
+/* Independent destination projection guard for the unified regional owner.
+ * This is a byte/alias contract, not portal admission or ownership authority.
+ * The trusted owner must separately validate species, item and local custody,
+ * the whole frozen paired snapshot, the native route event and durable CAS. */
+struct XjSpan {unsigned off,len;};
+static bool xj_span(unsigned addr,unsigned width,unsigned*out){
+ if(addr<0x02000000u||width>XGBA_PC_EW||addr-0x02000000u>XGBA_PC_EW-width)return false;
+ *out=addr-0x02000000u;return true;
+}
+static bool xj_within(unsigned i,struct XjSpan s){return i>=s.off&&i-s.off<s.len;}
+static bool xj_overlap(struct XjSpan a,struct XjSpan b){return a.off<b.off+b.len&&b.off<a.off+a.len;}
+static bool xj_disjoint(const struct XjSpan*s,unsigned n){
+ for(unsigned i=0;i<n;i++)for(unsigned j=0;j<i;j++)if(xj_overlap(s[i],s[j]))return false;
+ return true;
+}
+static bool xj_reviewed_row(unsigned profile,bool items,unsigned id){
+ return !id||(profile==1?(items?id==13:id>=1&&id<=4):(!items&&(id==1||id==3||id==4)));
+}
+/* Native extended RR bytes are split between three active-section tails
+ * and fixed extra sectors, never an invented contiguous Flash offset. */
+static bool xj_rr_extension(const unsigned*sectors,unsigned*out){
+ unsigned at=0;
+ const unsigned ids[]={0,4,13},starts[]={0xf24,0xd98,0x450};
+ for(unsigned i=0;i<3;i++)for(unsigned k=starts[i];k<0xff0;k++)out[at++]=sectors[ids[i]]+k;
+ for(unsigned i=30;i<=31;i++)for(unsigned k=0;k<0xff0;k++)out[at++]=i*0x1000+k;
+ return at==0x2ea4;
+}
+static bool xj_bag(unsigned profile,const uint8_t*before,const uint8_t*after,
+ const uint8_t*a,const uint8_t*b,const unsigned*sectors,unsigned sb1,unsigned sb2,
+ struct XjSpan*ram_spans,unsigned*ram_count,uint8_t*flash_allow){
+ unsigned ext[0x2ea4];
+ if(profile==1){
+  static const uint8_t zero[16]={0};
+  if(!xj_rr_extension(sectors,ext))return false;
+  for(unsigned i=30;i<=31;i++)if(memcmp(a+i*0x1000+0xff0,zero,16)||memcmp(b+i*0x1000+0xff0,zero,16))return false;
+ }
+ uint16_t saved_key=profile==2?xpg16(a+sectors[0]+0xf20):0;
+ uint16_t live_key=profile==2?xpg16(before+sb2+0xf20):0;
+ if(profile==2&&(xpg16(b+sectors[0]+0xf20)!=saved_key||xpg16(after+sb2+0xf20)!=live_key))return false;
+ /* Existing complete pocket mirrors checked, but only reviewed shared
+  * pockets may change. Key/TM/berries and unsupported rows remain exact. */
+ const unsigned rra[]={0x3bb20,0x3c228,0x3c354,0x3c41c,0x3c61c};
+ const unsigned rrc[]={450,75,50,128,75};
+ const unsigned gga[]={0x310,0x3b8,0x430,0x464,0x54c};
+ const unsigned ggc[]={42,30,13,58,43};
+ for(unsigned p=0;p<5;p++){
+  unsigned off=profile==1?rra[p]:sb1+gga[p],count=profile==1?rrc[p]:ggc[p];
+  bool mutable_pocket=p==2||(profile==1&&p==0);
+  if(off>XGBA_PC_EW-count*4)return false;
+  /* All pocket spans participate in alias disjointness, including unchanged local pockets. */
+  ram_spans[(*ram_count)++]=(struct XjSpan){off,count*4};
+  for(unsigned j=0;j<count;j++){
+   unsigned fa[4];uint8_t old[4],next[4];
+   for(unsigned k=0;k<4;k++){
+    fa[k]=profile==1?ext[off-0x3b174+j*4+k]:sectors[1]+gga[p]+j*4+k;
+    old[k]=a[fa[k]];next[k]=b[fa[k]];
+   }
+   unsigned l=off+j*4,id=xpg16(old),nid=xpg16(next),q=xpg16(old+2)^saved_key,nq=xpg16(next+2)^saved_key;
+   if(xpg16(before+l)!=id||(xpg16(before+l+2)^live_key)!=q||
+      xpg16(after+l)!=nid||(xpg16(after+l+2)^live_key)!=nq)return false;
+   if(memcmp(old,next,4)){
+    if(!mutable_pocket||!xj_reviewed_row(profile,p==0,id)||!xj_reviewed_row(profile,p==0,nid)||
+      (id?(q<1||q>99):q!=0)||(nid?(nq<1||nq>99):nq!=0))return false;
+    for(unsigned k=0;k<4;k++)flash_allow[fa[k]]=1;
+   }
+  }
+ }
+ return true;
+}
+/* Validate the complete before/after destination projection of R118's
+ * combined party/PC and regional bag plan. All unowned bytes are immutable.
+ * The source must be unchanged in its independent full snapshot. */
+static bool xgba_pc_joint_guard(unsigned profile,const uint8_t*before,const uint8_t*after,size_t n){
+ if(!before||!after||n!=XGBA_PC_SNAPSHOT_BYTES||(profile!=1&&profile!=2))return false;
+ if(memcmp(before+XGBA_PC_EW,after+XGBA_PC_EW,XGBA_PC_IW)||
+    memcmp(before+XGBA_PC_FLASH_AT+XGBA_PC_FLASH,after+XGBA_PC_FLASH_AT+XGBA_PC_FLASH,n-XGBA_PC_FLASH_AT-XGBA_PC_FLASH)||
+    xpg32(before+0x370b8)||xpg32(after+0x370b8)||
+    xpg32(before+XGBA_PC_EW+0x30f0)!=0x08056535u||xpg32(before+XGBA_PC_EW+0x30f4)!=0x080565b5u)return false;
+ const unsigned *length=profile==1?xpg_rr:xpg_gg;
+ unsigned sb1,sb2,pc;
+ if(!xj_span(xpg32(before+XGBA_PC_EW+0x5008),0x3d68,&sb1)||
+    !xj_span(xpg32(before+XGBA_PC_EW+0x500c),0xf24,&sb2)||
+    !xj_span(xpg32(before+XGBA_PC_EW+0x5010),XGBA_PC_STORAGE,&pc)||
+    ((sb1|sb2|pc)&3))return false;
+ struct XjSpan blocks[]={{sb1,0x3d68},{sb2,0xf24},{pc,XGBA_PC_STORAGE}};
+ if(!xj_disjoint(blocks,3))return false;
+ struct XjSpan spans[10]={{sb1+0x34,604},{0x24029,1},{0x24284,600},{pc,XGBA_PC_STORAGE},{0x370b8,4}};
+ unsigned span_count=5;
+ const uint8_t*a=before+XGBA_PC_FLASH_AT,*b=after+XGBA_PC_FLASH_AT;
+ unsigned sa[14],sb[14];uint32_t ga,gb;
+ if(!xpg_bank(a,length,sa,&ga)||!xpg_bank(b,length,sb,&gb)||ga!=gb||memcmp(sa,sb,sizeof sa))return false;
+ unsigned po=sa[1]+0x34;
+ if(xpg32(a+po)>6||xpg32(b+po)>6||
+    before[0x24029]!=a[po]||after[0x24029]!=b[po]||
+    memcmp(before+sb1+0x34,a+po,604)||memcmp(after+sb1+0x34,b+po,604)||
+    memcmp(before+0x24284,a+po+4,600)||memcmp(after+0x24284,b+po+4,600))return false;
+ unsigned pos=0;
+ for(unsigned i=5;i<14;i++){
+  if(memcmp(before+pc+pos,a+sa[i],length[i])||memcmp(after+pc+pos,b+sa[i],length[i]))return false;
+  pos+=length[i];
+ }
+ if(pos!=XGBA_PC_STORAGE)return false;
+ /* Byte mask covers only actual authenticated section data and checksums,
+  * not the inactive bank, previous-generation sectors or unowned tails. */
+ uint8_t allow[XGBA_PC_FLASH]={0};
+ memset(allow+po,1,604);memset(allow+sa[1]+0xff6,1,2);
+ for(unsigned i=5;i<14;i++){memset(allow+sa[i],1,length[i]);memset(allow+sa[i]+0xff6,1,2);}
+ if(!xj_bag(profile,before,after,a,b,sa,sb1,sb2,spans,&span_count,allow)||span_count!=10||!xj_disjoint(spans,span_count))return false;
+ /* Fixed extended pockets must not alias any SaveBlock or storage. The
+  * Ghost pockets intentionally reside within SaveBlock1. */
+ if(profile==1)for(unsigned i=5;i<10;i++)for(unsigned j=0;j<3;j++)if(xj_overlap(spans[i],blocks[j]))return false;
+ for(unsigned i=0;i<XGBA_PC_EW;i++)if(before[i]!=after[i]){
+  bool allowed=false;for(unsigned j=0;j<4;j++)allowed|=xj_within(i,spans[j]);
+  allowed|=xj_within(i,spans[7]); /* balls, both worlds */
+  if(profile==1)allowed|=xj_within(i,spans[5]); /* RR items */
+  if(!allowed)return false;
+ }
+ for(unsigned i=0;i<XGBA_PC_FLASH;i++)if(a[i]!=b[i]&&!allow[i])return false;
+ return true;
+}
+#endif
