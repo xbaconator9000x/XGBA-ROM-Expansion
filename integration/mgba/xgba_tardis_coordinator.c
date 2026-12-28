@@ -1119,6 +1119,29 @@ static bool pc_flash_generation(unsigned profile,const uint8_t*flash,uint32_t *g
  unsigned slots[14];
  return (profile==1||profile==2)&&flash&&xpg_bank(flash,profile==1?xpg_rr:xpg_gg,slots,generation);
 }
+/* Normal Save observation in the explicitly paired portal owner lane.
+ * No page write is authorized by this witness. Unlike the PC selector,
+ * the user may save in any native field. Demand the exact stable new
+ * native bank, live saved location, all native mirrors, and no boarded
+ * portal/selector token. The old PC-only gate remains fixed to its LCD.
+ * The no-op joint guard independently checks party, PC and bag aliases. */
+static bool pc_portal_save_snapshot(struct Session*s,struct World*w,unsigned profile,uint8_t*raw,size_t n){
+ if(!s->pc_owned||!s->pc_portal||s->pc_cold||!s->pc_saved||
+    (profile!=1&&profile!=2)||w->device.tardis_inside||
+    !pc_copy_snapshot(w,raw,n))return false;
+ if(!xgba_pc_joint_guard(profile,raw,raw,n))return false;
+ unsigned sections[14],sb;uint32_t gen;
+ const uint8_t*flash=raw+XGBA_PC_FLASH_AT;
+ if(!xpg_bank(flash,profile==1?xpg_rr:xpg_gg,sections,&gen)||
+    gen<=s->pc_saved_native_generation||
+    !xj_span(xpg32(raw+XGBA_PC_EW+0x5008),0x3d68,&sb))return false;
+ const uint8_t*saved=flash+sections[1];
+ if(xpg16(saved)>=0x8000u||xpg16(saved+2)>=0x8000u||saved[4]==0xff||saved[5]==0xff||
+    memcmp(raw+sb,saved,6))return false;
+ /* No unexplained Flash change between the settled observation and copy. */
+ uint8_t sha[32];XgbaProviderSha256(flash,FLASH,sha);
+ return !memcmp(sha,s->pc_save_seen_sha,32)&&memcmp(sha,s->pc_saved_sha,32);
+}
 static void pc_observe_save(struct Session*s,struct World*w,unsigned profile){
  size_t n=0;const uint8_t*flash=w->core->getMemoryBlock(w->core,15,&n);uint8_t sha[32];uint32_t gen;
  if(!s->pc_owned||!s->pc_saved||!flash||n!=FLASH)return;
@@ -1126,8 +1149,22 @@ static void pc_observe_save(struct Session*s,struct World*w,unsigned profile){
  if(!memcmp(sha,s->pc_saved_sha,32)){s->pc_save_settle=0;return;}
  if(memcmp(sha,s->pc_save_seen_sha,32)){memcpy(s->pc_save_seen_sha,sha,32);s->pc_save_settle=1;return;}
  if(++s->pc_save_settle<4)return;
+ bool newer=pc_flash_generation(profile,flash,&gen)&&gen>s->pc_saved_native_generation;
+ if(s->pc_portal){
+  /* A multi-sector Save may pause between writes. In portal mode wait
+   * for a complete bank and live mirrors, with a bounded 120 settled
+   * field frames (reset on every changed Flash or open callback/token).
+   * Never approve a partial bank or silently ignore a stuck valid bank. */
+  bool valid=false;
+  if(newer){
+   uint8_t*raw=malloc(XGBA_PC_SNAPSHOT_BYTES);
+   valid=raw&&pc_portal_save_snapshot(s,w,profile,raw,XGBA_PC_SNAPSHOT_BYTES);
+   free(raw);
+  }
+  if(!valid&&s->pc_save_settle<120)return;
+  s->pc.event.state=valid?XGBA_PC_SAVE_READY:XGBA_PC_REFUSED;
+ }else s->pc.event.state=newer?XGBA_PC_SAVE_READY:XGBA_PC_REFUSED;
  s->pc_save_settle=0;
- s->pc.event.state=pc_flash_generation(profile,flash,&gen)&&gen>s->pc_saved_native_generation?XGBA_PC_SAVE_READY:XGBA_PC_REFUSED;
 }
 static void pc_observe(struct Session*s){
  struct PcLatch*l=&s->pc;unsigned profile=pc_profile(s);
@@ -1140,14 +1177,19 @@ static void pc_observe(struct Session*s){
  }else if(l->event.route!=s->active||l->event.generation!=s->generation||l->event.profile!=profile||++l->age>3600){
   l->event.state=XGBA_PC_REFUSED;return;
  }
- if(!pc_field(w,p)){l->zero=0;s->pc_save_settle=0;return;}
+ bool field=pc_field(w,p);
  uint16_t token=w->core->busRead16(w->core,0x020370b8),magic=w->core->busRead16(w->core,0x020370ba);
  if(l->event.state==XGBA_PC_IDLE){
-  if(!token&&!magic&&pc_lcd(w,96,86,p->panel)){l->event.state=XGBA_PC_ARMED;s->pc_save_settle=0;}
-  else if(!token&&!magic&&s->pc_owned&&pc_lcd(w,W,H,p->field))pc_observe_save(s,w,profile);
+  if(!token&&!magic&&field&&pc_lcd(w,96,86,p->panel)){l->event.state=XGBA_PC_ARMED;s->pc_save_settle=0;}
+  else if(!token&&!magic&&s->pc_owned&&
+          ((field&&pc_lcd(w,W,H,p->field))||
+           (s->pc_portal&&!s->pc_cold&&!w->device.tardis_inside&&
+            w->core->busRead32(w->core,UB_CB1)==UB_FIELD_CB1&&w->core->busRead32(w->core,UB_CB2)==UB_FIELD_CB2)))
+   pc_observe_save(s,w,profile);
   else s->pc_save_settle=0;
   return;
  }
+ if(!field){l->zero=0;s->pc_save_settle=0;return;}
  if(!pc_lcd(w,W,H,p->field)){l->zero=0;return;}
  /* Native decimal choices briefly close the field with partial token.
   * Final magic is written only after Yes; cancel needs stable zero. */
@@ -1170,6 +1212,8 @@ static bool pc_snapshot(struct Session*s,const struct XgbaPcEvent*expected,uint8
     expected->token!=e->token||expected->magic!=e->magic||
     e->route!=s->active||e->generation!=s->generation||e->profile!=pc_profile(s))return false;
  struct World*w=s->world+s->active;const struct PcProfile*p=pc_profiles+e->profile-1;struct mCore*c=w->core;
+ if(e->state==XGBA_PC_SAVE_READY&&s->pc_portal)
+  return !e->token&&!e->magic&&pc_portal_save_snapshot(s,w,e->profile,out,n);
  if(!pc_field(w,p)||!pc_lcd(w,W,H,p->field)||c->busRead16(c,0x020370b8)!=e->token||c->busRead16(c,0x020370ba)!=e->magic)return false;
  size_t en=0,in=0,fn=0;const uint8_t *ew=c->getMemoryBlock(c,2,&en),*iw=c->getMemoryBlock(c,3,&in),*fl=c->getMemoryBlock(c,15,&fn);
  if(!ew||!iw||!fl||en!=0x40000||in!=0x8000||fn!=FLASH)return false;

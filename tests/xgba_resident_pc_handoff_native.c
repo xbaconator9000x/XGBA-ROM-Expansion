@@ -174,7 +174,82 @@ static int original_portal_stage(const char*srcfile,const char*dstfile,const cha
  puts("PASS actual original inert paired mCores: MMIO request, stale refusal, full frozen snapshot, guarded stage/rollback and one-use published transition scheduling; not commercial guest-script or actual walk-out");
  return 0;
 }
+/* Real inert mCore test of the actual top-level observer and save ack.
+ * No commercial ROM, native menu or gameplay Save; original fixture
+ * manufactures a newer valid bank and exact live mirrors at another map. */
+static int original_field_save(unsigned profile,const char*before,const char*after){
+ size_t n=XGBA_PC_SNAPSHOT_BYTES;
+ uint8_t*a=input(before,n),*b=input(after,n),*copy=malloc(n);
+ assert(a&&b&&copy&&(profile==1||profile==2));
+ assert(xgba_pc_joint_guard(profile,b,b,n));
+ unsigned route=profile==1?6:3,other=route==6?3:6;uint32_t ga,gb;
+ assert(pc_flash_generation(profile,a+XGBA_PC_FLASH_AT,&ga)&&
+        pc_flash_generation(profile,b+XGBA_PC_FLASH_AT,&gb)&&gb>ga);
+ struct Session*s=calloc(1,sizeof(*s));assert(s);
+ s->active=route;s->generation=1;s->configured=(1u<<3)|(1u<<6);
+ s->pc_saved=s->pc_owned=s->pc_portal=true;s->pc_saved_native_generation=ga;
+ mLogSetDefaultLogger(&logger);
+ inert_world(s->world+route,route,a+XGBA_PC_FLASH_AT);
+ inert_world(s->world+other,other,a+XGBA_PC_FLASH_AT);
+ struct World*w=s->world+route;struct mCore*c=w->core;
+ for(unsigned j=0;j<32;j++){unsigned v;assert(sscanf(pc_profiles[profile-1].rom+2*j,"%2x",&v)==1);w->digest[j]=(uint8_t)v;}
+ size_t en=0,in=0,fn=0;uint8_t*ew=c->getMemoryBlock(c,2,&en),*iw=c->getMemoryBlock(c,3,&in),*fl=c->getMemoryBlock(c,15,&fn);
+ assert(ew&&iw&&fl&&en==XGBA_PC_EW&&in==XGBA_PC_IW&&fn==FLASH);
+ memcpy(ew,b,en);memcpy(iw,b+en,in);memcpy(fl,a+XGBA_PC_FLASH_AT,fn);
+ memset(w->lcd,0,W*H*sizeof(mColor));
+ XgbaProviderSha256(fl,FLASH,s->pc_saved_sha);
+ api_session=s;atomic_flag_test_and_set(&api_busy);
+ pc_observe(s);assert(s->pc.event.state==XGBA_PC_IDLE);
+ memcpy(fl,b+XGBA_PC_FLASH_AT,fn);
+ unsigned sb=xpg32(iw+0x5008)-0x02000000u;
+ /* Same newer Flash, wrong live coordinates: cannot publish. */
+ ew[sb]^=1;
+ for(unsigned i=0;i<5;i++)pc_observe(s);
+ assert(s->pc.event.state==XGBA_PC_IDLE);
+ ew[sb]^=1;
+ /* A PC token or boarded portal is never a normal Save. */
+ ew[0x370b8]=1;
+ for(unsigned i=0;i<5;i++)pc_observe(s);
+ assert(s->pc.event.state==XGBA_PC_IDLE);
+ ew[0x370b8]=0;w->device.tardis_inside=1;
+ for(unsigned i=0;i<5;i++)pc_observe(s);
+ assert(s->pc.event.state==XGBA_PC_IDLE);
+ w->device.tardis_inside=0;
+ /* A live bag alias mismatch cannot become a canonical Save. */
+ unsigned pocket=profile==1?0x3c354:sb+0x430;
+ ew[pocket+2]^=1;
+ for(unsigned i=0;i<4;i++)pc_observe(s);
+ assert(s->pc.event.state==XGBA_PC_IDLE);
+ ew[pocket+2]^=1;
+ for(unsigned i=0;i<4;i++)pc_observe(s);
+ assert(s->pc.event.state==XGBA_PC_SAVE_READY&&pc_blocked(s));
+ struct XgbaPcEvent e=s->pc.event,bad=e;bad.generation++;
+ assert(!pc_snapshot(s,&bad,copy,n));
+ assert(pc_snapshot(s,&e,copy,n)&&!memcmp(copy,b,n));
+ uint8_t h0[32],h1[32],p0[32],p1[32];state_hash(w,h0);state_hash(s->world+other,p0);
+ advance(s,1,120);advance(s,0,120);
+ state_hash(w,h1);state_hash(s->world+other,p1);
+ assert(!memcmp(h0,h1,32)&&!memcmp(p0,p1,32));
+ assert(!xgba_visual_pc_save_ack((struct XgbaVisual*)s,&bad,b,n));
+ assert(xgba_visual_pc_save_ack((struct XgbaVisual*)s,&e,b,n));
+ assert(!xgba_visual_pc_save_ack((struct XgbaVisual*)s,&e,b,n));
+ assert(s->pc_saved_native_generation==gb&&s->pc.event.state==XGBA_PC_IDLE);
+ state_hash(w,h1);state_hash(s->world+other,p1);
+ assert(!memcmp(h0,h1,32)&&!memcmp(p0,p1,32));
+ assert(!memcmp(fl,b+XGBA_PC_FLASH_AT,fn));
+ /* A changed incomplete bank never publishes. A short stable gap is
+  * tolerated; 120 eligible settled field frames refuse; no mutation. */
+ fl[0x1000]^=1;
+ for(unsigned i=0;i<119;i++)pc_observe(s);
+ assert(s->pc.event.state==XGBA_PC_IDLE);
+ pc_observe(s);assert(s->pc.event.state==XGBA_PC_REFUSED&&pc_blocked(s));
+ state_hash(s->world+other,p1);assert(!memcmp(p0,p1,32));
+ free(a);free(b);free(copy);xgba_visual_close((struct XgbaVisual*)s);
+ printf("PASS actual original inert profile %u: field Save observer/whole snapshot/one-use ack, token/boarded/mirror negatives, active and dormant unchanged\n",profile);
+ return 0;
+}
 int main(int argc,char**argv){
+ if(argc==5&&!strcmp(argv[1],"--original-field-save"))return original_field_save((unsigned)atoi(argv[2]),argv[3],argv[4]);
  if(argc==5&&!strcmp(argv[1],"--original-portal-stage"))return original_portal_stage(argv[2],argv[3],argv[4]);
  if(argc==2&&!strcmp(argv[1],"--cold-admission-guard"))return cold_admission_guard();
  if(argc==4&&!strcmp(argv[1],"--original-save-observer"))return original_save_observer(argv[2],argv[3]);

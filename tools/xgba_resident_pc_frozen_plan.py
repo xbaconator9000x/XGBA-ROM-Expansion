@@ -114,7 +114,28 @@ def prepare(owner,armed,event,raw):
     return FrozenPlan(event,sha,digest(raw),page,plan)
 
 
-def prepare_save(owner,event,raw,expected_sha):
+def save_field_aliases(frozen,c,p,current):
+    """No-write Save witness for a paired portal-mode session only.
+
+    The fixed PC selector still needs its exact field LCD and coordinates.
+    A normal Save can be reconciled elsewhere because its *actual newer*
+    native bank is the location authority, and all live aliases are read
+    back before canonical publication.
+    """
+    from xgba_paged_pc_live_rr import FIELD_CB
+    from xgba_shared_pc_live import Aliases
+    require(digest(c.selector)==p.cart_sha and frozen.buf.raw==c.selector and frozen.key_id==0,
+            'wrong paired native Save cartridge')
+    require(frozen.ram(0x030030f0,8)==FIELD_CB,'native Save callbacks differ')
+    sb,pc=struct.unpack('<II',frozen.ram(0x03005008,4)+frozen.ram(0x03005010,4))
+    saved=current.flash[current.sections[1]:current.sections[1]+6]
+    x,y,g,num=struct.unpack('<hhBB',saved)
+    require(x>=0 and y>=0 and g!=255 and num!=255 and frozen.ram(sb,6)==saved,
+            'native Save field position/map differs')
+    return Aliases(sb,pc)
+
+
+def prepare_save(owner,event,raw,expected_sha,*,portal_mode=False):
     """A genuine settled native Save changes the owner, not native bytes."""
     require(isinstance(owner,MultiOwner),'multi-world canonical owner required')
     s,flashes,sha=owner.recover();world=_route(s,event)
@@ -127,7 +148,9 @@ def prepare_save(owner,event,raw,expected_sha):
     owner.verify_bag_snapshot(world,raw)
     current=read(p.native,c.original,frozen.flash())
     require(current.generation>s.cache(world).native_generation,'stale native Save generation')
-    aliases=p.gate(frozen,c.selector)
+    require(type(portal_mode)==bool and (not portal_mode or owner.shared_bag),
+            'paired portal Save requires one joint owner')
+    aliases=save_field_aliases(frozen,c,p,current) if portal_mode else p.gate(frozen,c.selector)
     live_plan(current,current,aliases,frozen.ram(BASE,RAM))
     candidate=reconcile_native(s,p.native,owner.bindings,c.original,current,s.generation)
     return FrozenSave(event,sha,digest(raw),candidate,current.flash)
@@ -295,7 +318,7 @@ class ResidentHandoff:
             raw=(ctypes.c_uint8*SIZE)()
             require(self._snapshot(self._session,ctypes.byref(ce),raw,SIZE) and self._current().value()==event,
                     "native Save snapshot refused or changed")
-            self._prepared=prepare_save(self._owner,event,bytes(raw),self._last_owner_sha)
+            self._prepared=prepare_save(self._owner,event,bytes(raw),self._last_owner_sha,portal_mode=self._portal_mode)
             return self._prepared
         if event.state!=READY:
             self._arm=None
