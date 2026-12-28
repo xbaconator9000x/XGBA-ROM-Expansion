@@ -17,9 +17,11 @@ from xgba_shared_pc_live import plan, apply_bytes, compose, Change
 from regional_bag import RegionalLedger, project as bag_project, reconcile as bag_reconcile
 from xgba_tardis_machine_bag import _ledger, _ledger_rows
 from xgba_tardis_pair_bag_live import region, live_read, plan as bag_plan
+import xgba_resident_hns_dormant as hns
 
 SCHEMA='xgba-resident-multi-owner-v1'
 BAG_SCHEMA='xgba-resident-multi-owner-bag-v2'
+DORMANT_HNS_SCHEMA='xgba-resident-multi-owner-bag-v3-hns-dormant'
 MAX_BYTES=36*1024*1024
 
 @dataclass(frozen=True)
@@ -30,15 +32,21 @@ class Cart:
 
 class MultiOwner(Checkpoint):
     """Use through world-specific handles, never parallel single-world files."""
-    def __init__(self,path,bindings,carts,*,shared_bag=False):
+    def __init__(self,path,bindings,carts,*,shared_bag=False,allow_dormant_hns=False):
         self.path=Path(path)
         self.bindings=tuple(bindings)
         self.carts={c.world:c for c in carts}
-        require(len(self.carts)==len(carts) and set(self.carts)=={RR,GG},
-                'exact reviewed two-world registry required')
+        require(type(allow_dormant_hns)==bool and (not allow_dormant_hns or shared_bag is True),
+                'explicit shared dormant H&S mode required')
+        self.dormant_hns=allow_dormant_hns
+        require(len(self.carts)==len(carts) and set(self.carts)==({RR,GG,hns.HNS} if self.dormant_hns else {RR,GG}),
+                'exact reviewed two-world or explicit dormant H&S registry required')
         self.profiles={}
         for w,c in self.carts.items():
             require(type(c)==Cart and type(c.original)==type(c.selector)==bytes,'exact cartridge bytes required')
+            if w==hns.HNS:
+                self.profiles[w]=hns.reviewed(c.original,c.selector)
+                continue
             p=reviewed(w,digest(c.selector))
             require(p.cart_sha==digest(c.selector) and p.cart_sha!=gg.ORIGIN_CART,
                     'origin-only or unknown selector cannot participate in multi-world ownership')
@@ -49,10 +57,33 @@ class MultiOwner(Checkpoint):
         require(type(shared_bag)==bool,'explicit shared bag mode required')
         self.shared_bag=shared_bag
         if shared_bag:
-            self.identity['bag_registry']=digest(stable({w:asdict(region(w).PROFILE) for w in sorted(self.carts)}))
+            self.identity['bag_registry']=digest(stable({w:asdict(hns.PROFILE if w==hns.HNS else region(w).PROFILE) for w in sorted(self.carts)}))
+            if self.dormant_hns:self.identity['hns_dormant_seed']=hns.SEED_SHA
+
+    def _schema(self):
+        return DORMANT_HNS_SCHEMA if self.dormant_hns else BAG_SCHEMA if self.shared_bag else SCHEMA
+
+    def register_dormant_hns(self, pair, expected_sha, flash):
+        """Atomically expand one closed owner at its existing private path.
+        The old reader refuses the new schema, not a second live owner.
+        Retain a separately archived byte-exact prior checkpoint for recovery.
+        """
+        require(self.dormant_hns and type(pair)==MultiOwner and pair.shared_bag and not pair.dormant_hns
+                and self.path==pair.path and self.bindings==pair.bindings and
+                all(self.carts[w]==pair.carts[w] for w in (RR,GG)), 'incompatible paired owner registry')
+        with pair._lock():
+            s,flashes,sha,bag=pair._read_joint()
+            require(sha==expected_sha,'stale paired owner migration')
+            c=self.carts[hns.HNS]
+            cache=hns.cache(c.original,flash,s.generation)
+            out=make(s.active,s.generation,s.boxes,s.entries,self.bindings,(*s.caches,cache))
+            merged=replace(bag,buckets=tuple(sorted((*bag.buckets,(hns.HNS,())))))
+            # The existing pair lock is the identical destination lock.
+            # The one rename atomically retires the old two-world schema.
+            return self._write_locked(out,{**flashes,hns.HNS:flash},merged)
 
     def _seed_bag(self,state,flashes):
-        captures={w:region(w).capture(c.original,flashes[w]) for w,c in self.carts.items()}
+        captures={w:((),()) if w==hns.HNS else region(w).capture(c.original,flashes[w]) for w,c in self.carts.items()}
         return RegionalLedger(captures[state.active][0],tuple((w,captures[w][1]) for w in sorted(captures)),state.active,state.generation)
 
     def _validate_bag(self,s,flashes,bag):
@@ -63,6 +94,9 @@ class MultiOwner(Checkpoint):
         require(bag.shared==_ledger_rows(_ledger(bag.shared)),'noncanonical shared bag ordering')
         require(tuple(w for w,_ in bag.buckets)==tuple(sorted(self.carts)),'regional bag topology differs')
         for w,c in self.carts.items():
+            if w==hns.HNS:
+                require(s.active!=w and dict(bag.buckets)[w]==(),'H&S dormant regional bucket differs')
+                continue
             adapter=region(w);projection,local=bag_project(bag,adapter.PROFILE)
             visible,observed_local=adapter.capture(c.original,flashes[w])
             require(observed_local==local,'native regional bag custody differs')
@@ -82,6 +116,7 @@ class MultiOwner(Checkpoint):
 
     def verify_bag_snapshot(self,world,raw,*,portal=False):
         """Authenticate full live pocket arrays before committing a bag owner."""
+        require(world in (RR,GG),'H&S dormant native bag snapshots are not reviewed')
         if self.shared_bag:
             flash,witness=self._bag_witness(world,raw)
             live_read(world,self.carts[world].original,flash,witness,allow_pc_selector=True,portal=portal,allow_selector_portal=portal)
@@ -89,8 +124,12 @@ class MultiOwner(Checkpoint):
     def _validate(self,s,flashes):
         require(set(flashes)==set(self.carts)=={c.world for c in s.caches},
                 'all native mirrors must be paired')
+        require(s.active in (RR,GG),'H&S dormant world cannot activate')
         for w,p in self.profiles.items():
             c=self.carts[w];raw=flashes[w];cached=s.cache(w)
+            if w==hns.HNS:
+                require(cached==hns.cache(c.original,raw,cached.epoch),'H&S dormant cache differs')
+                continue
             require(type(raw)==bytes and len(raw)==FLASH and cached.capacity==p.native.slots
                     and cached.flash_sha==digest(raw),'native mirror checksum/capacity drift')
             snap=read(p.native,c.original,raw)
@@ -103,7 +142,7 @@ class MultiOwner(Checkpoint):
 
     def _data(self,s,flashes,bag=None):
         self._validate(s,flashes);self._validate_bag(s,flashes,bag)
-        p=dict(schema=BAG_SCHEMA if self.shared_bag else SCHEMA,**self.identity,store=json.loads(encode(s,self.bindings)),
+        p=dict(schema=self._schema(),**self.identity,store=json.loads(encode(s,self.bindings)),
                flashes={w:f.hex() for w,f in flashes.items()})
         if self.shared_bag:p['bag']=asdict(bag)
         raw=stable(dict(payload=p,sha256=digest(stable(p))))+b'\n'
@@ -120,7 +159,7 @@ class MultiOwner(Checkpoint):
             e=json.loads(raw,object_pairs_hook=_unique);p=e['payload']
             require(set(e)=={'payload','sha256'} and e['sha256']==digest(stable(p))
                     and set(p)==({'schema','store','flashes'}|set(self.identity)|({'bag'} if self.shared_bag else set()))
-                    and p['schema']==(BAG_SCHEMA if self.shared_bag else SCHEMA) and all(p[k]==v for k,v in self.identity.items()),
+                    and p['schema']==self._schema() and all(p[k]==v for k,v in self.identity.items()),
                     'checkpoint schema, checksum or registry mismatch')
             require(set(p['flashes'])==set(self.carts) and all(type(x)==str and
                     len(x)==2*FLASH for x in p['flashes'].values()),'native mirror geometry')
@@ -169,11 +208,11 @@ class MultiOwner(Checkpoint):
             return self._write_locked(state,flashes,bag)
 
     def view(self,world):
-        require(world in self.carts,'unknown world')
+        require(world in (RR,GG) and world in self.carts,'unknown or dormant world')
         return ActiveView(self,world)
 
     def _stage(self,s,flashes,dest,page):
-        require(dest in self.carts and dest!=s.active,'invalid travel route')
+        require(dest in (RR,GG) and dest in self.carts and dest!=s.active,'invalid or dormant travel route')
         # Rebase the active world only after all native mirrors have passed
         # the verified checkpoint. Unsupported party members refuse rather
         # than being silently stripped or adapted.
