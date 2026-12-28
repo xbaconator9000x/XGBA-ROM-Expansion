@@ -126,7 +126,7 @@ class PreparedDormantOwner(MultiOwner):
             b=replace(bag,buckets=tuple((w,LOCAL if w==HNS else rows) for w,rows in bag.buckets))
             return self._write_locked(out,{**fl,HNS:native.flash},b)
 
-def preflight(owner,bindings,raw,oam):
+def preflight(owner,bindings,raw,oam,*,return_candidate=False):
     """Prepare complete actual frozen H&S alias projection without writes.
 
     The exact R128 extended representations must already have passed their
@@ -170,7 +170,9 @@ def preflight(owner,bindings,raw,oam):
     target_trainer=before.flash[before.sections[0]+10:before.sections[0]+14]
     require(source_trainer!=target_trainer,'unexpected trainer synchronization; review new identity fixture')
     require(owner.recover_joint()==(s,fl,sha,bag),'preflight unexpectedly published')
-    return {'canonical_generation':out.generation,'target_snapshot_sha':digest(candidate),
+    receipt={'canonical_generation':out.generation,'target_snapshot_sha':digest(candidate),
             'target_flash_sha':digest(after.flash),'target_delta_bytes':len(d.changes),
             'registry_sha':binding_pin(bindings),'source_trainer':source_trainer.hex(),
             'target_trainer':target_trainer.hex(),'active_unchanged':True}
+
+    return (receipt,candidate) if return_candidate else receipt

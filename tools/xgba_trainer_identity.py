@@ -71,7 +71,9 @@ LAYOUTS={
 }
 # Exact reviewed native starts only. R92 RR normal pre-starter Pallet save
 # independently reviewed. Arbitrary empty progressed saves remain refused.
-FIRST_VISITS={RR:frozenset(('3af60c72969e7de448a4cccae2c5360ce73a3759b45c419c00f9036c5eb2787a',)),
+FIRST_VISITS={HNS:frozenset(('a64d6810fbd647698a38a2b0b0242fb5aba53950ee089f95958fa77348821fd0',
+                                '3e0d45d056232c1714a930b2b33b3113eabd4a87c67bccd8813dda17210221bd')),
+              RR:frozenset(('3af60c72969e7de448a4cccae2c5360ce73a3759b45c419c00f9036c5eb2787a',)),
               GG:frozenset(('0eb8e50081a6b04b3ce2ca5d2b404dc51c259b8f2106a5f0c83e58fc5aec5a5f',
                            '660c854ba796a45f7e31ed4abcf776879bdf1de9080910d937274b5406b34e89'))}
 
