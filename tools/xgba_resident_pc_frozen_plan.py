@@ -104,6 +104,7 @@ def prepare(owner,armed,event,raw):
     c=owner.carts[world];p=owner.profiles[world]
     frozen=FrozenSnapshot(raw,c.selector)
     require(frozen.flash()==flashes[world],'unreconciled or changed native Flash')
+    owner.verify_bag_snapshot(world,raw)
     require(frozen.ram(0x020370b8,4)==struct.pack('<HH',event.token,event.magic),'snapshot token differs from native event')
     page=(rr.resolve_page if world==RR else gg.resolve)(s,event.token,event.magic)
     stage,commit=(rr.named_stage,rr.named_commit) if world==RR else (gg.named_stage,gg.commit)
@@ -123,6 +124,7 @@ def prepare_save(owner,event,raw,expected_sha):
     c=owner.carts[world];p=owner.profiles[world];frozen=FrozenSnapshot(raw,c.selector)
     require(frozen.ram(0x020370b8,4)==bytes(4),'native Save overlaps selector token')
     require(frozen.flash()!=flashes[world],'native Save has no new Flash bytes')
+    owner.verify_bag_snapshot(world,raw)
     current=read(p.native,c.original,frozen.flash())
     require(current.generation>s.cache(world).native_generation,'stale native Save generation')
     aliases=p.gate(frozen,c.selector)
@@ -216,6 +218,7 @@ class ResidentHandoff:
                 require(frozen.flash()==flashes[world],'cold native mirror differs from owner')
                 require(frozen.ram(0x020370b8,4)==bytes(4),'cold native selector token present')
                 native=read(p.native,c.original,frozen.flash())
+                self._owner.verify_bag_snapshot(world,bytes(raw))
                 live_plan(native,native,p.gate(frozen,c.selector),frozen.ram(BASE,RAM))
                 pair[world]=raw
             require(self._current().value()==event and
@@ -331,7 +334,7 @@ class ResidentHandoff:
             check=(ctypes.c_uint8*SIZE)()
             require(self._snapshot(self._session,ctypes.byref(frozen),check,SIZE) and bytes(check)==projected and
                     self._current().value()==plan.event,'native staged readback changed')
-            receipt=self._owner.view(state.active).publish(p.next_store,p.after.flash,expected_sha=sha)
+            receipt=self._owner.view(state.active).publish(p.next_store,p.after.flash,expected_sha=sha,bag_snapshot=projected)
         except DurabilityUncertain as exc:
             raise RuntimeError('canonical PC publication uncertain; leave native stage frozen and cold recover') from exc
         except Exception:
@@ -355,7 +358,7 @@ class ResidentHandoff:
         # host publication. Leave both cores frozen; cold recovery selects
         # the last durable owner containing all its paired mirrors.
         try:
-            receipt=self._owner.view(state.active).publish(plan.next_store,plan.flash,expected_sha=sha)
+            receipt=self._owner.view(state.active).publish(plan.next_store,plan.flash,expected_sha=sha,bag_snapshot=bytes(buf))
         except DurabilityUncertain as exc:
             raise RuntimeError('canonical native Save uncertain; cold recover both mirrors') from exc
         ack=self._library.xgba_visual_pc_save_ack

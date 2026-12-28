@@ -41,14 +41,27 @@ def project(ledger, profile):
     if {i for i,_ in shared.native}&{i for _,i,_ in local}:raise ValueError('Native local/shared collision')
     return shared,local
 
-def depart(ledger, profile, native_slots, generation, next_profile):
-    if ledger.active!=profile.name or ledger.generation!=generation or next_profile.name==profile.name:
-        raise ValueError('Stale or invalid regional departure')
+def reconcile(ledger, profile, native_slots, generation):
+    """An ordinary native Save, preserving unsupported canonical escrow.
+
+    Only the active world's full native inventory is authoritative.
+    All other regional buckets retain their exact prior values.
+    """
+    if ledger.active!=profile.name or ledger.generation!=generation:
+        raise ValueError('Stale or inactive regional Save')
     visible,local=partition(profile,native_slots)
-    prior,prior_local=project(ledger,profile)
+    prior,_=project(ledger,profile)
     escrow=_ledger(prior.escrow);current=_ledger(visible)
     if set(escrow)&set(current):raise ValueError('Escrow collision')
     buckets=dict(ledger.buckets);buckets[profile.name]=local
-    new=RegionalLedger(_ledger_rows(current|escrow),tuple(sorted(buckets.items())),next_profile.name,generation+1)
+    out=RegionalLedger(_ledger_rows(current|escrow),tuple(sorted(buckets.items())),profile.name,generation+1)
+    project(out,profile)
+    return out
+
+def depart(ledger, profile, native_slots, generation, next_profile):
+    if ledger.active!=profile.name or ledger.generation!=generation or next_profile.name==profile.name:
+        raise ValueError('Stale or invalid regional departure')
+    saved=reconcile(ledger,profile,native_slots,generation)
+    new=RegionalLedger(saved.shared,saved.buckets,next_profile.name,saved.generation)
     project(new,next_profile)
     return new
