@@ -1,43 +1,25 @@
-# R124 draft: native cold-loaded return witness
+# R124: actual cold-loaded return witness
 
-**Source-only candidate; no native run has been recorded for R124.**
+Actual native acceptance completed 29 December 2026 AEST, scoped only to the reviewed Ghost Grey / Radical Red pair. Not a release.
 
-The R123 actual normal Save closed Radical Red at Pallet (20,15,3,0),
-native bank 6 and canonical generation 2. The exact owner receipt is
-`6bae4f2d92c6ac8774d41d819a302c02cd2e3849e6683e7e3fb8e80d0a29c086`.
-Its raw native Flash is `464cc987714fa513cbd9d3cb38ad622d0d785e59055c4239f8f2b90c22075b23`;
-Ghost's dormant original Pallet Flash is `2032e92991ad54bb38fbf16d9d0ebf68b7b228c59565a7757c59220745e036c7`.
+The exact R123 private owner was reproduced from authorized original donors, reviewed historic save packs, and the exact R105/R106 selector recipe. Its owner SHA-256 matched `6bae4f2d92c6ac8774d41d819a302c02cd2e3849e6683e7e3fb8e80d0a29c086`. This restoration is not a new milestone.
 
-Recover the exact original private R123 owner file before running this
-witness. Where previous transient files no longer exist, reconstruct it
-using R123's existing authorized native acceptance runner with --save and
-compare the exact receipt; do not synthesize Flash/positions or change a
-guard to match a failed run. Inputs remain private: original GG/RR donors,
-the four R71/R73/R74/R76 private receipts, exact selected R105/R106
-cartridge images, and pinned patched native mGBA core from R123.
+The initial native test revealed that Up8 only turned the cold-loaded player to face north. Ordinary Save correctly retained (20,15) and strict reboarding failed closed. The runner now submits a separate released Up press to walk one tile; no native core, saved-state, owner, or route guard changed.
+
+Actual acceptance through pinned mGBA core fd9dc5c2cbf234365068855851107e762fc6211b:
+
+- Independent native Continue from Radical Red off-portal (20,15), unchanged durable owner.
+- Normal button movement and ordinary Save at (20,14), native bank 7, canonical generation 3. Frame 1282 receipt 983fc751a51839a5246410690666bf143b967e73264353bd9cc804e3a3b54ea5.
+- Actual door reboarding, Future: Kanto menu selection, native travel in same host and automatic walk-out. Canonical generation 4 at frame 2211, receipt db4453d093de2e8095cf117e27cb3fe2c270c28c3ad79c1997043daa8a690bf7.
+- Ordinary Ghost Grey Save at (25,15), native bank 6, canonical generation 5 at frame 3698. Receipt 2e8397becd4f1b4c0898129c76e2c4291db1ed2c0738c33c045eb4934b8a81ba.
+- Separate cold Continue into the returned Ghost field, with exact unchanged durable owner, canonical collection and bag. The prior owner was unchanged, and every commit held the inactive peer Flash invariant.
+- Two canonical Pokémon conserved and all shared/local bag records remained identical.
+
+Private fixture inputs and native proof owner remain private. No game ROM, save, art, audio, or native screenshot is distributed here.
 
 ```sh
 PYTHONPATH=tools python tools/xgba_resident_portal_accept.py PRIVATE_RECEIPTS SELECTOR_DIRECTORY NATIVE_CORE NEW_PRIVATE_R123 --save
 PYTHONPATH=tools python tools/xgba_resident_portal_return_accept.py PRIVATE_RECEIPTS SELECTOR_DIRECTORY NATIVE_CORE NEW_PRIVATE_R123/owner.json NEW_PRIVATE_R124
 ```
 
-The new witness copies the trusted R123 owner into a fresh private output.
-It performs an actual independent native Continue and verifies no change.
-The player moves north by normal input and performs a genuine ordinary
-Radical Red Save at (20,14). The original strict portal admission still
-requires a committed Pallet Save: it is not relaxed for off-portal saves.
-The player boards physically, selects Future: Kanto in the native menu,
-confirms, and resumes the previously dormant native Ghost world and walks
-out within the same mounted host. A normal southward step and ordinary
-Ghost Save must produce native bank 6 at (25,15). At every commit, assert
-exact canonical identities, all shared and local bag records, exactly one
-new receipt and the untouched peer Flash. Independently cold-continue the
-final Ghost field with the RR peer boarded at its actual Pallet Save;
-verify the owner, checkpoints and original private input stay unchanged.
-
-No native core, owner, saved-state or route guards changed in this draft.
-The return runner is intentionally restrictive to the reviewed actual
-R123 checkpoint. An acceptance failure is reported as such, not a reason
-to substitute inputs or claim generalized game coverage. Images created
-by the runner are private native LCD evidence and not part of this source
-commit. No protected audio, assets, raw ROMs or save files included.
+Remaining: broadening the reviewed pair, general active-world and portal field coverage, Android integration, larger shared PC and item catalogue behavior, and seven-world integrated proof. This is not blanket game compatibility.

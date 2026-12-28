@@ -115,7 +115,8 @@ def accept(source, selectors, core, prior_owner, out):
                 and not receipts,'cold R123 receipt or native mirrors changed')
         # Real walk back to the portal. The current saved field is one tile
         # south of the admission point. Save here normally; no coordinate edit.
-        steps(((UP,8,'rr-walk-north'),(0,30,'rr-settled')))
+        steps(((UP,8,'rr-face-north'),(0,30,'rr-facing'),
+               (UP,8,'rr-walk-north'),(0,30,'rr-settled')))
         save_world(RR,3,'rr-pallet-save')
         rr_saved, rr_flash, rr_sha, _ = audit(RR,3,1,GG,initial_flash[GG])
         require(saved_at(RR,rr_flash[RR]) == (7,(20,14,3,0)),
