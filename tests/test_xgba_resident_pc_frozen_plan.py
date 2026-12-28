@@ -76,7 +76,7 @@ void set_event(unsigned state,unsigned route,unsigned profile,uint64_t gen,uint1
 void set_raw(const uint8_t *p){memcpy(raw,p,sizeof raw);}
 bool xgba_visual_pc_event(struct XgbaVisual *s,struct XgbaPcEvent *out){if(!s||!out)return false;*out=now;return true;}
 bool xgba_visual_pc_snapshot(struct XgbaVisual *s,const struct XgbaPcEvent *e,uint8_t *out,size_t n){
- if(!s||!e||!out||e->state!=XGBA_PC_READY||e->route!=now.route||e->profile!=now.profile||e->generation!=now.generation||e->token!=now.token||e->magic!=now.magic||n!=sizeof raw)return false;
+ if(!s||!e||!out||e->state!=now.state||(e->state!=XGBA_PC_READY&&e->state!=XGBA_PC_SAVE_READY)||e->route!=now.route||e->profile!=now.profile||e->generation!=now.generation||e->token!=now.token||e->magic!=now.magic||n!=sizeof raw)return false;
  memcpy(out,raw,n);return true;
 }
 bool guard(unsigned profile,const uint8_t*a,const uint8_t*b,size_t n){unsigned off;return xgba_pc_page_guard(profile,a,b,n,&off);}
@@ -91,6 +91,11 @@ bool xgba_visual_pc_resolve(struct XgbaVisual*s,const struct XgbaPcEvent*e,uint6
  else memcpy(raw,a,n);
  staged=0;return true;
 }
+bool xgba_visual_pc_save_ack(struct XgbaVisual*s,const struct XgbaPcEvent*e,const uint8_t*p,size_t n){
+ if(!s||!e||now.state!=XGBA_PC_SAVE_READY||memcmp(p,raw,n)||n!=sizeof raw||fail_ack)return false;
+ now.state=XGBA_PC_IDLE;return true;
+}
+
 """
         tmp=self.stack.enter_context(tempfile.TemporaryDirectory())
         src=Path(tmp)/'bridge.c';so=Path(tmp)/'bridge.so';src.write_text(csrc)
@@ -173,5 +178,63 @@ bool xgba_visual_pc_resolve(struct XgbaVisual*s,const struct XgbaPcEvent*e,uint6
         buf=(ctypes.c_uint8*SIZE)()
         self.assertTrue(host._snapshot(1,ctypes.byref(host._current()),buf,SIZE))
         self.assertEqual(bytes(buf)[RAM+IWRAM:RAM+IWRAM+FLASH],f[RR])
+
+    def saved_fixture(self):
+        lib,host,p,_=self.native_fixture()
+        host.commit(p)
+        s,flashes,h=self.o.recover()
+        # Original fixture simulates a completed native Save generation with
+        # a changed local marker and unchanged canonical ownership.
+        f=bytearray(flashes[RR]);snap=read(self.ps[RR],self.o.carts[RR].original,flashes[RR])
+        from xgba_shared_pc_ledger import checksum,put16
+        for offset in snap.sections:struct.pack_into('<I',f,offset+0xffc,snap.generation+1)
+        offset=snap.sections[0];f[offset+10]^=1
+        put16(f,offset+0xff6,checksum(f[offset:offset+self.ps[RR].layout[0][1]]))
+        self.rr.load_flash(bytes(f))
+        raw=bytearray(self.raw(self.rr,0,FIELD_COORDS));raw[0x370b8:0x370bc]=bytes(4)
+        raw=bytes(raw);e=self.event(RR,SAVE_READY,generation=p.event.generation)
+        lib.set_raw((ctypes.c_uint8*SIZE).from_buffer_copy(raw))
+        lib.set_event(e.state,e.route,e.profile,e.generation,0,0)
+        return lib,host,e,raw,s,flashes,h
+
+    def test_ordinary_save_single_owner_and_no_native_writes(self):
+        lib,host,e,raw,s,flashes,h=self.saved_fixture()
+        p=host.poll();self.assertIsInstance(p,FrozenSave)
+        receipt=host.commit(p);new,f,sha=self.o.recover()
+        self.assertEqual(receipt,sha);self.assertEqual(new.entries,s.entries)
+        self.assertEqual(new.generation,s.generation+1)
+        self.assertEqual(f[RR],p.flash);self.assertEqual(f[GG],flashes[GG])
+        self.assertIsNone(host.poll())
+        with self.assertRaisesRegex(ValueError,'stale'):host.commit(p)
+        self.assertEqual(MultiOwner(self.o.path,self.o.bindings,tuple(self.o.carts.values())).recover(),(new,f,sha))
+
+    def test_ordinary_save_refuses_stale_and_unverified_ram(self):
+        lib,host,e,raw,s,f,h=self.saved_fixture()
+        with self.assertRaisesRegex(ValueError,'stale'):prepare_save(self.o,e,raw,'wrong')
+        altered=bytearray(raw);altered[PC-BASE]^=1
+        with self.assertRaisesRegex(ValueError,'stale native party/PC alias'):prepare_save(self.o,e,bytes(altered),h)
+        with self.assertRaisesRegex(ValueError,'overlaps'):prepare_save(self.o,e,raw[:0x370b8]+b'1234'+raw[0x370bc:],h)
+        self.assertEqual(self.o.recover(),(s,f,h))
+        p=host.poll()
+        altered=bytearray(raw);altered[100]^=1
+        lib.set_raw((ctypes.c_uint8*SIZE).from_buffer_copy(altered))
+        with self.assertRaisesRegex(ValueError,'snapshot changed'):host.commit(p)
+        self.assertEqual(self.o.recover(),(s,f,h))
+
+    def test_ordinary_save_failed_publish_keeps_native_save_frozen(self):
+        lib,host,e,raw,s,f,h=self.saved_fixture();p=host.poll()
+        with patch('xgba_resident_pc_multi_owner.os.replace',side_effect=OSError('before rename')):
+            with self.assertRaises(OSError):host.commit(p)
+        self.assertEqual(self.o.recover(),(s,f,h))
+        buf=(ctypes.c_uint8*SIZE)()
+        self.assertTrue(host._snapshot(1,ctypes.byref(host._current()),buf,SIZE))
+        self.assertEqual(bytes(buf),raw)
+
+    def test_ordinary_save_ack_failure_keeps_new_owner_frozen(self):
+        lib,host,e,raw,s,f,h=self.saved_fixture();p=host.poll();lib.fail_acknowledgment()
+        with self.assertRaisesRegex(RuntimeError,'acknowledgment refused'):host.commit(p)
+        new,fl,_=self.o.recover()
+        self.assertEqual(new.generation,s.generation+1);self.assertEqual(fl[RR],p.flash)
+        self.assertEqual(host._current().value(),e)
 
 if __name__=='__main__':unittest.main()

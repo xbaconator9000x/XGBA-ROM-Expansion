@@ -12,13 +12,16 @@ from xgba_resident_pc_multi_owner import MultiOwner, RR, GG
 from xgba_resident_pc_coordinator import rr, gg
 from xgba_paged_pc_live_rr import issue, prepare_page
 from xgba_shared_pc_ledger import RAM, FLASH, BASE, digest, require
-from xgba_paged_pc import DurabilityUncertain
+from xgba_paged_pc import DurabilityUncertain, reconcile_native
+from xgba_shared_pc_ledger import read
+from xgba_shared_pc_live import plan as live_plan
 
 IWRAM=0x8000
 LCD=240*160*3
 SIZE=RAM+IWRAM+FLASH+LCD
 ARMED=2
 READY=3
+SAVE_READY=6
 PROFILES={RR:(6,1), GG:(3,2)}
 
 @dataclass(frozen=True)
@@ -43,6 +46,14 @@ class FrozenPlan:
     snapshot_sha:str
     page:int
     prepared:object
+
+@dataclass(frozen=True)
+class FrozenSave:
+    event:Event
+    owner_sha:str
+    snapshot_sha:str
+    next_store:object
+    flash:bytes
 
 class FrozenSnapshot:
     """Same exact gate interface as a paused native core, immutable copies."""
@@ -101,6 +112,23 @@ def prepare(owner,armed,event,raw):
     return FrozenPlan(event,sha,digest(raw),page,plan)
 
 
+def prepare_save(owner,event,raw,expected_sha):
+    """A genuine settled native Save changes the owner, not native bytes."""
+    require(isinstance(owner,MultiOwner),'multi-world canonical owner required')
+    s,flashes,sha=owner.recover();world=_route(s,event)
+    require(sha==expected_sha,'stale native Save owner')
+    require(event.state==SAVE_READY and not event.token and not event.magic,
+            'native Save is not settled')
+    c=owner.carts[world];p=owner.profiles[world];frozen=FrozenSnapshot(raw,c.selector)
+    require(frozen.ram(0x020370b8,4)==bytes(4),'native Save overlaps selector token')
+    require(frozen.flash()!=flashes[world],'native Save has no new Flash bytes')
+    current=read(p.native,c.original,frozen.flash())
+    require(current.generation>s.cache(world).native_generation,'stale native Save generation')
+    aliases=p.gate(frozen,c.selector)
+    live_plan(current,current,aliases,frozen.ram(BASE,RAM))
+    candidate=reconcile_native(s,p.native,owner.bindings,c.original,current,s.generation)
+    return FrozenSave(event,sha,digest(raw),candidate,current.flash)
+
 class _CEvent(ctypes.Structure):
     _fields_=[("state",ctypes.c_uint),("route",ctypes.c_uint),("profile",ctypes.c_uint),
               ("generation",ctypes.c_uint64),("token",ctypes.c_uint16),("magic",ctypes.c_uint16)]
@@ -126,6 +154,7 @@ class ResidentHandoff:
         self._snapshot.argtypes=[ctypes.c_void_p,ctypes.POINTER(_CEvent),ctypes.POINTER(ctypes.c_uint8),ctypes.c_size_t]
         self._snapshot.restype=ctypes.c_bool
         self._arm=None
+        self._last_owner_sha=None
     def _current(self):
         require(get_ident()==self._thread,'wrong resident owner thread')
         event=_CEvent()
@@ -138,8 +167,17 @@ class ResidentHandoff:
             if self._arm is None:
                 self._prepared=None
                 self._arm=arm(self._owner,event)
+                require(self._last_owner_sha is None or self._arm.owner_sha==self._last_owner_sha,"canonical owner changed before arming")
             else:require(self._arm.event==event,'native arm changed')
             return None
+        if event.state==SAVE_READY:
+            require(self._arm is None and self._last_owner_sha is not None,
+                    "native Save without an acknowledged canonical owner")
+            raw=(ctypes.c_uint8*SIZE)()
+            require(self._snapshot(self._session,ctypes.byref(ce),raw,SIZE) and self._current().value()==event,
+                    "native Save snapshot refused or changed")
+            self._prepared=prepare_save(self._owner,event,bytes(raw),self._last_owner_sha)
+            return self._prepared
         if event.state!=READY:
             self._arm=None
             self._prepared=None
@@ -164,6 +202,7 @@ class ResidentHandoff:
         require(get_ident()==self._thread and plan is self._prepared and plan is not None,
                 'missing or stale prepared resident request')
         self._prepared=None
+        if type(plan)==FrozenSave:return self._commit_save(plan)
         frozen=self._current()
         require(frozen.value()==plan.event,'native event changed before stage')
         state,_,sha=self._owner.recover()
@@ -199,4 +238,30 @@ class ResidentHandoff:
             if not finish(False):raise RuntimeError('native rollback refused; leave session frozen')
             raise
         if not finish(True):raise RuntimeError('canonical PC published but native acknowledgment refused; cold recover')
+        self._last_owner_sha=receipt
+        return receipt
+
+
+    def _commit_save(self,plan):
+        frozen=self._current()
+        require(frozen.value()==plan.event,'native Save event changed before commit')
+        state,_,sha=self._owner.recover()
+        require(sha==plan.owner_sha==self._last_owner_sha,'canonical owner changed before Save')
+        buf=(ctypes.c_uint8*SIZE)()
+        require(self._snapshot(self._session,ctypes.byref(frozen),buf,SIZE) and
+                self._current().value()==plan.event and digest(bytes(buf))==plan.snapshot_sha,
+                'native Save snapshot changed before publication')
+        # Do not roll back a genuinely executed native Save on a failed
+        # host publication. Leave both cores frozen; cold recovery selects
+        # the last durable owner containing all its paired mirrors.
+        try:
+            receipt=self._owner.view(state.active).publish(plan.next_store,plan.flash,expected_sha=sha)
+        except DurabilityUncertain as exc:
+            raise RuntimeError('canonical native Save uncertain; cold recover both mirrors') from exc
+        ack=self._library.xgba_visual_pc_save_ack
+        ack.argtypes=[ctypes.c_void_p,ctypes.POINTER(_CEvent),ctypes.POINTER(ctypes.c_uint8),ctypes.c_size_t]
+        ack.restype=ctypes.c_bool
+        if not ack(self._session,ctypes.byref(frozen),buf,SIZE):
+            raise RuntimeError('canonical native Save published but acknowledgment refused; cold recover')
+        self._last_owner_sha=receipt
         return receipt

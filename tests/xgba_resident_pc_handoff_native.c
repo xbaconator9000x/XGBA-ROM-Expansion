@@ -73,7 +73,34 @@ static int original_projection(const char*before_path,const char*after_path){
  puts("PASS actual two original inert mCore projections: exact full EWRAM and Flash apply/rollback; dormant serialized state unchanged; no donor selector event");
  return 0;
 }
+/* Original-core fixture exercises the newly added Save observer, not
+ * a commercial cartridge's normal Save script or trusted C owner ack. */
+static int original_save_observer(const char*a_path,const char*b_path){
+ uint8_t*a=input(a_path,FLASH),*b=input(b_path,FLASH);assert(a&&b);
+ uint32_t ga,gb;assert(pc_flash_generation(1,a,&ga)&&pc_flash_generation(1,b,&gb)&&gb>ga);
+ struct Session*s=calloc(1,sizeof(*s));assert(s);s->configured=(1u<<1)|(1u<<3);
+ mLogSetDefaultLogger(&logger);inert_world(s->world+1,1,a);inert_world(s->world+3,3,a);
+ s->active=1;s->pc_owned=true;s->pc_saved=true;s->pc_saved_native_generation=ga;s->pc.event.state=XGBA_PC_IDLE;
+ XgbaProviderSha256(a,FLASH,s->pc_saved_sha);struct World*w=s->world+1,*peer=s->world+3;
+ size_t n=0;uint8_t*fl=w->core->getMemoryBlock(w->core,15,&n);assert(fl&&n==FLASH);memcpy(fl,a,n);
+ uint8_t p0[32],p1[32],w0[32],w1[32];state_hash(peer,p0);
+ pc_observe_save(s,w,1);assert(s->pc.event.state==XGBA_PC_IDLE);
+ memcpy(fl,b,n); /* test fixture only, not a native gameplay save */
+ for(unsigned i=0;i<3;i++){pc_observe_save(s,w,1);assert(s->pc.event.state==XGBA_PC_IDLE);}
+ pc_observe_save(s,w,1);assert(s->pc.event.state==XGBA_PC_SAVE_READY&&pc_blocked(s));
+ state_hash(w,w0);advance(s,1,120);advance(s,0,120);state_hash(w,w1);state_hash(peer,p1);
+ assert(!memcmp(w0,w1,32)&&!memcmp(p0,p1,32)&&!memcmp(fl,b,n));
+ /* A stable changed Flash image with no newer generation is refused. */
+ s->pc.event.state=XGBA_PC_IDLE;s->pc_saved_native_generation=gb;s->pc_save_settle=0;
+ for(unsigned i=0;i<4;i++)pc_observe_save(s,w,1);
+ assert(s->pc.event.state==XGBA_PC_REFUSED&&pc_blocked(s));
+ state_hash(peer,p1);assert(!memcmp(p0,p1,32)&&!memcmp(fl,b,n));
+ api_session=s;atomic_flag_test_and_set(&api_busy);xgba_visual_close((struct XgbaVisual*)s);free(a);free(b);
+ puts("PASS actual two original inert mCores: stable newer native-layout Flash freezes frames, changed same-generation refused, active/dormant serialized states and Flash unchanged");
+ return 0;
+}
 int main(int argc,char**argv){
+ if(argc==4&&!strcmp(argv[1],"--original-save-observer"))return original_save_observer(argv[2],argv[3]);
  if(argc==4&&!strcmp(argv[1],"--original-projection"))return original_projection(argv[2],argv[3]);
  if(argc!=3){fprintf(stderr,"Usage: native-origin-selector private-seed\n");return 2;}
  struct Session*s=fixture_open(argv[1],argv[2]);struct World*g=s->world+3,*d=s->world+1;

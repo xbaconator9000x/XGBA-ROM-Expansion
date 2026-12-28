@@ -6,7 +6,7 @@
 /* Trusted paused-core handoff. No resume or guest mutation API until one
  * authoritative canonical owner is shared by both TARDIS and PC. */
 enum XgbaPcState { XGBA_PC_DISABLED, XGBA_PC_IDLE, XGBA_PC_ARMED,
- XGBA_PC_READY, XGBA_PC_REFUSED, XGBA_PC_CANCELLED };
+ XGBA_PC_READY, XGBA_PC_REFUSED, XGBA_PC_CANCELLED, XGBA_PC_SAVE_READY };
 struct XgbaPcEvent {
  unsigned state, route, profile;
  uint64_t generation;
@@ -22,4 +22,7 @@ bool xgba_visual_pc_snapshot(struct XgbaVisual *,const struct XgbaPcEvent *,uint
  * Current visual-only manifest remains ineligible. */
 bool xgba_visual_pc_stage(struct XgbaVisual *,const struct XgbaPcEvent *,const uint8_t *before,const uint8_t *after,size_t,uint64_t *stage_id);
 bool xgba_visual_pc_resolve(struct XgbaVisual *,const struct XgbaPcEvent *,uint64_t stage_id,const uint8_t *before,const uint8_t *after,size_t,bool published);
+/* Confirm a settled native Save only after the single owner publishes its
+ * exact snapshot. No native data is written by acknowledgment. */
+bool xgba_visual_pc_save_ack(struct XgbaVisual *,const struct XgbaPcEvent *,const uint8_t *,size_t);
 #endif
