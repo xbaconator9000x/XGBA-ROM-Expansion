@@ -6,7 +6,7 @@ from unittest.mock import patch
 from test_xgba_resident_pc_bag_owner import BagOwner, RR, GG, RAM, IWRAM, FLASH, LCD, SB, BASE
 from xgba_resident_pc_multi_owner import MultiOwner,FatalTravel
 from xgba_resident_pc_frozen_plan import Event
-from xgba_resident_pc_portal import PORTAL_READY,route_worlds
+from xgba_resident_pc_portal import (PORTAL_READY,route_worlds,record_departure,advance_departure,dormant_selection)
 from xgba_shared_pc_ledger import checksum,put16,digest
 from xgba_paged_pc import make
 from xgba_tardis_pair_bag_live import region
@@ -45,9 +45,20 @@ class PortalOwner(unittest.TestCase):
         # Native independent full projection guard compiled by R119 harness.
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
         root=Path(__file__).resolve().parents[1];p=Path(temp.name)
-        (p/'guard.c').write_text('#include "xgba_pc_joint_guard.h"\nbool guard(unsigned p,const uint8_t*a,const uint8_t*b,size_t n){return xgba_pc_joint_guard_portal(p,a,b,n);}')
+        (p/'guard.c').write_text('''#include "xgba_pc_joint_guard.h"
+bool guard(unsigned p,const uint8_t*a,const uint8_t*b,size_t n){return xgba_pc_joint_guard_portal(p,a,b,n);}
+bool selected(unsigned p,const uint8_t*a,const uint8_t*b,size_t n,unsigned s){return xgba_pc_joint_guard_portal_selected(p,a,b,n,s);}
+bool departure(unsigned w,unsigned p,uint64_t g,uint32_t v,unsigned mw,unsigned mp,uint64_t mg,uint32_t mv,
+               const uint8_t *f,const uint8_t *r,const uint8_t *mf,const uint8_t *mr){
+ struct XjDeparture d={0};return xj_departure_begin(&d,w,p,g,f)&&xj_departure_freeze(&d,w,p,g,v,f,r)&&
+ xj_departure_matches(&d,mw,mp,mg,mv,mf,mr);
+}
+''')
         subprocess.run(['cc','-shared','-fPIC','-I',str(root/'integration/mgba'),str(p/'guard.c'),'-o',str(p/'guard.so')],check=True)
         self.native=ctypes.CDLL(str(p/'guard.so'));self.native.guard.argtypes=[ctypes.c_uint,ctypes.c_char_p,ctypes.c_char_p,ctypes.c_size_t];self.native.guard.restype=ctypes.c_bool
+        self.native.selected.argtypes=self.native.guard.argtypes+[ctypes.c_uint];self.native.selected.restype=ctypes.c_bool
+        self.native.departure.argtypes=[ctypes.c_uint,ctypes.c_uint,ctypes.c_uint64,ctypes.c_uint32]*2+[ctypes.c_char_p]*4
+        self.native.departure.restype=ctypes.c_bool
         self.adapter=Adapter(self.pair,lambda p,a,b:self.native.guard(p,a,b,len(a)))
     def snap(self,w,raw):
         a=bytearray(self.f.snapshot(w,raw));x=20 if w==RR else 25
@@ -76,6 +87,64 @@ class PortalOwner(unittest.TestCase):
         self.assertFalse(self.native.guard(2,bytes(bad),bytes(bad),len(bad)))
         bad=bytearray(self.adapter.original[1]);bad[0x370b8]^=1
         self.assertFalse(self.native.guard(2,self.adapter.original[1],bytes(bad),len(bad)))
+    def test_exact_same_host_departure_and_native_guard(self):
+        source,dest=map(bytearray,self.pair)
+        source[0x370b8:0x370bc]=struct.pack('<HH',3,14)
+        dest[0x370b8:0x370bc]=struct.pack('<HH',25,14)
+        self.adapter.pair=(bytes(source),bytes(dest))
+        _,_,sha=self.owner.travel_portal(self.sha,self.event,self.adapter)
+        prior=record_departure(self.owner,self.event,sha)
+        state,flashes,_,_=self.owner.recover_joint()
+        return_event=Event(PORTAL_READY,3,2,2,6,0)
+        ret_source=bytearray(self.adapter.pair[1]);ret_source[0x370b8:0x370bc]=struct.pack('<HH',6,14)
+        ret_target=self.adapter.pair[0]
+        self.adapter.pair=(bytes(ret_source),ret_target)
+        self.adapter.guard=lambda p,a,b:self.native.selected(p,a,b,len(a),3)
+        self.assertEqual(dormant_selection(self.owner,prior,return_event,state,flashes,sha),3)
+        for bad in (replace(prior,host_generation=9),replace(prior,owner_generation=0),
+                    replace(prior,owner_sha='x'),replace(prior,flash_sha='x'),
+                    replace(prior,selector_sha='x'),replace(prior,source=GG)):
+            with self.assertRaises(ValueError):self.owner.travel_portal(sha,return_event,self.adapter,previous_departure=bad)
+        with self.assertRaises(ValueError):self.owner.travel_portal(sha,return_event,self.adapter)
+        self.assertEqual(self.adapter.stage_count,1)
+        after,_,h=self.owner.travel_portal(sha,return_event,self.adapter,previous_departure=prior)
+        self.assertEqual((after.active,after.generation),(RR,2))
+        self.assertFalse(self.native.guard(1,ret_target,self.adapter.pair[1],len(ret_target)))
+        self.assertTrue(self.native.selected(1,ret_target,self.adapter.pair[1],len(ret_target),3))
+        self.assertFalse(self.native.selected(1,ret_target,self.adapter.pair[1],len(ret_target),6))
+        self.assertEqual(self.owner.recover_joint()[2],h)
+
+    def test_departure_lineage_advances_only_by_active_owner_commit(self):
+        from xgba_resident_pc_frozen_plan import SAVE_READY,prepare_save
+        from test_xgba_resident_pc_bag_owner import bag_flash
+        _,_,sha=self.owner.travel_portal(self.sha,self.event,self.adapter)
+        prior=record_departure(self.owner,self.event,sha)
+        state,flashes,_,_=self.owner.recover_joint()
+        event=Event(SAVE_READY,3,2,2,0,0)
+        native=bag_flash(GG,flashes[GG],3,1,gen=2)
+        raw=self.f.snapshot(GG,native)
+        plan=prepare_save(self.owner,event,raw,sha)
+        newsha=self.owner.view(GG).publish(plan.next_store,native,expected_sha=sha,bag_snapshot=raw)
+        for bad in (replace(event,state=PORTAL_READY),replace(event,route=6),replace(event,generation=1)):
+            with self.assertRaises(ValueError):advance_departure(self.owner,prior,bad,sha,newsha)
+        with self.assertRaises(ValueError):advance_departure(self.owner,prior,event,newsha,newsha)
+        updated=advance_departure(self.owner,prior,event,sha,newsha)
+        state,flashes,_,_=self.owner.recover_joint()
+        ret=Event(PORTAL_READY,3,2,2,6,0)
+        with self.assertRaises(ValueError):dormant_selection(self.owner,prior,ret,state,flashes,newsha)
+        self.assertEqual(dormant_selection(self.owner,updated,ret,state,flashes,newsha),3)
+        self.assertEqual(dormant_selection(self.owner,None,ret,state,flashes,newsha),0)
+
+    def test_independent_receipt_freeze_refuses_tamper_and_wrong_lineage(self):
+        f=b'f'*32;r=b'r'*32;v=(14<<16)|3
+        check=self.native.departure
+        self.assertTrue(check(6,3,1,v,6,3,2,v,f,r,f,r))
+        for match in [(3,6,2,v),(6,3,3,v),(6,3,2,0),(6,3,1,v),(6,6,2,v)]:
+            self.assertFalse(check(6,3,1,v,*match,f,r,f,r))
+        self.assertFalse(check(6,3,1,v,6,3,2,v,f,r,b'g'*32,r))
+        self.assertFalse(check(6,3,1,v,6,3,2,v,f,r,f,b's'*32))
+        self.assertFalse(check(6,3,1,(14<<16)|6,6,3,2,v,f,r,f,r))
+
     def test_wrong_portal_and_pc_token_refused_before_stage(self):
         for at in (SB-BASE+2,SB-BASE+4,0x370b8,RAM+0x30f0):
             bad=bytearray(self.pair[0]);bad[at]^=1

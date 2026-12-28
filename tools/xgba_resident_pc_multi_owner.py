@@ -235,7 +235,7 @@ class MultiOwner(Checkpoint):
                 raise
             return out,result
 
-    def _joint_candidate(self,s,flashes,bag,dest,page,original_source,original_target,*,portal=False):
+    def _joint_candidate(self,s,flashes,bag,dest,page,original_source,original_target,*,portal=False,portal_previous=0):
         from xgba_resident_pc_frozen_plan import FrozenSnapshot, RAM, IWRAM, LCD
         out,new,before,after=self._stage(s,flashes,dest,page)
         src=s.active;sc,dc=self.carts[src],self.carts[dest]
@@ -243,7 +243,7 @@ class MultiOwner(Checkpoint):
         require(sf.flash()==flashes[src] and df.flash()==before.flash,'unreconciled or changed native mirrors')
         if portal:
             from xgba_resident_pc_portal import portal_aliases,PROFILES
-            sa=portal_aliases(self,src,sf,boarded=True,selected=PROFILES[dest][0]);da=portal_aliases(self,dest,df,boarded=True)
+            sa=portal_aliases(self,src,sf,boarded=True,selected=PROFILES[dest][0]);da=portal_aliases(self,dest,df,boarded=True,selected=portal_previous)
         else:
             sa=self.profiles[src].gate(sf,sc.selector);da=self.profiles[dest].gate(df,dc.selector)
         if not portal:require(sf.ram(0x020370b8,4)==df.ram(0x020370b8,4)==bytes(4),'selector token overlaps joint travel')
@@ -312,20 +312,21 @@ class MultiOwner(Checkpoint):
                 raise
             return out,bag_next,receipt
 
-    def travel_portal(self,expected_sha,event,adapter):
+    def travel_portal(self,expected_sha,event,adapter,*,previous_departure=None):
         """Single owner publication on a guest-requested frozen native pair.
         The trusted adapter is the same-thread C ABI, never a guest request
         payload or direct unrestricted memory accessor. Destination page is
         its existing logical cache, not a foreign user-controlled index.
         """
-        from xgba_resident_pc_portal import route_worlds
+        from xgba_resident_pc_portal import route_worlds,dormant_selection
         require(self.shared_bag,'regional owner required for portal travel')
         src,dest=route_worlds(event)
         with self._lock():
             s,flashes,sha,bag=self._read_joint()
             require(sha==expected_sha and s.active==src,'stale portal canonical owner')
+            previous=dormant_selection(self,previous_departure,event,s,flashes,sha)
             source,before=adapter.capture(event)
-            out,new,bag_next,_,_,_,after=self._joint_candidate(s,flashes,bag,dest,s.cache(dest).page,source,before,portal=True)
+            out,new,bag_next,_,_,_,after=self._joint_candidate(s,flashes,bag,dest,s.cache(dest).page,source,before,portal=True,portal_previous=previous)
             sid=adapter.stage(event,source,before,after)
             try:
                 receipt=self._write_locked(out,new,bag_next)

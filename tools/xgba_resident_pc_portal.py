@@ -8,6 +8,7 @@ page index is accepted in this lane.
 import ctypes
 import struct
 from threading import get_ident
+from dataclasses import dataclass, replace
 from xgba_resident_pc_frozen_plan import Event, _CEvent, PROFILES, SIZE
 from xgba_shared_pc_ledger import read, digest, require
 from xgba_shared_pc_live import Aliases
@@ -24,6 +25,71 @@ def route_worlds(event):
             event.route in ROUTES and event.token in ROUTES and event.route!=event.token and
             PROFILES[ROUTES[event.route]][1]==event.profile,'invalid frozen native portal event')
     return ROUTES[event.route],ROUTES[event.token]
+
+
+@dataclass(frozen=True)
+class PortalDeparture:
+    """Same-host authority for one previously departed paired native world.
+
+    Native C independently holds the exact frozen image and route stamp.
+    This Python receipt binds the dormant mirror to the current canonical
+    owner's lineage. It is never serialized into an owner file, accepted
+    from a guest or reused after a new cold open.
+    """
+    source: str
+    peer: str
+    host_generation: int
+    owner_generation: int
+    owner_sha: str
+    flash_sha: str
+    selector_sha: str
+
+
+def record_departure(owner, event, receipt):
+    src,dst=route_worlds(event)
+    s,fl,sha,_=owner.recover_joint()
+    require(s.active==dst and sha==receipt and s.cache(src).flash_sha==digest(fl[src]),
+            'published portal owner receipt differs')
+    return PortalDeparture(src,dst,event.generation,s.generation,sha,
+                           digest(fl[src]),digest(owner.carts[src].selector))
+
+
+def _departure_owner(owner, stamp, s, flashes, sha):
+    require(type(stamp)==PortalDeparture and stamp.peer==s.active and
+            stamp.source in PROFILES and stamp.peer in PROFILES and stamp.source!=stamp.peer and
+            stamp.owner_generation==s.generation and stamp.owner_sha==sha and
+            s.cache(stamp.source).flash_sha==stamp.flash_sha==digest(flashes[stamp.source]) and
+            digest(owner.carts[stamp.source].selector)==stamp.selector_sha,
+            'stale prior portal departure owner or dormant native mirror')
+
+
+def advance_departure(owner, stamp, event, old_sha, new_sha):
+    """Only the actual acknowledged active Save/page publication advances
+    lineage. The prior departure's dormant Flash and cartridge stay exact.
+    """
+    from xgba_resident_pc_frozen_plan import SAVE_READY, READY
+    require(type(stamp)==PortalDeparture and stamp.owner_sha==old_sha and
+            event.state in (SAVE_READY,READY) and event.route==PROFILES[stamp.peer][0] and
+            event.profile==PROFILES[stamp.peer][1] and event.generation==stamp.host_generation+1,
+            'invalid prior portal departure lineage advancement')
+    s,fl,sha,_=owner.recover_joint()
+    require(sha==new_sha and s.generation==stamp.owner_generation+1,
+            'prior portal departure must advance exactly one owner commit')
+    updated=replace(stamp,owner_generation=s.generation,owner_sha=sha)
+    _departure_owner(owner,updated,s,fl,sha)
+    return updated
+
+
+def dormant_selection(owner, stamp, event, s, flashes, sha):
+    """No stamp means strict cold boarding. Nonzero selected route is
+    authorized only by the preceding published departure in this host.
+    """
+    if stamp is None:return 0
+    src,dst=route_worlds(event)
+    _departure_owner(owner,stamp,s,flashes,sha)
+    require((stamp.source,stamp.peer)==(dst,src) and event.generation==stamp.host_generation+1,
+            'prior portal departure route or host generation differs')
+    return PROFILES[src][0]
 
 def portal_aliases(owner,world,frozen,*,boarded,selected=0):
     require(world in PROFILES and world in owner.carts,'unknown native portal')

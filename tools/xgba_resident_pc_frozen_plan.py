@@ -188,6 +188,7 @@ class ResidentHandoff:
         self._owned_session=False
         self._fault=False
         self._portal_mode=False
+        self._portal_departure=None
     @classmethod
     def open_recovered(cls,library,owner,*,portal=False):
         """Cold-mount both exact mirrors from a single durable owner.
@@ -287,9 +288,11 @@ class ResidentHandoff:
                 route=step(self._session,keys,1,pixels,error,len(error))
                 require(route==self._current().route and route in (3,6),'native frame refused: '+error.value.decode(errors='replace'))
                 if self._portal_mode and self._current().state==8:
-                    from xgba_resident_pc_portal import PortalHandoff
+                    from xgba_resident_pc_portal import PortalHandoff,record_departure
                     event=self._current().value()
-                    _,_,receipt=self._owner.travel_portal(self._last_owner_sha,event,PortalHandoff(self._library,self._session))
+                    _,_,receipt=self._owner.travel_portal(self._last_owner_sha,event,PortalHandoff(self._library,self._session),
+                                                         previous_departure=self._portal_departure)
+                    self._portal_departure=record_departure(self._owner,event,receipt)
                     self._last_owner_sha=receipt
                     return bytes(pixels),i+1,receipt
                 p=self.poll()
@@ -388,6 +391,9 @@ class ResidentHandoff:
             if not finish(False):raise RuntimeError('native rollback refused; leave session frozen')
             raise
         if not finish(True):raise RuntimeError('canonical PC published but native acknowledgment refused; cold recover')
+        if self._portal_mode and self._portal_departure is not None:
+            from xgba_resident_pc_portal import advance_departure
+            self._portal_departure=advance_departure(self._owner,self._portal_departure,plan.event,sha,receipt)
         self._last_owner_sha=receipt
         return receipt
 
@@ -413,5 +419,8 @@ class ResidentHandoff:
         ack.restype=ctypes.c_bool
         if not ack(self._session,ctypes.byref(frozen),buf,SIZE):
             raise RuntimeError('canonical native Save published but acknowledgment refused; cold recover')
+        if self._portal_mode and self._portal_departure is not None:
+            from xgba_resident_pc_portal import advance_departure
+            self._portal_departure=advance_departure(self._owner,self._portal_departure,plan.event,sha,receipt)
         self._last_owner_sha=receipt
         return receipt

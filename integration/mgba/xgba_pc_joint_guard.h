@@ -183,12 +183,60 @@ static bool xgba_pc_joint_guard_scratch(unsigned profile,const uint8_t*before,co
 static bool xgba_pc_joint_guard(unsigned profile,const uint8_t*before,const uint8_t*after,size_t n){
  return xgba_pc_joint_guard_scratch(profile,before,after,n,0);
 }
-/* Dormant portal board writes exact native Pallet coordinate scratch.
- * The entire four bytes are immutable, and remain distinct from selector magic. */
-static bool xgba_pc_joint_guard_portal(unsigned profile,const uint8_t*before,const uint8_t*after,size_t n){
+/* A prior departure receipt exists only within the same resident host.
+ * Begin after the exact paired owner publication is acknowledged; freeze
+ * at the black midpoint after the source's last native frame. The target
+ * can subsequently contain the prior selected route, not just cold-board
+ * coordinates. Full frozen snapshot and Flash digests bind that exception
+ * to the exact previously departed core. The caller supplies hashes from
+ * actual native memory; neither this receipt nor its selected route comes
+ * from a guest command. */
+enum { XJ_DEPARTURE_EMPTY=0, XJ_DEPARTURE_PENDING=1, XJ_DEPARTURE_FROZEN=2 };
+struct XjDeparture {
+ unsigned state,world,peer;
+ uint64_t generation;
+ uint32_t scratch;
+ uint8_t flash_sha[32],frozen_sha[32];
+};
+static bool xj_pair_routes(unsigned world,unsigned peer){
+ return (world==3&&peer==6)||(world==6&&peer==3);
+}
+static bool xj_portal_scratch(unsigned profile,uint32_t v,unsigned selected){
+ if(profile!=1&&profile!=2)return false;
+ unsigned world=profile==1?6:3,coord=profile==1?20:25;
+ if(selected&&!xj_pair_routes(world,selected))return false;
+ return !v||v==((14u<<16)|coord)||(selected&&v==((14u<<16)|selected));
+}
+static bool xj_departure_begin(struct XjDeparture*d,unsigned world,unsigned peer,
+ uint64_t generation,const uint8_t*flash_sha){
+ if(!d||!flash_sha||!xj_pair_routes(world,peer)||!generation||generation==UINT64_MAX||
+    d->state==XJ_DEPARTURE_PENDING)return false;
+ memset(d,0,sizeof(*d));d->state=XJ_DEPARTURE_PENDING;d->world=world;d->peer=peer;d->generation=generation;
+ memcpy(d->flash_sha,flash_sha,32);return true;
+}
+static bool xj_departure_freeze(struct XjDeparture*d,unsigned world,unsigned peer,
+ uint64_t generation,uint32_t scratch,const uint8_t*flash_sha,const uint8_t*frozen_sha){
+ if(!d||!flash_sha||!frozen_sha||d->state!=XJ_DEPARTURE_PENDING||d->world!=world||d->peer!=peer||
+    d->generation!=generation||!xj_portal_scratch(world==6?1:2,scratch,peer)||
+    memcmp(d->flash_sha,flash_sha,32))return false;
+ memcpy(d->frozen_sha,frozen_sha,32);d->scratch=scratch;d->state=XJ_DEPARTURE_FROZEN;return true;
+}
+static bool xj_departure_matches(const struct XjDeparture*d,unsigned world,unsigned peer,
+ uint64_t generation,uint32_t scratch,const uint8_t*flash_sha,const uint8_t*frozen_sha){
+ return d&&flash_sha&&frozen_sha&&d->state==XJ_DEPARTURE_FROZEN&&xj_pair_routes(world,peer)&&
+        d->world==world&&d->peer==peer&&d->generation!=UINT64_MAX&&d->generation+1==generation&&
+        d->scratch==scratch&&!memcmp(d->flash_sha,flash_sha,32)&&!memcmp(d->frozen_sha,frozen_sha,32);
+}
+/* Native portal scratch remains immutable in the whole before/after guard.
+ * selected is zero for normal cold boarding. Nonzero is permitted only
+ * downstream of an authenticated exact frozen departure witness. */
+static bool xgba_pc_joint_guard_portal_selected(unsigned profile,const uint8_t*before,const uint8_t*after,size_t n,unsigned selected){
  if(!before||!after||n!=XGBA_PC_SNAPSHOT_BYTES||(profile!=1&&profile!=2))return false;
- uint32_t v=xpg32(before+0x370b8),coord=(14u<<16)|(profile==1?20u:25u);
- return (v==0||v==coord)&&xgba_pc_joint_guard_scratch(profile,before,after,n,v);
+ uint32_t v=xpg32(before+0x370b8);
+ return xj_portal_scratch(profile,v,selected)&&xgba_pc_joint_guard_scratch(profile,before,after,n,v);
+}
+static bool xgba_pc_joint_guard_portal(unsigned profile,const uint8_t*before,const uint8_t*after,size_t n){
+ return xgba_pc_joint_guard_portal_selected(profile,before,after,n,0);
 }
 /* In the closed field after walking out, the native script can leave the
  * exact Pallet coordinates or its selected other route in the same scratch
