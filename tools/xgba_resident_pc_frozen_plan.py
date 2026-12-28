@@ -1,0 +1,147 @@
+"""Trusted C resident handoff → shared canonical owner, prepare-only.
+
+No native writes or resume. The C snapshot event and the canonical CAS
+must both match the arm; origin-only profile cannot be used with MultiOwner.
+"""
+from dataclasses import dataclass
+from types import SimpleNamespace
+import struct
+import ctypes
+from threading import get_ident
+from xgba_resident_pc_multi_owner import MultiOwner, RR, GG
+from xgba_resident_pc_coordinator import rr, gg
+from xgba_paged_pc_live_rr import issue, prepare_page
+from xgba_shared_pc_ledger import RAM, FLASH, BASE, digest, require
+
+IWRAM=0x8000
+LCD=240*160*3
+SIZE=RAM+IWRAM+FLASH+LCD
+ARMED=2
+READY=3
+PROFILES={RR:(6,1), GG:(3,2)}
+
+@dataclass(frozen=True)
+class Event:
+    state:int
+    route:int
+    profile:int
+    generation:int
+    token:int
+    magic:int
+
+@dataclass(frozen=True)
+class Arm:
+    event:Event
+    world:str
+    owner_sha:str
+
+@dataclass(frozen=True)
+class FrozenPlan:
+    event:Event
+    owner_sha:str
+    snapshot_sha:str
+    page:int
+    prepared:object
+
+class FrozenSnapshot:
+    """Same exact gate interface as a paused native core, immutable copies."""
+    def __init__(self,raw,cart):
+        require(type(raw)==bytes and len(raw)==SIZE,'bad resident snapshot geometry')
+        self._ew=raw[:RAM]
+        self._iw=raw[RAM:RAM+IWRAM]
+        self._flash=raw[RAM+IWRAM:RAM+IWRAM+FLASH]
+        self._lcd=raw[-LCD:]
+        self.buf=SimpleNamespace(raw=cart)
+        self.key_id=0
+    def ram(self,addr,size):
+        for base,data in ((BASE,self._ew),(0x03000000,self._iw)):
+            if base<=addr and type(size)==int and 0<=size<=len(data) and addr-base+size<=len(data):
+                return data[addr-base:addr-base+size]
+        raise ValueError('snapshot address outside observed RAM')
+    def flash(self):return self._flash
+    def lcd_hash(self):return digest(self._lcd)
+
+def _route(s,event):
+    require(type(event)==Event and type(event.generation)==int and event.generation>=0 and
+            PROFILES.get(s.active)==(event.route,event.profile),'wrong resident selector route/profile')
+    return s.active
+
+def arm(owner,event):
+    """Only the trusted C ARMED event, with zero token, may pin the owner."""
+    require(isinstance(owner,MultiOwner),'multi-world canonical owner required')
+    s,_,sha=owner.recover()
+    world=_route(s,event)
+    require(event.state==ARMED and not event.token and not event.magic,'selector is not armed')
+    return Arm(event,world,sha)
+
+def prepare(owner,armed,event,raw):
+    """Prepare the exact page from one C READY snapshot; no publication.
+
+    The trusted coordinator must acquire snapshot via xgba_visual_pc_snapshot
+    using this event, and later reverify generation and raw snapshot before
+    transaction apply. A stale owner or altered snapshot fails closed.
+    """
+    require(isinstance(owner,MultiOwner) and type(armed)==Arm and armed.event.state==ARMED and not armed.event.token and not armed.event.magic,'missing multi-world selector arm')
+    s,flashes,sha=owner.recover()
+    world=_route(s,event)
+    require(world==armed.world and sha==armed.owner_sha,'stale armed canonical owner')
+    require(event.state==READY and (event.route,event.profile,event.generation)==
+            (armed.event.route,armed.event.profile,armed.event.generation),'stale or unready native event')
+    require(event.magic==0xc105 and (0xb001<=event.token<=0xb3e8 or event.token in (0xbe01,0xbe02)),'invalid native token')
+    c=owner.carts[world];p=owner.profiles[world]
+    frozen=FrozenSnapshot(raw,c.selector)
+    require(frozen.flash()==flashes[world],'unreconciled or changed native Flash')
+    require(frozen.ram(0x020370b8,4)==struct.pack('<HH',event.token,event.magic),'snapshot token differs from native event')
+    page=(rr.resolve_page if world==RR else gg.resolve)(s,event.token,event.magic)
+    stage,commit=(rr.named_stage,rr.named_commit) if world==RR else (gg.named_stage,gg.commit)
+    plan=prepare_page(s,owner.bindings,issue(s,owner.bindings,page,world=world),
+                      c.original,c.selector,frozen,gate=p.gate,stage=stage,commit=commit,profile=p.native)
+    require(plan.next_store.entries==s.entries and plan.next_store.generation==s.generation+1,'page plan changed canonical ownership')
+    return FrozenPlan(event,sha,digest(raw),page,plan)
+
+
+class _CEvent(ctypes.Structure):
+    _fields_=[("state",ctypes.c_uint),("route",ctypes.c_uint),("profile",ctypes.c_uint),
+              ("generation",ctypes.c_uint64),("token",ctypes.c_uint16),("magic",ctypes.c_uint16)]
+    def value(self):return Event(*(getattr(self,k) for k,_ in self._fields_))
+
+class ResidentHandoff:
+    """R112 production read-only C ABI on the same session-owning thread.
+
+    The session must already exist; this adapter neither opens cores nor
+    steps frames. Poll ARMED to pin ownership, then prepare on READY.
+    """
+    def __init__(self,library,session,owner):
+        require(isinstance(owner,MultiOwner) and session,'live C session and canonical owner required')
+        self._thread=get_ident()
+        self._session=session
+        self._owner=owner
+        self._event=library.xgba_visual_pc_event
+        self._snapshot=library.xgba_visual_pc_snapshot
+        self._event.argtypes=[ctypes.c_void_p,ctypes.POINTER(_CEvent)]
+        self._event.restype=ctypes.c_bool
+        self._snapshot.argtypes=[ctypes.c_void_p,ctypes.POINTER(_CEvent),ctypes.POINTER(ctypes.c_uint8),ctypes.c_size_t]
+        self._snapshot.restype=ctypes.c_bool
+        self._arm=None
+    def _current(self):
+        require(get_ident()==self._thread,'wrong resident owner thread')
+        event=_CEvent()
+        require(self._event(self._session,ctypes.byref(event)),'native event unavailable')
+        return event
+    def poll(self):
+        """None until READY; never accept an orphan or stale ready event."""
+        ce=self._current();event=ce.value()
+        if event.state==ARMED:
+            if self._arm is None:self._arm=arm(self._owner,event)
+            else:require(self._arm.event==event,'native arm changed')
+            return None
+        if event.state!=READY:
+            self._arm=None
+            require(event.state in (0,1,5),'native selector refused or unknown; stop resident session')
+            return None
+        require(self._arm is not None,'native ready event without observed arm')
+        saved,self._arm=self._arm,None
+        raw=(ctypes.c_uint8*SIZE)()
+        require(self._snapshot(self._session,ctypes.byref(ce),raw,SIZE),'native snapshot refused')
+        require(self._current().value()==event,'native event changed while copying')
+        return prepare(self._owner,saved,event,bytes(raw))

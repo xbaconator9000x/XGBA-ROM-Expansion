@@ -72,13 +72,18 @@ def _write_ram_changes(session,changes,reverse=False):
         if direct:session.pc_compare_byte(c.address,expected,want)
         else:session.C.memmove(ptr+at,bytes([want]),1)
 
-def execute(s,bindings,request,original_rom,cartridge,session,publish,*,gate=field_aliases,stage=stage_native,commit=commit_page,profile=None,field_witness=FIELD_LCD):
-    """Trusted caller stops native execution throughout the transaction.
+@dataclass(frozen=True)
+class PreparedPage:
+    aliases: object
+    original_flash: bytes
+    ram: bytes
+    after: object
+    live_plan: object
+    candidate: bytes
+    next_store: object
 
-    Apply only checked PC bytes and native Flash. Verify full exact readback
-    before callback publication. On pre-publication failure restore both
-    original native memory and Flash; on ambiguous publication stop.
-    """
+def prepare_page(s,bindings,request,original_rom,cartridge,session,*,gate=field_aliases,stage=stage_native,commit=commit_page,profile=None):
+    """Pure reviewed native page plan. The caller must hold the frozen core."""
     profile=profile or profiles()[RR]
     require(type(request)==Request and request==issue(s,bindings,request.page,world=profile.world),
             'stale/altered PC page request')
@@ -105,6 +110,18 @@ def execute(s,bindings,request,original_rom,cartridge,session,publish,*,gate=fie
     require(gate(session,cartridge)==aliases and session.flash()==original_flash
             and session.ram(RAM_BASE,RAM_BYTES)==ram,'native page preflight changed')
     next_store=commit(s,profile,prepared,bindings,original_rom,before,after)
+    return PreparedPage(aliases,original_flash,ram,after,lp,candidate,next_store)
+
+def execute(s,bindings,request,original_rom,cartridge,session,publish,*,gate=field_aliases,stage=stage_native,commit=commit_page,profile=None,field_witness=FIELD_LCD):
+    """Trusted caller stops native execution throughout the transaction.
+
+    Apply only checked PC bytes and native Flash. Verify full exact readback
+    before callback publication. On pre-publication failure restore both
+    original native memory and Flash; on ambiguous publication stop.
+    """
+    p=prepare_page(s,bindings,request,original_rom,cartridge,session,
+                   gate=gate,stage=stage,commit=commit,profile=profile)
+    aliases,original_flash,ram,after,lp,candidate,next_store=(p.aliases,p.original_flash,p.ram,p.after,p.live_plan,p.candidate,p.next_store)
     try:
         _write_flash(session,after.flash)
         _write_ram_changes(session,lp.changes)
