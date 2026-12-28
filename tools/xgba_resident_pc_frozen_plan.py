@@ -12,6 +12,7 @@ from xgba_resident_pc_multi_owner import MultiOwner, RR, GG
 from xgba_resident_pc_coordinator import rr, gg
 from xgba_paged_pc_live_rr import issue, prepare_page
 from xgba_shared_pc_ledger import RAM, FLASH, BASE, digest, require
+from xgba_paged_pc import DurabilityUncertain
 
 IWRAM=0x8000
 LCD=240*160*3
@@ -115,6 +116,8 @@ class ResidentHandoff:
         require(isinstance(owner,MultiOwner) and session,'live C session and canonical owner required')
         self._thread=get_ident()
         self._session=session
+        self._library=library
+        self._prepared=None
         self._owner=owner
         self._event=library.xgba_visual_pc_event
         self._snapshot=library.xgba_visual_pc_snapshot
@@ -132,11 +135,14 @@ class ResidentHandoff:
         """None until READY; never accept an orphan or stale ready event."""
         ce=self._current();event=ce.value()
         if event.state==ARMED:
-            if self._arm is None:self._arm=arm(self._owner,event)
+            if self._arm is None:
+                self._prepared=None
+                self._arm=arm(self._owner,event)
             else:require(self._arm.event==event,'native arm changed')
             return None
         if event.state!=READY:
             self._arm=None
+            self._prepared=None
             require(event.state in (0,1,5),'native selector refused or unknown; stop resident session')
             return None
         require(self._arm is not None,'native ready event without observed arm')
@@ -144,4 +150,53 @@ class ResidentHandoff:
         raw=(ctypes.c_uint8*SIZE)()
         require(self._snapshot(self._session,ctypes.byref(ce),raw,SIZE),'native snapshot refused')
         require(self._current().value()==event,'native event changed while copying')
-        return prepare(self._owner,saved,event,bytes(raw))
+        self._prepared=prepare(self._owner,saved,event,bytes(raw))
+        return self._prepared
+
+
+    def commit(self,plan):
+        """Trusted owner stage/readback, durable CAS, then one-use native ack.
+
+        If durable publication is ambiguous, do not resolve the stage. If
+        it fails before replacing the owner, demand byte-exact rollback.
+        Any failed acknowledgment after publication requires cold recovery.
+        """
+        require(get_ident()==self._thread and plan is self._prepared and plan is not None,
+                'missing or stale prepared resident request')
+        self._prepared=None
+        frozen=self._current()
+        require(frozen.value()==plan.event,'native event changed before stage')
+        state,_,sha=self._owner.recover()
+        require(sha==plan.owner_sha,'canonical owner changed before stage')
+        buf=(ctypes.c_uint8*SIZE)()
+        require(self._snapshot(self._session,ctypes.byref(frozen),buf,SIZE) and
+                self._current().value()==plan.event,'native snapshot changed before stage')
+        raw=bytes(buf);p=plan.prepared
+        require(digest(raw)==plan.snapshot_sha and raw[:RAM]==p.ram and
+                raw[RAM+IWRAM:RAM+IWRAM+FLASH]==p.original_flash,'stale complete native snapshot')
+        projected=p.candidate+raw[RAM:RAM+IWRAM]+p.after.flash+raw[-LCD:]
+        target=(ctypes.c_uint8*SIZE).from_buffer_copy(projected)
+        stage=self._library.xgba_visual_pc_stage
+        resolve=self._library.xgba_visual_pc_resolve
+        ptr=ctypes.POINTER(ctypes.c_uint8);event_ptr=ctypes.POINTER(_CEvent)
+        stage.argtypes=[ctypes.c_void_p,event_ptr,ptr,ptr,ctypes.c_size_t,ctypes.POINTER(ctypes.c_uint64)]
+        stage.restype=ctypes.c_bool
+        resolve.argtypes=[ctypes.c_void_p,event_ptr,ctypes.c_uint64,ptr,ptr,ctypes.c_size_t,ctypes.c_bool]
+        resolve.restype=ctypes.c_bool
+        nonce=ctypes.c_uint64()
+        require(stage(self._session,ctypes.byref(frozen),buf,target,SIZE,ctypes.byref(nonce)) and nonce.value,
+                'native stage refused; do not resume')
+        def finish(published):
+            return resolve(self._session,ctypes.byref(frozen),nonce.value,buf,target,SIZE,published)
+        try:
+            check=(ctypes.c_uint8*SIZE)()
+            require(self._snapshot(self._session,ctypes.byref(frozen),check,SIZE) and bytes(check)==projected and
+                    self._current().value()==plan.event,'native staged readback changed')
+            receipt=self._owner.view(state.active).publish(p.next_store,p.after.flash,expected_sha=sha)
+        except DurabilityUncertain as exc:
+            raise RuntimeError('canonical PC publication uncertain; leave native stage frozen and cold recover') from exc
+        except Exception:
+            if not finish(False):raise RuntimeError('native rollback refused; leave session frozen')
+            raise
+        if not finish(True):raise RuntimeError('canonical PC published but native acknowledgment refused; cold recover')
+        return receipt

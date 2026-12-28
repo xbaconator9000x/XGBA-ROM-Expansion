@@ -16,4 +16,10 @@ struct XgbaPcEvent {
 struct XgbaVisual;
 bool xgba_visual_pc_event(struct XgbaVisual *,struct XgbaPcEvent *);
 bool xgba_visual_pc_snapshot(struct XgbaVisual *,const struct XgbaPcEvent *,uint8_t *,size_t);
+/* Reviewed page mutation is staged on one frozen core, then resolved by
+ * the trusted single canonical owner. A stage ID is one-use; an ambiguous
+ * publication must remain frozen and recover, never be blindly rolled back.
+ * Current visual-only manifest remains ineligible. */
+bool xgba_visual_pc_stage(struct XgbaVisual *,const struct XgbaPcEvent *,const uint8_t *before,const uint8_t *after,size_t,uint64_t *stage_id);
+bool xgba_visual_pc_resolve(struct XgbaVisual *,const struct XgbaPcEvent *,uint64_t stage_id,const uint8_t *before,const uint8_t *after,size_t,bool published);
 #endif

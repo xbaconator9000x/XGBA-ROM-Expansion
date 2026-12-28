@@ -9,6 +9,7 @@
 #include "xgba_tardis_hns_bag.h"
 #include "xgba_tardis_fr_bag.h"
 #include "xgba_resident_pc_handoff.h"
+#include "xgba_pc_page_guard.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <stdint.h>
@@ -108,8 +109,8 @@ struct World {
  mColor *lcd;struct mCore *core;struct XgbaGbaDevice device;
  bool entered,gated,warmed,initialized;
 };
-struct PcLatch {struct XgbaPcEvent event;unsigned age,zero;};
-struct Session {struct World world[N+1];struct PcLatch pc;uint32_t configured;unsigned active;uint64_t generation;
+struct PcLatch {struct XgbaPcEvent event;unsigned age,zero;bool staged;uint64_t stage_id;uint8_t before_sha[32],after_sha[32];};
+struct Session {struct World world[N+1];struct PcLatch pc;uint32_t configured;unsigned active;uint64_t generation,pc_serial;bool pc_owned;
  const char *bridge,*bag_donor[8],*joint_receipts;char work[64];bool api_release_latch,visual_route,johto_three,johto_start,checkpoint,sealed,seamless,resume_proof,pair_proof,mixed_proof,hns_mixed,ee_mixed,ub_mixed,od_mixed,pair_bag,pair_joint,trainer_joint,held_joint,object_warp,inside_warp,exiting;unsigned exit_frames;unsigned warp_frames,pending_dest,pending_source;uint64_t pending_generation;uint8_t checkpoint_sha[32];uint8_t *warp_audio;FILE *warp_pcm;size_t warp_samples;};
 
 /* The CLI and in-process visual pilot share one exact identity table. */
@@ -251,7 +252,7 @@ static uint32_t ready(const struct Session *s){
  }
  else if(s->pair_proof)mask&=(s->world[3].warmed||s->world[3].entered?(1u<<3):0)|(s->world[6].warmed||s->world[6].entered?(1u<<6):0);
  else if(s->seamless)mask&=(s->world[7].entered||!s->resume_proof?(1u<<7):0)|(s->world[4].warmed?(1u<<4):0)|(s->world[1].warmed?(1u<<1):0)|(s->world[2].warmed?(1u<<2):0)|(s->world[5].warmed?(1u<<5):0);
- return s->sealed||s->pc.event.state==XGBA_PC_READY||s->pc.event.state==XGBA_PC_REFUSED?0:mask;
+ return s->sealed||s->pc_owned||s->pc.event.state==XGBA_PC_READY||s->pc.event.state==XGBA_PC_REFUSED?0:mask;
 }
 static void activate(struct Session *s,unsigned id){
  s->active=id;struct World *w=s->world+id;++s->generation;memset(&s->pc,0,sizeof(s->pc));s->pc.event.route=id;s->pc.event.generation=s->generation;
@@ -1143,6 +1144,7 @@ static void advance(struct Session *s,unsigned keys,unsigned frames){
   }
   if(route_request&&s->pc.event.state==XGBA_PC_ARMED){s->pc.event.state=XGBA_PC_REFUSED;s->sealed=true;puts("RESIDENT PC HANDOFF conflicting travel refused");return;}
   if(!route_request)continue;
+  if(s->pc_owned){s->sealed=true;puts("SHARED PC OWNER route adapter not enabled; legacy travel refused");return;}
   need(request.target>0&&request.target<=N&&(ready(s)&(1u<<request.target))&&
        request.generation==s->generation&&!memcmp(request.source_sha256,w->digest,32),"native route request did not match active session");
   struct XgbaTardisRequest duplicate={0};
@@ -1656,6 +1658,53 @@ bool xgba_visual_pc_event(struct XgbaVisual*session,struct XgbaPcEvent*out){
 }
 bool xgba_visual_pc_snapshot(struct XgbaVisual*session,const struct XgbaPcEvent*expected,uint8_t*out,size_t n){
  struct Session*s=(struct Session*)session;return s&&s==api_session&&pc_snapshot(s,expected,out,n);
+}
+/* Native PC mutation only on the exact reviewed frozen shared-owner path.
+ * No generic address writer and no release manifest permission change. */
+static bool pc_write_projection(struct Session*s,const uint8_t*image,unsigned off){
+ struct mCore*c=s->world[s->active].core;size_t en=0,fn=0;
+ uint8_t*ew=c->getMemoryBlock(c,2,&en),*fl=c->getMemoryBlock(c,15,&fn);
+ if(!ew||!fl||en!=XGBA_PC_EW||fn!=XGBA_PC_FLASH||off>XGBA_PC_EW-XGBA_PC_STORAGE)return false;
+ memcpy(ew+off,image+off,XGBA_PC_STORAGE);memcpy(fl,image+XGBA_PC_FLASH_AT,XGBA_PC_FLASH);
+ return true;
+}
+bool xgba_visual_pc_stage(struct XgbaVisual*session,const struct XgbaPcEvent*e,const uint8_t*before,const uint8_t*after,size_t n,uint64_t*id){
+ struct Session*s=(struct Session*)session;unsigned off;
+ if(!s||s!=api_session||!e||!id||s->sealed||s->pc.staged||s->visual_route||s->bridge||s->checkpoint||s->pc_serial==UINT64_MAX||
+    !xgba_pc_page_guard(e->profile,before,after,n,&off))return false;
+ uint8_t*cur=malloc(n);if(!cur)return false;
+ if(!pc_snapshot(s,e,cur,n)||memcmp(cur,before,n)){free(cur);return false;}
+ bool ok=pc_write_projection(s,after,off)&&pc_snapshot(s,e,cur,n)&&!memcmp(cur,after,n);
+ if(!ok){
+  if(!pc_write_projection(s,before,off)||!pc_snapshot(s,e,cur,n)||memcmp(cur,before,n))s->sealed=true;
+  free(cur);return false;
+ }
+ free(cur);s->pc_owned=true;s->pc.staged=true;s->pc.stage_id=++s->pc_serial;
+ XgbaProviderSha256(before,n,s->pc.before_sha);XgbaProviderSha256(after,n,s->pc.after_sha);
+ *id=s->pc.stage_id;return true;
+}
+bool xgba_visual_pc_resolve(struct XgbaVisual*session,const struct XgbaPcEvent*e,uint64_t id,const uint8_t*before,const uint8_t*after,size_t n,bool published){
+ struct Session*s=(struct Session*)session;unsigned off;uint8_t a[32],b[32];
+ if(!s||s!=api_session||!e||s->sealed||!s->pc.staged||id!=s->pc.stage_id||!xgba_pc_page_guard(e->profile,before,after,n,&off))return false;
+ XgbaProviderSha256(before,n,a);XgbaProviderSha256(after,n,b);
+ if(memcmp(a,s->pc.before_sha,32)||memcmp(b,s->pc.after_sha,32))return false;
+ uint8_t*cur=malloc(n);if(!cur)return false;
+ if(!pc_snapshot(s,e,cur,n)||memcmp(cur,after,n)){s->sealed=true;free(cur);return false;}
+ if(!published){
+  bool ok=pc_write_projection(s,before,off)&&pc_snapshot(s,e,cur,n)&&!memcmp(cur,before,n);
+  free(cur);if(!ok){s->sealed=true;return false;}
+  s->pc.staged=false; /* request stays frozen, caller may explicitly recover */
+  return true;
+ }
+ free(cur); /* Owner confirmed durable publication. Only the selector token
+             * is cleared; native input resumes after neutral frame. */
+ struct mCore*c=s->world[s->active].core;
+ c->busWrite8(c,0x020370b8,0);c->busWrite8(c,0x020370b9,0);
+ c->busWrite8(c,0x020370ba,0);c->busWrite8(c,0x020370bb,0);
+ if(c->busRead16(c,0x020370b8)||c->busRead16(c,0x020370ba)){s->sealed=true;return false;}
+ XgbaTardisDisarm(&s->world[s->active].device);
+ s->api_release_latch=true;s->pc.staged=false;s->pc.event.state=XGBA_PC_IDLE;s->pc.event.token=0;s->pc.event.magic=0;
+ return true;
 }
 void xgba_visual_close(struct XgbaVisual*session){if(session&&(struct Session*)session==api_session)visual_dispose(api_session);}
 #endif

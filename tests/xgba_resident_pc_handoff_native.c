@@ -44,7 +44,37 @@ JNIEXPORT jlong JNICALL Java_org_xgba_visual_ResidentPcHandoffNativeTest_fixture
  return (jlong)(intptr_t)s;
 }
 #else
+/* Actual original inert mCores: verify the production projection writer
+ * in native RAM/Flash, not the donor-specific READY event or gameplay. */
+static void inert_world(struct World*w,unsigned id,const uint8_t*flash){
+ w->rom=calloc(1,profiles[id].size);w->flash=malloc(FLASH);assert(w->rom&&w->flash);
+ w->rom[0]=0xfe;w->rom[1]=0xff;w->rom[2]=0xff;w->rom[3]=0xea;w->rom[0xb2]=0x96;
+ memcpy(w->flash,flash,FLASH);w->flash_size=FLASH;XgbaProviderSha256(w->rom,profiles[id].size,w->digest);
+ mount(w,id);
+ struct GBASavedata*sd=&((struct GBA*)w->core->board)->memory.savedata;
+ if(sd->type==GBA_SAVEDATA_AUTODETECT)GBASavedataForceType(sd,GBA_SAVEDATA_FLASH1M);
+ assert(sd->type==GBA_SAVEDATA_FLASH1M);
+}
+static int original_projection(const char*before_path,const char*after_path){
+ uint8_t*a=input(before_path,XGBA_PC_SNAPSHOT_BYTES),*b=input(after_path,XGBA_PC_SNAPSHOT_BYTES);assert(a&&b);
+ unsigned off;assert(xgba_pc_page_guard(1,a,b,XGBA_PC_SNAPSHOT_BYTES,&off));
+ struct Session*s=calloc(1,sizeof(*s));assert(s);s->configured=(1u<<1)|(1u<<3);
+ mLogSetDefaultLogger(&logger);inert_world(s->world+1,1,a+XGBA_PC_FLASH_AT);inert_world(s->world+3,3,a+XGBA_PC_FLASH_AT);
+ api_session=s;s->active=1;atomic_flag_test_and_set(&api_busy);
+ struct mCore*c=s->world[1].core;size_t en=0,fn=0;uint8_t*ew=c->getMemoryBlock(c,2,&en),*fl=c->getMemoryBlock(c,15,&fn);
+ assert(ew&&fl&&en==XGBA_PC_EW&&fn==XGBA_PC_FLASH);
+ memcpy(ew,a,en);memcpy(fl,a+XGBA_PC_FLASH_AT,fn);
+ uint8_t d0[32],d1[32];state_hash(s->world+3,d0);
+ assert(pc_write_projection(s,b,off)&&!memcmp(ew,b,en)&&!memcmp(fl,b+XGBA_PC_FLASH_AT,fn));
+ state_hash(s->world+3,d1);assert(!memcmp(d0,d1,32));
+ assert(pc_write_projection(s,a,off)&&!memcmp(ew,a,en)&&!memcmp(fl,a+XGBA_PC_FLASH_AT,fn));
+ state_hash(s->world+3,d1);assert(!memcmp(d0,d1,32));
+ free(a);free(b);xgba_visual_close((struct XgbaVisual*)s);
+ puts("PASS actual two original inert mCore projections: exact full EWRAM and Flash apply/rollback; dormant serialized state unchanged; no donor selector event");
+ return 0;
+}
 int main(int argc,char**argv){
+ if(argc==4&&!strcmp(argv[1],"--original-projection"))return original_projection(argv[2],argv[3]);
  if(argc!=3){fprintf(stderr,"Usage: native-origin-selector private-seed\n");return 2;}
  struct Session*s=fixture_open(argv[1],argv[2]);struct World*g=s->world+3,*d=s->world+1;
  uint8_t dormant0[32],dormant1[32],active0[32],active1[32];state_hash(d,dormant0);
