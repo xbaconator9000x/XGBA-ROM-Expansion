@@ -1,0 +1,5 @@
+# R156: exact primary portal owner recovered
+
+R155 native portal receipts were restored and verified unchanged after executor restart. Direct fixture reconstruction reads each immutable original cartridge once, validates the exact R127 historical registry and R128 native view cycle, releases temporary historical card/ROM/witness references and reconstructs the exact gen64 binding/cart registry. No repeat native walk or historical owner migration is necessary; the current owner still passes its full checksum, native aliases and exact binding/cart pins.
+
+Full R155 owner test and read-only portal test pass (2/2). A forced failure at atomic replace leaves the original gen64 unchanged. Normal success publishes gen65 2d5e00b299eb377a2b5e8185df8a6990af8c66c1c5fc15467d4e6bb6a9f851a4, H&S native bank22 Flash 06f9dda07122354bc65518b31ce2f674bf82d1e761a5f0c559f4377d7660e7b8. Spiritle remains boxed, canonical HP14 PP31, no silent healing; Quilava and Chikorita have only the verified walking friendship changes. Existing foreign Rowlet, dormant worlds, ten shared Poké Balls, H&S keys 461 and 874 unchanged. No new travel/withdrawal claim.

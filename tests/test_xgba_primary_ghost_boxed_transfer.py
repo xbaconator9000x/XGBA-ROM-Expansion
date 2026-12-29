@@ -19,16 +19,14 @@ class NativeBoxedPortal(unittest.TestCase):
         from tempfile import TemporaryDirectory
         from xgba_primary_ghost_boxed_fixture import load_fixture
         with TemporaryDirectory() as d:
-            path=Path(d)/'owner.json';f,old,new,before,saved,stable,proof=load_fixture(path)
-            try:
-                original=path.read_bytes()
-                with patch('xgba_resident_pc_multi_owner.os.replace',side_effect=OSError('before replace')):
-                    with self.assertRaises(OSError):new.ordinary_portal(old,before,saved,stable,proof)
-                self.assertEqual(path.read_bytes(),original)
-                sha=new.ordinary_portal(old,before,saved,stable,proof)
-                s,fl,actual,bag=new.recover_joint()
-                self.assertEqual((sha,actual,s.active,s.generation),(actual,actual,HNS,65))
-                self.assertEqual(next(e.position for e in s.entries if e.identity==SPIRITILE_UID),Logical('box',0))
-                self.assertEqual(u16(next(e.canonical for e in s.entries if e.identity==SPIRITILE_UID),86),14)
-            finally:f.doCleanups()
+            path=Path(d)/'owner.json';old,new,before,saved,stable,proof=load_fixture(path)
+            original=path.read_bytes()
+            with patch('xgba_resident_pc_multi_owner.os.replace',side_effect=OSError('before replace')):
+                with self.assertRaises(OSError):new.ordinary_portal(old,before,saved,stable,proof)
+            self.assertEqual(path.read_bytes(),original)
+            sha=new.ordinary_portal(old,before,saved,stable,proof)
+            s,fl,actual,bag=new.recover_joint()
+            self.assertEqual((sha,actual,s.active,s.generation),(actual,actual,HNS,65))
+            self.assertEqual(next(e.position for e in s.entries if e.identity==SPIRITILE_UID),Logical('box',0))
+            self.assertEqual(u16(next(e.canonical for e in s.entries if e.identity==SPIRITILE_UID),86),14)
 if __name__=='__main__':unittest.main()
