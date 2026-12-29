@@ -113,7 +113,7 @@ def _ram(raw,addr,n):
     require(BASE<=addr<=BASE+RAM-n,'H&S live RAM span outside EWRAM')
     return raw[addr-BASE:addr-BASE+n]
 
-def live_aliases(rom,mounted,raw,snapshot,*,prepared_boarded=False,selected_route=0):
+def live_aliases(rom,mounted,raw,snapshot,*,prepared_boarded=False,selected_route=0,allow_common_ghost=False):
     """Validate exact full frozen native geometry, complete six pockets and
     trainer/position. This is a read-only safe-field ABI, not a portal guard.
     """
@@ -128,7 +128,7 @@ def live_aliases(rom,mounted,raw,snapshot,*,prepared_boarded=False,selected_rout
     require(all(BASE<=x<y<=BASE+RAM for x,y in spans) and all(x[1]<=y[0] for x,y in zip(spans,spans[1:])),
             'H&S SaveBlock pointer geometry differs')
     saved=raw[s[0]:s[0]+14];live=_ram(snapshot,sb2,14)
-    require(type(prepared_boarded)==bool and type(selected_route)==int and selected_route in (0,6) and (not selected_route or prepared_boarded) and live==saved,'H&S native trainer differs')
+    require(type(prepared_boarded)==bool and type(selected_route)==int and type(allow_common_ghost)==bool and selected_route in ((0,3,6) if allow_common_ghost else (0,6)) and (not selected_route or prepared_boarded) and live==saved,'H&S native trainer differs')
     livepos=_ram(snapshot,sb1,10);savedpos=raw[s[1]:s[1]+10]
     if prepared_boarded:
         # Separate exact prepared diagnostic lane, never the production gate.

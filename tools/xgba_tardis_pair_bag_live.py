@@ -23,6 +23,7 @@ CALLBACKS=(0x08056535,0x080565b5)
 # R89 exact Rowlet-only native PC candidate; not a replacement for R80.
 RR_ROWLET_ONLY_ROM='dbc70098167bf7eff8ee8d784fafa49a8a43ecca42c5691bedace4cca1d2a2cd'
 RR_HELD_RESIDENT_ROM='d41dbaa48be498019eee1911aaafed804fbd31fd0694a5aae26e87dd64311f94'
+GG_COMMON_RUNTIME='0322c48dc6b29981edbe02f631194e4fcc194dc56ae426961888f82377157677'
 def require(ok,msg):
     if not ok:raise ValueError(msg)
 def digest(b):return sha256(b).hexdigest()
@@ -59,8 +60,9 @@ def portal_coords(world,native,saved):
     require(native==(x,13,3,0) and saved in anchors,
             'native portal position/map differs: '+str((native,saved)))
 
-def live_read(world,donor,raw,snapshot,*,portal=False,allow_rr_held=False,allow_pc_selector=False,allow_selector_portal=False):
+def live_read(world,donor,raw,snapshot,*,portal=False,allow_rr_held=False,allow_pc_selector=False,allow_selector_portal=False,allow_common_ghost=False):
     adapter=region(world);s=parse_snapshot(snapshot)
+    require(type(allow_common_ghost)==bool and (not allow_common_ghost or world==GG and allow_pc_selector),'explicit exact common Ghost runtime lane required')
     require(not allow_selector_portal or (portal and allow_pc_selector),'explicit paired selector portal required')
     # Original exact donor or the independently pinned resident pair builds.
     # Exact R71 guarded evolution cart shares this reviewed native pocket ABI.
@@ -73,7 +75,7 @@ def live_read(world,donor,raw,snapshot,*,portal=False,allow_rr_held=False,allow_
         from xgba_rr_shared_pc_numeric_request import NUM_CART
         from xgba_ghost_shared_pc_request import CART
         require((not portal or allow_selector_portal) and not allow_rr_held,'selector bag snapshot not a portal')
-        require(s.mounted_rom==(NUM_CART if world==RR else CART),'wrong exact PC selector bag cartridge')
+        require(s.mounted_rom==(NUM_CART if world==RR else GG_COMMON_RUNTIME if allow_common_ghost else CART),'wrong exact PC selector bag cartridge')
     else:
         require(s.mounted_rom in (adapter.PIN,*party.ROM[world],*pc_pins),'unreviewed mounted game')
     require(s.flash_sha==digest(raw),'native Flash differs from captured checkpoint')
@@ -107,7 +109,7 @@ class LivePlan:
         require(len(self.changes)<=MAX_PLAN,'native plan exceeds cap')
         return b'XGBP'+bytes.fromhex(self.old_flash_sha)+bytes.fromhex(self.new_flash_sha)+bytes.fromhex(self.snapshot_sha)+struct.pack('<I',len(self.changes))+b''.join(struct.pack('<IBBxx',*row) for row in self.changes)
 
-def plan(world,donor,old,ledger,snapshot,*,expected_sha,expected_save_generation,portal=False,allow_rr_held=False,allow_pc_selector=False,allow_selector_portal=False,compact_shared=False):
+def plan(world,donor,old,ledger,snapshot,*,expected_sha,expected_save_generation,portal=False,allow_rr_held=False,allow_pc_selector=False,allow_selector_portal=False,compact_shared=False,allow_common_ghost=False):
     """Return the staged bag-only Flash and reviewed live bytes.
 
     The whole native pocket arrays must match both saved checkpoint and the
@@ -115,7 +117,7 @@ def plan(world,donor,old,ledger,snapshot,*,expected_sha,expected_save_generation
     into compacting a shared pocket after removing an exhausted stack.
     """
     adapter=region(world)
-    s,g,_,key,fields,before=live_read(world,donor,old,snapshot,portal=portal,allow_rr_held=allow_rr_held,allow_pc_selector=allow_pc_selector,allow_selector_portal=allow_selector_portal)
+    s,g,_,key,fields,before=live_read(world,donor,old,snapshot,portal=portal,allow_rr_held=allow_rr_held,allow_pc_selector=allow_pc_selector,allow_selector_portal=allow_selector_portal,allow_common_ghost=allow_common_ghost)
     new=adapter.rewrite(donor,old,ledger,expected_sha=expected_sha,expected_save_generation=expected_save_generation,compact_shared=compact_shared)
     _,_,_,after=adapter.slots(donor,new)
     changes=[]
