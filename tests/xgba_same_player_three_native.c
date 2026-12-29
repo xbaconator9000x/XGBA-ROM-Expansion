@@ -25,10 +25,10 @@ static void file_dump(struct World*w,const char*prefix,unsigned phase){
  char path[96];snprintf(path,sizeof path,"%s-%u.bin",prefix,phase);dump(w,path);
 }
 int main(int argc,char**argv){
- if(argc!=9&&argc!=10)return 2;bool full_circuit=argc==10&&!strcmp(argv[9],"--complete-circuit");if(argc==10&&!full_circuit)return 2;setvbuf(stdout,NULL,_IOLBF,0);
+ if(argc!=9&&argc!=10)return 2;bool full_circuit=argc==10&&!strcmp(argv[9],"--complete-circuit");bool potion=argc==10&&!strcmp(argv[9],"--rr-potion");if(argc==10&&!full_circuit&&!potion)return 2;setvbuf(stdout,NULL,_IOLBF,0);
  uint8_t *rr=input(argv[1],32u<<20),*gg=input(argv[2],32u<<20),*rf=input(argv[3],FLASH),*gf=input(argv[4],FLASH);
- pin(rf,FLASH,"9dcfc487a23eb25d033d5ef8d869cf86da75d0797120b339849085f44d98c1d3");
- pin(gf,FLASH,"4ac81f8264b4b6e0575fe91d163a311a560dd9f3e1c7b392b1e43ff9a4ccb6cf");
+ pin(rf,FLASH,potion?"c917e9c5e636914e633f32ff21240825a2fac59a5fbbe4c2277e4c7372c4411e":"9dcfc487a23eb25d033d5ef8d869cf86da75d0797120b339849085f44d98c1d3");
+ pin(gf,FLASH,potion?"2654aa2b0eec708ac95cea331502535b0af24961bb35c5e179c7f8c08d81a714":"4ac81f8264b4b6e0575fe91d163a311a560dd9f3e1c7b392b1e43ff9a4ccb6cf");
  /* Fresh Ghost genuinely retains cold map-coordinate scratch (25,14).
   * Do not relax production's cold selector gate: this exact new seed
   * and full independently observed cold snapshot are separately pinned. */
@@ -50,7 +50,7 @@ int main(int argc,char**argv){
    for(unsigned j=0;j<12;j++){hidden_frames(w,1,1);hidden_frames(w,0,24);}hidden_frames(w,0,600);
    for(unsigned j=0;j<6;j++){hidden_frames(w,2,1);hidden_frames(w,0,24);}hidden_frames(w,0,100);
    uint8_t*raw=malloc(XGBA_PC_SNAPSHOT_BYTES);need(raw&&pc_copy_snapshot(w,raw,XGBA_PC_SNAPSHOT_BYTES),"fresh Ghost cold snapshot");
-   pin(raw,XGBA_PC_SNAPSHOT_BYTES,"1234b849f00680dbc1ce5909717273e52c93472cab1dfc6302e7c24db12cc628");free(raw);
+   pin(raw,XGBA_PC_SNAPSHOT_BYTES,potion?"f1753abcc643cb56bc2840daad2e465a80835e01b8a25fbb430517d10a5f5f3a":"1234b849f00680dbc1ce5909717273e52c93472cab1dfc6302e7c24db12cc628");free(raw);
    w->device.tardis_walk_enabled=1;w->device.tardis_walk_phase=1;hidden_frames(w,64,8);hidden_frames(w,0,30);
    for(unsigned j=0;j<6&&!w->device.tardis_inside;j++){hidden_frames(w,1,1);hidden_frames(w,0,120);}
    need(pc_portal_field(w,2,true),"fresh Ghost dormant native board refused");
@@ -60,7 +60,7 @@ int main(int argc,char**argv){
  r->device.tardis_walk_enabled=1;s->active=6;s->generation=1;r->entered=true;s->seamless=true;s->inside_warp=true;
  h->rom=input(argv[5],32u<<20);h->flash=input(argv[6],FLASH);h->flash_size=FLASH;
  pin(h->rom,32u<<20,"b0df9f6e6739dc107c42821218169a7f28b0e4949e2a519a7f23750dfa131213");
- pin(h->flash,FLASH,"01fa9cb407cdf89b886835e3d04ca19d72c0e6a306315f8c541f2fec7de5abbf");
+ pin(h->flash,FLASH,potion?"9462183a341e90809e3f28f5a978eede6949770345b4b54bd5c940be8aa1ad97":"01fa9cb407cdf89b886835e3d04ca19d72c0e6a306315f8c541f2fec7de5abbf");
  XgbaProviderSha256(h->rom,32u<<20,h->digest);mount(h,7);h->core->rtc.override=RTC_FIXED;h->core->rtc.value=1797991200000LL;
  hidden_frames(h,0,1200);hidden_frames(h,8,8);hidden_frames(h,0,90);hidden_frames(h,1,8);hidden_frames(h,0,180);hidden_frames(h,1,8);hidden_frames(h,0,200);
  hs_field(h,false);dump(h,"hns-cold.bin");
@@ -69,12 +69,12 @@ int main(int argc,char**argv){
  hs_field(h,true);h->warmed=h->entered=true;dump(h,"hns-boarded.bin");dump(g,"gg-boarded.bin");dump(r,"rr-cold.bin");
  uint8_t* dormant[8]={0};dormant[3]=input("gg-boarded.bin",XGBA_PC_SNAPSHOT_BYTES);dormant[7]=input("hns-boarded.bin",XGBA_PC_SNAPSHOT_BYTES);
  uint8_t owner_sha[32],fsha[32],snapsha[32];owner_hash(argv[7],argv[8],owner_sha);
- struct X3Lineage lineage;need(x3_initial(&lineage,6,1,20,owner_sha),"initial three-world owner lineage");
+ struct X3Lineage lineage;need(x3_initial(&lineage,6,1,potion?27:20,owner_sha),"initial three-world owner lineage");
  for(unsigned id=3;id<=7;id+=4){hashes(dormant[id],fsha,snapsha);need(x3_register_cold(&lineage,id,xpg32(dormant[id]+scratch_at(id)),fsha,snapsha),"exact cold lineage registration");}
  s->configured=(1u<<3)|(1u<<6)|(1u<<7);
  need(XgbaTardisArm(&r->device,r->digest,(1u<<3)|(1u<<7),s->generation),"three-world initial native route arm");
- puts("R133 THREE SAME-PLAYER resident contexts, RR active, fresh Ghost and H&S exact cold lineage");
- char op[16],arg[4096];unsigned n,phase=0,active=6,target=3,admitted_previous=0;
+ puts(potion?"R135 THREE SAME-PLAYER resident contexts, mutated RR active, exact Ghost/H&S cold lineage":"R133 THREE SAME-PLAYER resident contexts, RR active, fresh Ghost and H&S exact cold lineage");
+ char op[16],arg[4096];unsigned n,phase=0,active=6,target=potion?7:3,admitted_previous=0;
  bool frozen=false,staged=false,committed=false,saved=false;
  uint8_t *src=NULL,*candidate=NULL,*tmp=malloc(XGBA_PC_SNAPSHOT_BYTES);need(tmp!=NULL,"snapshot allocation");
  while(scanf("%15s",op)==1){
@@ -145,7 +145,7 @@ int main(int argc,char**argv){
    memcpy(owner_sha,next,32);saved=true;puts("PASS ordinary native Save owner lineage advanced");continue;
   }
   if(!strcmp(op,"armnext")){
-   need(saved&&committed&&phase<2,"next route not authorized");
+   need(!potion&&saved&&committed&&phase<2,"next route not authorized");
    phase++;target=phase==1?7:6;frozen=staged=committed=saved=false;
    need(XgbaTardisArm(&s->world[active].device,s->world[active].digest,(1u<<6)|(phase==1?(1u<<7):(1u<<3)),lineage.host),"next native route arm");
    s->world[active].device.tardis_walk_enabled=1;s->world[active].device.tardis_walk_phase=0;continue;
