@@ -25,7 +25,7 @@ static void file_dump(struct World*w,const char*prefix,unsigned phase){
  char path[96];snprintf(path,sizeof path,"%s-%u.bin",prefix,phase);dump(w,path);
 }
 int main(int argc,char**argv){
- if(argc!=9)return 2;setvbuf(stdout,NULL,_IOLBF,0);
+ if(argc!=9&&argc!=10)return 2;bool full_circuit=argc==10&&!strcmp(argv[9],"--complete-circuit");if(argc==10&&!full_circuit)return 2;setvbuf(stdout,NULL,_IOLBF,0);
  uint8_t *rr=input(argv[1],32u<<20),*gg=input(argv[2],32u<<20),*rf=input(argv[3],FLASH),*gf=input(argv[4],FLASH);
  pin(rf,FLASH,"9dcfc487a23eb25d033d5ef8d869cf86da75d0797120b339849085f44d98c1d3");
  pin(gf,FLASH,"4ac81f8264b4b6e0575fe91d163a311a560dd9f3e1c7b392b1e43ff9a4ccb6cf");
@@ -74,7 +74,7 @@ int main(int argc,char**argv){
  s->configured=(1u<<3)|(1u<<6)|(1u<<7);
  need(XgbaTardisArm(&r->device,r->digest,(1u<<3)|(1u<<7),s->generation),"three-world initial native route arm");
  puts("R133 THREE SAME-PLAYER resident contexts, RR active, fresh Ghost and H&S exact cold lineage");
- char op[16],arg[4096];unsigned n,phase=0,active=6,target=3;
+ char op[16],arg[4096];unsigned n,phase=0,active=6,target=3,admitted_previous=0;
  bool frozen=false,staged=false,committed=false,saved=false;
  uint8_t *src=NULL,*candidate=NULL,*tmp=malloc(XGBA_PC_SNAPSHOT_BYTES);need(tmp!=NULL,"snapshot allocation");
  while(scanf("%15s",op)==1){
@@ -90,7 +90,11 @@ int main(int argc,char**argv){
    need(x3_validate(&lineage,target,lineage.host,lineage.owner,owner_sha,xpg32(dormant[target]+scratch_at(target)),fsha,snapsha,&previous),"same-host lineage admission refused");
    file_dump(w,"source-request",phase);file_dump(s->world+target,"target-frozen",phase);
    unsigned other=active+target==9?7:active+target==10?6:3;file_dump(s->world+other,"other-frozen",phase);
-   if(phase==2){need(previous==3,"RR prior departure must be toward Ghost, not current H&S");puts("PASS actual H&S native RR request re-admits earlier RR→Ghost departure across three active worlds; no third activation");break;}
+   admitted_previous=previous;
+   if(phase==2){need(previous==3,"RR prior departure must be toward Ghost, not current H&S");
+    if(!full_circuit){puts("PASS actual H&S native RR request re-admits earlier RR→Ghost departure across three active worlds; no third activation");break;}
+    puts("PASS actual H&S native RR request re-admits earlier RR→Ghost departure across three active worlds; awaiting owner plan");frozen=true;continue;
+   }
    need(!previous,"expected exact cold target admission");frozen=true;printf("PASS actual route %u→%u, exact cold lineage admission; awaiting owner plan\n",active,target);continue;
   }
   if(!strcmp(op,"stage")){
@@ -98,6 +102,7 @@ int main(int argc,char**argv){
    unsigned sa[14];uint32_t gen;need(xpg_bank(src+XGBA_PC_FLASH_AT,bank_len(active),sa,&gen),"source bank");
    const uint8_t*trainer=src+XGBA_PC_FLASH_AT+sa[0];player_field(active,src,trainer);player_field(target,dormant[target],trainer);player_field(target,candidate,trainer);
    need(target==3?xgba_pc_joint_guard_portal(2,dormant[target],candidate,XGBA_PC_SNAPSHOT_BYTES):
+        target==6?admitted_previous==3&&xgba_pc_joint_guard_portal_selected(1,dormant[target],candidate,XGBA_PC_SNAPSHOT_BYTES,admitted_previous):
         xgba_hns_joint_guard(dormant[target],candidate,XGBA_PC_SNAPSHOT_BYTES)&&xhj_identity(dormant[target],candidate,XGBA_PC_SNAPSHOT_BYTES,trainer),"combined target projection guard refused");
    need(matches(s->world+active,src,tmp),"source changed before stage");
    for(unsigned id=3;id<=7;id++)if(dormant[id])need(matches(s->world+id,dormant[id],tmp),"dormant peer changed before stage");

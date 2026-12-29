@@ -201,3 +201,77 @@ class ThreeOwner(ReturnOwner):
         require(not plan(n,n,hns_aliases(sb1,pc),cold[:RAM]).changes and n.generation==6 and same_owner(self.trainer,n.party[0])
                 and not same_owner(self.trainer,n.boxed[0][1]),'cold final H&S aliases/provenance differs')
         return {'owner':sha,'flash':digest(fl[HNS]),'snapshot':digest(cold),'native_generation':n.generation}
+
+    def prepare_rr_after_three(self,raw):
+        """Exact R133 gen24, real same-host prior RR→Ghost departure."""
+        s,fl,sha,bag=self.recover_joint()
+        require(s.active==HNS and s.generation==24 and sha=='31e315b3857d30a039e36343c0a63c8c055362963b2b024febf6efbce38f9d31'
+                and raw['rr-frozen']==raw['rr-departure'] and raw['gg-frozen']==raw['gg-departure']
+                and digest(raw['rr-frozen'])=='f47117dae42b5071af2a918400806e01e94cad3c1d955f59587dcb926bcf6827'
+                and digest(raw['gg-frozen'])=='4072ccd765c173c01582b2f0a21d8e431b4047269a896276983bfa38aeea74d7'
+                and digest(raw['hns-request'])=='91cd26b249ce6714239d680245f2e2cde684a58fc77b03c457fc3bab4560391f'
+                and all(flash(raw[k])==fl[w] for k,w in (('hns-request',HNS),('rr-frozen',RR),('gg-frozen',GG))),
+                'exact R133 same-host earlier RR departure and sealed owner required')
+        h,r,g=(self.carts[w] for w in (HNS,RR,GG));hs=raw['hns-request'];rs=raw['rr-frozen']
+        sb1,sb2,pc,_=live_aliases(h.original,h.selector,fl[HNS],hs,prepared_boarded=True,selected_route=6)
+        verify_live(self.trainer,HNS,fl[HNS],hs[:RAM],sb2)
+        hn=read(self.profiles[HNS].native,h.original,fl[HNS])
+        require(not plan(hn,hn,hns_aliases(sb1,pc),hs[:RAM]).changes,'H&S source live card aliases differ')
+        for w,snap in ((RR,rs),(GG,raw['gg-frozen'])):
+            verify_live(self.trainer,w,fl[w],snap[:RAM],struct.unpack_from('<I',snap,RAM+0x500c)[0])
+            self.verify_bag_snapshot(w,snap,portal=True)
+        # Prior selected peer is Ghost(3), never the current H&S source.
+        aliases=portal_aliases(self,RR,FrozenSnapshot(rs,r.selector),boarded=True,selected=3)
+        p=self.profiles[RR].native;before=read(p,r.original,fl[RR])
+        provisional=make(RR,s.generation,s.boxes,s.entries,self.bindings,s.caches)
+        prepared=rr.named_stage(provisional,p,s.cache(RR).page,self.bindings,r.original,before)
+        after=read(p,r.original,prepared.staged);out=rr.named_commit(provisional,p,prepared,self.bindings,r.original,before,after)
+        bag_next=hns_depart(h.original,fl[HNS],bag,s.generation,region(RR).PROFILE)
+        _,witness=self._bag_witness(RR,rs)
+        bag_only,bp=pair_bag_plan(RR,r.original,before.flash,bag_next,witness,
+                                  expected_sha=digest(before.flash),expected_save_generation=before.generation,
+                                  allow_pc_selector=True,portal=True,allow_selector_portal=True,compact_shared=True)
+        final=region(RR).rewrite(r.original,after.flash,bag_next,expected_sha=digest(after.flash),expected_save_generation=after.generation,compact_shared=True)
+        n=read(p,r.original,final)
+        require(region(RR).capture(r.original,final)==region(RR).capture(r.original,bag_only)
+                and n.party==after.party and n.storage==after.storage and n.generation==after.generation and out.entries==s.entries,
+                'native three-world RR circuit projection differs')
+        d=compose(plan(before,after,aliases,rs[:RAM]),tuple(Change(*c) for c in bp.changes));ew=apply_bytes(d,rs[:RAM])
+        candidate=ew+rs[RAM:RAM+IWRAM]+final+rs[-240*160*3:]
+        require(apply_bytes(d,ew,reverse=True)==rs[:RAM],'RR circuit rollback differs')
+        self.verify_bag_snapshot(RR,candidate,portal=True)
+        verify_live(self.trainer,RR,final,candidate[:RAM],struct.unpack_from('<I',candidate,RAM+0x500c)[0])
+        out=make(RR,out.generation,out.boxes,out.entries,self.bindings,tuple(replace(x,flash_sha=digest(final)) if x.world==RR else x for x in out.caches))
+        new={**fl,RR:final};self._validate(out,new);self._validate_bag(out,new,bag_next)
+        return sha,out,new,bag_next,candidate
+    def publish_rr_after_three(self,raw,staged):
+        old,out,new,bag,candidate=self.prepare_rr_after_three(raw)
+        require(staged==candidate,'actual RR circuit readback differs')
+        with self._lock():
+            require(self._read_joint()[2]==old,'stale RR circuit owner')
+            return self._write_locked(out,new,bag)
+    def ordinary_rr_circuit_save(self,saved,stable_save):
+        with self._lock():
+            s,fl,sha,bag=self._read_joint()
+            require(s.active==RR and s.generation==25 and flash(saved)==flash(stable_save),'stable actual RR circuit Save required')
+            c=self.carts[RR];p=self.profiles[RR].native;raw=flash(saved)
+            a,b=(read(p,c.original,x) for x in (fl[RR],raw))
+            require(b.generation==a.generation+1 and b.party==a.party and b.storage==a.storage
+                    and struct.unpack_from('<hhBB',raw,b.sections[1])==(20,14,3,0),'actual RR circuit Save position or ownership differs')
+            for snap in (saved,stable_save):
+                verify_live(self.trainer,RR,raw,snap[:RAM],struct.unpack_from('<I',snap,RAM+0x500c)[0])
+                self.verify_bag_snapshot(RR,snap)
+                sb,pc=struct.unpack_from('<I',snap,RAM+0x5008)[0],struct.unpack_from('<I',snap,RAM+0x5010)[0]
+                require(not plan(b,b,Aliases(sb,pc),snap[:RAM]).changes,'ordinary RR circuit Save aliases differ')
+            out=make(RR,s.generation+1,s.boxes,s.entries,self.bindings,tuple(
+                replace(x,native_generation=b.generation,flash_sha=digest(raw),epoch=s.generation+1) if x.world==RR else x for x in s.caches))
+            return self._write_locked(out,{**fl,RR:raw},replace(bag,generation=out.generation))
+    def verify_cold_circuit_rr(self,cold):
+        s,fl,sha,bag=self.recover_joint()
+        require(s.active==RR and s.generation==26 and flash(cold)==fl[RR],'cold completed circuit RR owner differs')
+        c=self.carts[RR];n=read(self.profiles[RR].native,c.original,fl[RR])
+        sb,pc=struct.unpack_from('<I',cold,RAM+0x5008)[0],struct.unpack_from('<I',cold,RAM+0x5010)[0]
+        verify_live(self.trainer,RR,fl[RR],cold[:RAM],struct.unpack_from('<I',cold,RAM+0x500c)[0]);self.verify_bag_snapshot(RR,cold)
+        require(not plan(n,n,Aliases(sb,pc),cold[:RAM]).changes and n.generation==11 and same_owner(self.trainer,n.party[0])
+                and not same_owner(self.trainer,n.boxed[0][1]),'native completed circuit cold aliases or provenance differs')
+        return {'owner':sha,'flash':digest(fl[RR]),'snapshot':digest(cold),'native_generation':n.generation}
