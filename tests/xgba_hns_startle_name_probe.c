@@ -1,0 +1,5 @@
+#define XGBA_HNS_SPIRITLE_MOUNT "85d31bba501726e953a278b48c5d4902ab73ba3992c6270e510e79e75d88c15f"
+#ifndef XGBA_HNS_SPIRITLE_FLASH
+#define XGBA_HNS_SPIRITLE_FLASH "aa71a6041ebf0b520abcffb768bc8a4941d07c370214f89b1f667ef2481efee0"
+#endif
+#include "xgba_hns_spiritle_review_probe.c"
