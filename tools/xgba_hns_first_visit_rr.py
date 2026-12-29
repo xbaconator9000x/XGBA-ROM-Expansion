@@ -79,11 +79,13 @@ class ScopedOwner(PreparedDormantOwner):
             if w in (RR,HNS):verify_same(self.trainer,capture(w,c.original,raw))
             require(n.generation==cached.native_generation and observe(n,self.bindings,cached.observed)==cached.observed,'native mirror ownership differs')
             if w!=HNS:require(n.storage[NAME_OFFSET:NAME_OFFSET+NAME_BYTES]==box_name(cached.page),'paired native box name differs')
-            if w==HNS and s.active==RR:require(digest(raw)==SEED and not n.party and not n.boxed,'first-visit H&S mirror differs')
+            if w==HNS and s.active==RR:self._validate_dormant_hns(n,raw,s)
         active=s.cache(s.active)
         require(active.epoch==s.generation and active.observed==project(s,self.profiles[s.active].native,active.page,self.bindings).native,'active scoped projection differs')
         if s.active==RR:
             c=self.carts[RR];check_snapshot(s,self.bindings,self.profiles[RR],c.original,c.selector,fl[RR])
+    def _validate_dormant_hns(self,n,raw,s):
+        require(digest(raw)==SEED and not n.party and not n.boxed,'first-visit H&S mirror differs')
     def _validate_bag(self,s,fl,bag):
         require(bag.active==s.active and bag.generation==s.generation and bag.shared==_ledger_rows(_ledger(bag.shared))
                 and tuple(w for w,_ in bag.buckets)==tuple(sorted(self.carts)),'scoped bag geometry differs')
