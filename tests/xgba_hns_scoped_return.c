@@ -50,6 +50,7 @@ static void rr_trainer(const uint8_t*raw,const uint8_t*trainer){
  need(xpg_bank(raw+XGBA_PC_FLASH_AT,xpg_rr,sec,&gen)&&xj_span(xpg32(raw+XGBA_PC_EW+0x500c),14,&sb2)&&
       !memcmp(raw+XGBA_PC_FLASH_AT+sec[0],trainer,14)&&!memcmp(raw+sb2,trainer,14),"RR shared trainer differs");
 }
+#ifndef XGBA_RETURN_EMBEDDED
 int main(int argc,char**argv){
  if(argc!=9)return 2;setvbuf(stdout,NULL,_IOLBF,0);
  uint8_t *rr=input(argv[1],32u<<20),*gg=input(argv[2],32u<<20),*rf=input(argv[3],FLASH),*gf=input(argv[4],FLASH);
@@ -158,3 +159,5 @@ int main(int argc,char**argv){
  }
  free(src);free(before);free(candidate);free(other);free(departure);free(tmp);xgba_visual_close((struct XgbaVisual*)s);return 0;
 }
+
+#endif
