@@ -1,4 +1,7 @@
 /* R144 isolated read-only-input H&S runtime view. No transfer publication. */
+#ifndef XGBA_HNS_SPIRITLE_FLASH
+#define XGBA_HNS_SPIRITLE_FLASH "109bbfcb46b8cd43ea85addea9e94a8b6d7f4d70a3fbb7a272d9d7c8d189f681"
+#endif
 #define main coordinator_main
 #include "../integration/mgba/xgba_tardis_coordinator.c"
 #undef main
@@ -11,7 +14,7 @@ int main(int argc,char**argv){
  struct World w={0};w.rom=input(argv[1],32u<<20);XgbaProviderSha256(w.rom,32u<<20,w.digest);char h[65];hex(w.digest,h);
  need(!strcmp(h,"e98aabc0546a76970a7c175240ef917349610c3cfa7b072e70c70705d684184b"),"exact R144 H&S runtime overlay required");
  w.flash=input(argv[2],FLASH);uint8_t sha[32];XgbaProviderSha256(w.flash,FLASH,sha);hex(sha,h);
- need(!strcmp(h,"109bbfcb46b8cd43ea85addea9e94a8b6d7f4d70a3fbb7a272d9d7c8d189f681"),"exact isolated diagnostic Flash required");w.flash_size=FLASH;
+ need(!strcmp(h,XGBA_HNS_SPIRITLE_FLASH),"exact reviewed Spiritle H&S Flash required");w.flash_size=FLASH;
  mount(&w,7);w.core->rtc.override=RTC_FIXED;w.core->rtc.value=1797991200000LL;
  char op[16],arg[4096];unsigned n;
  while(scanf("%15s",op)==1){
