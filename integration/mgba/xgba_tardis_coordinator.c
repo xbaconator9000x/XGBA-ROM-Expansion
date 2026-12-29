@@ -1046,11 +1046,14 @@ static bool warp_frame(struct Session *s){
 /* The production profile pin remains the original exact selector. A scoped
  * native acceptance translation unit may define the independently reviewed
  * common-runtime pin, without broadening the production allowlist. */
+#ifndef XGBA_RR_PORTAL_PROFILE_SHA
+#define XGBA_RR_PORTAL_PROFILE_SHA "05f36bcaa317cd32ec8eba5294f45ae000400a717ab690466999a9a858c06a1a"
+#endif
 #ifndef XGBA_GG_PORTAL_PROFILE_SHA
 #define XGBA_GG_PORTAL_PROFILE_SHA "0ebb42a3e0b24bfe70a8d3ecbbdcd12c96f7db98c26d77b9c0ba33ac2577b2be"
 #endif
 static const struct PcProfile {unsigned route;const char *rom,*field,*panel;uint8_t coords[6];} pc_profiles[]={
- {6,"05f36bcaa317cd32ec8eba5294f45ae000400a717ab690466999a9a858c06a1a","8abc47bef9823e378a19c4e76bfce871a193480731a394e17c5a5fb9cf70ad71","612ec22064dc52eb0c34534766f05f39b1414bf37bff8965161fcedd7dd3e8d5",{11,0,2,0,5,4}},
+ {6,XGBA_RR_PORTAL_PROFILE_SHA,"8abc47bef9823e378a19c4e76bfce871a193480731a394e17c5a5fb9cf70ad71","612ec22064dc52eb0c34534766f05f39b1414bf37bff8965161fcedd7dd3e8d5",{11,0,2,0,5,4}},
  {3,XGBA_GG_PORTAL_PROFILE_SHA,"3a8c90eb72cfeb46a9086ce78f229c35e0e6836605942ca6e47b355d460c7b76","0f1eebb11d3815d54c111426295824aeb8d171cd2575bf1b40c443b783446195",{15,0,11,0,5,4}},
  {3,"e5e3f303356d606374a723f75e67e4d112ed01f21ea99f9fd7f81ad6b56a1daf","9f0a2cb33cd89eb9f0626fc059af4e31e7125bfd305e85cd66719f5ae1170458","7393e64a4a69d7f62ace139bda3d5cfeb76c48e7062cee5f210e9ff506844cb7",{15,0,11,0,5,4}}
 };
