@@ -1,3 +1,9 @@
+#ifndef XGBA_RR_REVIEW_ROM
+#define XGBA_RR_REVIEW_ROM "05f36bcaa317cd32ec8eba5294f45ae000400a717ab690466999a9a858c06a1a"
+#endif
+#ifndef XGBA_RR_REVIEW_FLASH
+#define XGBA_RR_REVIEW_FLASH "2be1801db5f4626ddcfbcf8df19dea45a3a2aac03f4a612041e57f2e012994de"
+#endif
 #define main coordinator_main
 #include "../integration/mgba/xgba_tardis_coordinator.c"
 #undef main
@@ -8,8 +14,8 @@ static void ggshot(struct World*w,const char*name){
 int main(int argc,char**argv){
  if(argc!=3)return 2;mLogSetDefaultLogger(&logger);setvbuf(stdout,NULL,_IOLBF,0);
  struct World w={0};w.rom=input(argv[1],32u<<20);XgbaProviderSha256(w.rom,32u<<20,w.digest);char h[65];hex(w.digest,h);
- need(!strcmp(h,"05f36bcaa317cd32ec8eba5294f45ae000400a717ab690466999a9a858c06a1a"),"exact RR selector required");
- w.flash=input(argv[2],FLASH);uint8_t sha[32];XgbaProviderSha256(w.flash,FLASH,sha);hex(sha,h);need(!strcmp(h,"2be1801db5f4626ddcfbcf8df19dea45a3a2aac03f4a612041e57f2e012994de"),"exact unowned R139 diagnostic Flash required");w.flash_size=FLASH;
+ need(!strcmp(h,XGBA_RR_REVIEW_ROM),"exact RR selector required");
+ w.flash=input(argv[2],FLASH);uint8_t sha[32];XgbaProviderSha256(w.flash,FLASH,sha);hex(sha,h);need(!strcmp(h,XGBA_RR_REVIEW_FLASH),"exact unowned R139 diagnostic Flash required");w.flash_size=FLASH;
  mount(&w,6);w.core->rtc.override=RTC_FIXED;w.core->rtc.value=1797991200000LL;
  char op[16],arg[4096];unsigned n;
  while(scanf("%15s",op)==1){

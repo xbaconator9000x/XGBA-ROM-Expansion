@@ -1,0 +1,5 @@
+#define XGBA_RR_REVIEW_ROM "05155a60c4119d8b9705945d7235d47d736825d5426470212e233bd36ad6e232"
+#ifndef XGBA_RR_REVIEW_FLASH
+#define XGBA_RR_REVIEW_FLASH "65e7b1acdb69612805b5337a4c2967abe986fba4f76f661f533a88c98c955ac8"
+#endif
+#include "xgba_rr_chikorita_review_probe.c"
