@@ -78,3 +78,31 @@ def review_hns_lucky_egg(rom):
         observed_context="one eligible original-trainer level-5 Cyndaquil defeats a naturally encountered level-2 Route29 Hoothoot",
         xp_control=14,xp_held=21,observed_bonus_numerator=3,observed_bonus_denominator=2,
         held_item_retained=True,destination_behavior="native-unmapped",transfer_policy="origin-local")
+
+FR_ORAN_BERRY=139
+FR_ORAN_ROW="83ca30e0b308c0be3ced8d625c8dcbd33c9774f7cdc90a4edb994bdba934917e"
+FR_ORAN_DESC="4aec265684a2eab032c53efee93275e1f9e8ca2976a6dd2aaacc20823a569673"
+
+def review_firered_oran_berry(rom):
+    """Exact native held consumption witness, independent of bag projection."""
+    if not isinstance(rom,bytes) or len(rom)!=0x1000000 or sha256(rom).hexdigest()!=FR_CART:
+        raise ValueError("Exact original FireRed held-effect donor required")
+    base=0x3db028
+    if struct.unpack_from('<I',rom,0x1c8)[0]!=0x08000000+base:
+        raise ValueError("Native held-effect registry drift")
+    row=rom[base+44*FR_ORAN_BERRY:base+44*(FR_ORAN_BERRY+1)]
+    if (sha256(row).hexdigest()!=FR_ORAN_ROW or tuple(row[18:20])!=(1,10)
+        or struct.unpack_from('<H',row,14)[0]!=FR_ORAN_BERRY or row[26]!=5):
+        raise ValueError("Native Oran Berry item identity drift")
+    start=struct.unpack_from('<I',row,20)[0]-0x08000000
+    if not 0<=start<len(rom):raise ValueError("Native description pointer")
+    end=rom.find(b'\xff',start,min(start+512,len(rom)))
+    if end<start or sha256(rom[start:end+1]).hexdigest()!=FR_ORAN_DESC:
+        raise ValueError("Native Oran Berry description drift")
+    return dict(origin=FR_ORIGIN,origin_sha256=FR_CART,native_item_id=FR_ORAN_BERRY,
+        identity="held:ORAN_BERRY",native_hold_effect=1,native_hold_parameter=10,
+        record_sha256=FR_ORAN_ROW,description_sha256=FR_ORAN_DESC,
+        evidence="R169-native-held-consumption-save-cold",
+        observed_context="native level-5 Bulbasaur against rival level-5 Charmander; isolated synthetic held item fixture",
+        hp_before=10,hp_after=20,hp_max=21,hp_restored=10,
+        held_item_retained=False,destination_behavior="native-unmapped",transfer_policy="origin-local")
