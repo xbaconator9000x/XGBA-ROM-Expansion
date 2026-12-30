@@ -9,6 +9,7 @@ from xgba_shared_dex_unbound import SHA as UB_SHA, ORIGIN as UB_ID
 from xgba_shared_dex_odyssey import OD_ROM_SHA, ORIGIN as OD_ID
 from xgba_tardis_odyssey_machine import validate_rom as validate_odyssey
 from xgba_tardis_machine_bag import load_profiles
+from xgba_native_held_effects import review_firered_lucky_egg, FR_LUCKY_DESC
 
 BASE=0x08000000
 FR_ID='firered-stock.1.0'; GG_ID='ghost-grey.1.0.5'; RR_ID='radical-red.4.1'; HNS_ID='heart-soul.2.0.6'
@@ -24,7 +25,7 @@ PROFILES={
 # Explicit item identity reviews, never inferred from equal IDs/names. Each
 # tuple is (native slot, native hold effect, native hold parameter).
 HELD_IDENTITIES={
-    FR_ID:{186:('CHOICE_BAND',29,0),200:('LEFTOVERS',43,10),219:('SHELL_BELL',62,8)},
+    FR_ID:{186:('CHOICE_BAND',29,0),197:('LUCKY_EGG',40,0),200:('LEFTOVERS',43,10),219:('SHELL_BELL',62,8)},
     GG_ID:{186:('CHOICE_BAND',29,0)},
     RR_ID:{186:('CHOICE_BAND',29,0),200:('LEFTOVERS',43,10),219:('SHELL_BELL',62,8)},
     HNS_ID:{442:('CHOICE_BAND',29,0),472:('LEFTOVERS',41,10),473:('SHELL_BELL',44,8)},
@@ -33,7 +34,7 @@ HELD_IDENTITIES={
     OD_ID:{186:('CHOICE_BAND',29,0),200:('LEFTOVERS',43,10),219:('SHELL_BELL',62,8)},
 }
 REVIEWED_DESC={
-    FR_ID:{186: 'b870145f960a51e2543034217c874c1ee7e7b183f18367984553abeb1bded997', 200: '144185a0cc2143134bff8514bcff0f0d3a6615f9a224f9f21008da7798015874', 219: '2e82bcc85cd478cbd6f5a25471fdcc65e333585c0a4fa5c5b13d87f11d4598e0'},
+    FR_ID:{186: 'b870145f960a51e2543034217c874c1ee7e7b183f18367984553abeb1bded997', 197: FR_LUCKY_DESC, 200: '144185a0cc2143134bff8514bcff0f0d3a6615f9a224f9f21008da7798015874', 219: '2e82bcc85cd478cbd6f5a25471fdcc65e333585c0a4fa5c5b13d87f11d4598e0'},
     GG_ID:{186: 'e99d5a1dd226cee683e6843972e1bd87cb94a9bcc3535c0a1c4b76a9c082dc17'},
     RR_ID:{186: 'a05de5aa9fb6b8534b57e13f2c74b35500ed4ae0cf4cd8539030e37bb61eca8e', 200: 'ca75d6c9ed0d9eec245bc7f9344d329999b22dc3b25e12707ec2f056ee713d29', 219: '38f0cea9a28fade63054fa0779991f6f2915a71490d67bcd083d2ad726b86f33'},
     HNS_ID:{442: '636ee72f334beae0ea5d4c6b970f7ebd201915834b18a75479905ba0c8fffca0', 472: 'bbf70f79aadd2933fb765e2e709823f2c18139a4b368248ac5c790a6389a7de8', 473: '9a9ae485902c737e07d9f32a24dd7e38dead57a144f60dba2acf29ebb616ac64'},
@@ -191,8 +192,11 @@ def extract(rom,origin,packed):
             graphics_status='native-static-palette-unresolved' if unresolved_palette_pointer else ('native-static' if gfx else 'native-dynamic-unresolved'),
             reviewed_held_identity=identity,existing_bag_rule=existing,
             transfer_policy='existing-reviewed-bag-rule-only' if existing and not existing['regional_local'] else 'origin-local',mechanics='origin-native-unmapped')
+        if origin==FR_ID and i==197:
+            d['native_behavior_review']=review_firered_lucky_egg(rom)
         pages[cid+'.definition.json']=packed(d)
         n+=1;held_count+=bool(hold)
     return pages,dict(origin=origin,sha256=sha,items=n,excluded=excluded,held_effect_records=held_count,
         reviewed_held_identities=identities,existing_bag_rules=rule_count,dynamic_icons_unresolved=dynamic,unresolved_static_palettes=palette_pending,
         native_declared_id_mismatches=id_mismatch,pointer_names=pointer_names,native_machine_move_records=len(machine_moves),runtime_bindings=0)
+
