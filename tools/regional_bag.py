@@ -16,6 +16,11 @@ def partition(profile, slots):
             raise ValueError('Malformed or duplicate native slot')
         seen.add(item)
         rule=profile.native.get(item)
+        # A verified native key pocket is progression custody. A mistaken
+        # shared catalogue rule must not merge it into the worldwide bag.
+        # Other pockets may legitimately carry regional machines or objects.
+        if pocket in ('key', 'keys') and rule is not None and not rule.local:
+            raise ValueError('Shared item rule conflicts with native key pocket')
         if rule is None or rule.local:
             local.append((pocket,item,count))
         else:
@@ -115,3 +120,4 @@ def project_pocket(before, reviewed_ids, wanted_rows, *, compact_shared=False):
             row for row in before if row[0] and row[0] not in reviewed_ids]:
         raise ValueError('Native projection changed regional custody or order')
     return tuple(rows)
+
