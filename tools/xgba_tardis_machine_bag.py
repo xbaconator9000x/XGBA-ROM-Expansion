@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import argparse
 import json
+from hashlib import sha256
 
 PROFILE_PATH = Path(__file__).resolve().parents[1] / "semantic-snapshots/curated/xgba_tardis_machine_profiles.json"
 MAX_QTY = 65535  # Reference ledger, not a claim about native pocket capacity.
@@ -93,12 +94,43 @@ class Profile:
         return {r.key: r for r in self.rules if not r.local}
 
 
-def load_profiles(path=PROFILE_PATH):
+# R165 actual native original H&S 2.0.6 Save/cold witness conflicts with the
+# source-derived pin for TM17 Protect. Do not assume the compiled policy of
+# another TM or a modified runtime from this isolated result.
+HNS_SOURCE_PIN = "167aa6d537b109bb229c231ddce4616974c4da71"
+HNS_NATIVE_TM_CART = "cdfb9e1f83f72c05cb47af40fdf5635567b1973bcb759e070ad0971f67a49191"
+HNS_PROTECT_ITEM = 598
+
+def load_profiles(path=PROFILE_PATH, *, native_hns_rom=None):
+    """Load source-reviewed identities, applying the R165 policy exception.
+
+    Until an actual mounted H&S cartridge is authenticated, Protect remains
+    regional-local: neither legacy single-use nor reusable canonical stacks
+    may be projected. Pass the exact original mounted ROM bytes (not a caller
+    asserted hash); the observed reusable behavior is then enabled for this
+    one item only. Modified builds require independent native review.
+    """
     doc = json.loads(Path(path).read_text())
     if doc["schema"] != 1:
         refuse("Unsupported profile format")
-    return {name: Profile(name, d["pin"], tuple(Rule(*r) for r in d["rules"]))
-            for name, d in doc["profiles"].items()}
+    profiles = {name: Profile(name, d["pin"], tuple(Rule(*r) for r in d["rules"]))
+                for name, d in doc["profiles"].items()}
+    hns = profiles.get("johto")
+    if native_hns_rom is not None:
+        if (not isinstance(native_hns_rom, bytes) or len(native_hns_rom) != 0x2000000
+                or sha256(native_hns_rom).hexdigest() != HNS_NATIVE_TM_CART
+                or hns is None or hns.pin != HNS_SOURCE_PIN):
+            refuse("Unreviewed H&S native TM runtime")
+    if hns is not None and hns.pin == HNS_SOURCE_PIN:
+        expect = Rule(HNS_PROTECT_ITEM, "tm:PROTECT", "single-use")
+        if hns.native.get(HNS_PROTECT_ITEM) != expect:
+            refuse("H&S TM17 source identity drift")
+        policy = Rule(HNS_PROTECT_ITEM, expect.semantic,
+                      "reusable" if native_hns_rom is not None else "local",
+                      native_hns_rom is None)
+        profiles["johto"] = Profile(hns.name, hns.pin,
+                                    tuple(policy if r == expect else r for r in hns.rules))
+    return profiles
 
 
 def _ledger(rows):
@@ -202,3 +234,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
