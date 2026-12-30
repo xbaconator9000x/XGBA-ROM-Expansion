@@ -1,0 +1,11 @@
+# R157: ordinary native primary Ghost Grey shared-bag mutation
+
+R156’s exact primary gen67 was preserved. A normal native Ghost Grey cold Continue at Viridian PC (15,11, group5/map4), then the ordinary Bag → Poké Balls → Toss → one → Yes controls changed the visible stack from ten to nine. No party move, encounter, fabricated save, or item-byte injection was performed. The field immediately after the native action still had the old Flash, as expected; actual decrypted live pocket arrays were compared directly with the later native Save. Only ordinary Save and the independently cold-verified new bank may publish the change.
+
+Native bank7→8 and exact Flash 24a95ce9d10a6de43863833ab93d61aee6a65d391b1c8bd47f16a684d0d5a55c. An incomplete bank was rejected. Cold Continue reproduced the actual nine-ball bag, exact party, complete storage, regional pockets, and unchanged Flash. Old and new native PC contents are byte-identical, including the foreign boxed Rowlet, while Spiritle, Quilava and Chikorita stay in the same party arrangement, with exact native cards.
+
+Guarded atomic publication advances primary gen67→68; owner SHA 52526628a0e67462b458c3ce7d5f99ccae9e1e0c1d8b7a39a3f44f2cfad318f9. Exact receipt pin checks, forged-cold refusal, old checkpoint replay refusal, and simulated pre-rename failure preserving the entire old owner passed. Other resident Flash mirrors are unchanged. Canonical ledger is nine single-use Poké Balls; existing origin-specific key pockets retain their quantities (H&S keys 461/874), and all Pokémon revisions/positions are unchanged.
+
+The exact existing dormant H&S and RR native Save bag projections were evaluated read-only against the nine-ball ledger. Both projected stacks are nine; existing regional pockets, complete party/storage and native save generation remain exact. Neither staged mirror was published, and this does not prove an actual trip or a destination Pokémon view: Spiritle’s newly healed R156 exact view remains Ghost-only until separately reviewed. Nothing is silently resurrected from an inactive mirror.
+
+No raw ROM, private saves, copyrighted assets or audio are published. Private native receipts and owner checkpoints are retained separately. This is an additional native ordinary bag mutation in the already verified continuous primary campaign, not broad seven-world bag or item support.
