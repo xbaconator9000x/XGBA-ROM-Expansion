@@ -35,3 +35,46 @@ def review_firered_lucky_egg(rom):
         observed_context="one eligible original-trainer Bulbasaur defeats level-5 rival Charmander",
         xp_control=69,xp_held=103,observed_bonus_numerator=3,observed_bonus_denominator=2,
         held_item_retained=True,destination_behavior="native-unmapped",transfer_policy="origin-local")
+
+HNS_ORIGIN="heart-soul.2.0.6"
+HNS_CART="cdfb9e1f83f72c05cb47af40fdf5635567b1973bcb759e070ad0971f67a49191"
+HNS_LUCKY_EGG=470
+HNS_LUCKY_ROW="bda4f687e1a5e2da0b39a2406ae220dd200178e1c3c5f77f424861cd1c18473f"
+HNS_LUCKY_DESC="cdc329efe2c36e309a466554607ca763bb8a41fcf924ec04580f9427a7f8e383"
+HNS_PRETTY_FEATHER=156
+HNS_PRETTY_FEATHER_ROW="3354b59efecd582f528ccf02d8dff723b9ed69df81f5ad78071ad4ccfe7be3e1"
+
+def review_hns_lucky_egg(rom):
+    """Exact original H&S 2.0.6 native matched wild encounter witness only."""
+    if not isinstance(rom,bytes) or len(rom)!=0x2000000 or sha256(rom).hexdigest()!=HNS_CART:
+        raise ValueError("Exact original H&S held-effect donor required")
+    base=0x78efc0
+    if struct.unpack_from("<I",rom,0x1c8)[0]!=0x08000000+base:
+        raise ValueError("H&S native held-effect registry drift")
+    row=rom[base+44*HNS_LUCKY_EGG:base+44*(HNS_LUCKY_EGG+1)]
+    other=rom[base+44*HNS_PRETTY_FEATHER:base+44*(HNS_PRETTY_FEATHER+1)]
+    if (sha256(row).hexdigest()!=HNS_LUCKY_ROW or tuple(row[28:30])!=(39,0)
+            or row[30]&3 or sha256(other).hexdigest()!=HNS_PRETTY_FEATHER_ROW
+            or tuple(other[28:30])!=(0,0)):
+        raise ValueError("H&S Lucky Egg or excluded ID156 identity drift")
+    def native_text(ptr):
+        start=ptr-0x08000000
+        if not 0<=start<len(rom):raise ValueError("H&S native item text pointer")
+        end=rom.find(b"\xff",start,min(start+512,len(rom)))
+        if end<start:raise ValueError("H&S native item text terminator")
+        return rom[start:end+1]
+    desc=native_text(struct.unpack_from("<I",row,12)[0])
+    # Explicit native uppercase name and disjoint alternate row. The exact
+    # donor's ID156 is PRETTY FEATHER, not Lucky Egg.
+    def name(r):
+        return ''.join(chr(65+v-0xbb) if 0xbb<=v<=0xd4 else ' ' if v==0 else '?' for v in native_text(struct.unpack_from("<I",r,20)[0])[:-1])
+    if (sha256(desc).hexdigest()!=HNS_LUCKY_DESC or name(row)!="LUCKY EGG"
+            or name(other)!="PRETTY FEATHER"):
+        raise ValueError("H&S native held-effect name/description drift")
+    return dict(origin=HNS_ORIGIN,origin_sha256=HNS_CART,native_item_id=HNS_LUCKY_EGG,
+        identity="held:LUCKY_EGG",native_hold_effect=39,native_hold_parameter=0,
+        record_sha256=HNS_LUCKY_ROW,description_sha256=HNS_LUCKY_DESC,
+        evidence="R168-independent-native-wild-battle-save-cold-pair",
+        observed_context="one eligible original-trainer level-5 Cyndaquil defeats a naturally encountered level-2 Route29 Hoothoot",
+        xp_control=14,xp_held=21,observed_bonus_numerator=3,observed_bonus_denominator=2,
+        held_item_retained=True,destination_behavior="native-unmapped",transfer_policy="origin-local")

@@ -31,6 +31,22 @@ class SharedItems(unittest.TestCase):
         self.assertTrue(d['native_behavior_review']['held_item_retained'])
         self.assertNotIn('native_behavior_review',json.loads(pages[FR_ID+'.item.00c8.definition.json']))
 
+    @unittest.skipUnless(os.getenv('XGBA_R164_NATIVE_BUNDLE'),'exact original H&S donor required')
+    def test_native_hns_lucky_egg_origin_only(self):
+        with zipfile.ZipFile(os.environ['XGBA_R164_NATIVE_BUNDLE']) as z:
+            hns=z.read('campaigns/heart-soul.gba')
+        pages,audit=extract(hns,HNS_ID,packed)
+        self.assertEqual((audit['items'],audit['reviewed_held_identities']),(898,4))
+        d=json.loads(pages[HNS_ID+'.item.01d6.definition.json'])
+        self.assertEqual(d['reviewed_held_identity']['key'],'held:LUCKY_EGG')
+        self.assertEqual(d['transfer_policy'],'origin-local')
+        self.assertIsNone(d['existing_bag_rule'])
+        self.assertEqual(d['native_behavior_review']['destination_behavior'],'native-unmapped')
+        self.assertEqual((d['native_behavior_review']['xp_control'],d['native_behavior_review']['xp_held']),(14,21))
+        pretty=json.loads(pages[HNS_ID+'.item.009c.definition.json'])
+        self.assertIsNone(pretty['reviewed_held_identity'])
+        self.assertNotIn('native_behavior_review',pretty)
+
     @unittest.skipUnless(all(os.getenv(v) for v in INPUTS),'exact eight owned donors required')
     def test_eight_origin_union_with_items(self):
         fr,gg,hs,mono,rr,ub,ee,od=(Path(os.environ[v]).read_bytes() for v in INPUTS)
@@ -46,7 +62,7 @@ class SharedItems(unittest.TestCase):
             counts={d['origin']:(d['items'],d['held_effect_records'],d['reviewed_held_identities'],
                    d['existing_bag_rules'],d['dynamic_icons_unresolved']) for d in audit['item_origins']}
             self.assertEqual(counts,{FR_ID:(307,70,4,153,0),GG_ID:(315,78,1,0,0),
-                RR_ID:(748,340,3,0,0),HNS_ID:(898,368,3,220,108),EE_ID:(873,366,3,177,108),UB_ID:(723,308,2,1,0),OD_ID:(349,90,3,3,0)})
+                RR_ID:(748,340,3,0,0),HNS_ID:(898,368,4,220,108),EE_ID:(873,366,3,177,108),UB_ID:(723,308,2,1,0),OD_ID:(349,90,3,3,0)})
             m=load(p);read=lambda k:b''.join(iter_resource_chunks(m,k,4096))
             defs=[json.loads(read(k)) for k in m.resources if '.item.' in k and k.endswith('.definition.json')]
             self.assertEqual(len(defs),4213)
