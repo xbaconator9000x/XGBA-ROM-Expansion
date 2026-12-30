@@ -106,3 +106,34 @@ def review_firered_oran_berry(rom):
         observed_context="native level-5 Bulbasaur against rival level-5 Charmander; isolated synthetic held item fixture",
         hp_before=10,hp_after=20,hp_max=21,hp_restored=10,
         held_item_retained=False,destination_behavior="native-unmapped",transfer_policy="origin-local")
+
+HNS_ORAN_BERRY=520
+HNS_ORAN_ROW="2526d38f61cc48e73517499e54b26038419268cb639bc3ec2ececd9adbf07fdb"
+HNS_ORAN_DESC="cd9a32463106dd4c71bf10bfdd39deef5eb72f737b6fe91cb2efdfffe625c84f"
+
+def review_hns_oran_berry(rom):
+    """Exact native original H&S held consumption, not a transfer adapter."""
+    if not isinstance(rom,bytes) or len(rom)!=0x2000000 or sha256(rom).hexdigest()!=HNS_CART:
+        raise ValueError("Exact original H&S held-effect donor required")
+    base=0x78efc0
+    if struct.unpack_from('<I',rom,0x1c8)[0]!=0x08000000+base:
+        raise ValueError("H&S native held-effect registry drift")
+    row=rom[base+44*HNS_ORAN_BERRY:base+44*(HNS_ORAN_BERRY+1)]
+    if (sha256(row).hexdigest()!=HNS_ORAN_ROW or tuple(row[28:30])!=(1,10) or row[30]&3):
+        raise ValueError("H&S native Oran Berry identity drift")
+    def native_text(ptr):
+        start=ptr-0x08000000
+        if not 0<=start<len(rom):raise ValueError("H&S native item text pointer")
+        end=rom.find(b'\xff',start,min(start+512,len(rom)))
+        if end<start:raise ValueError("H&S native item text terminator")
+        return rom[start:end+1]
+    desc=native_text(struct.unpack_from('<I',row,12)[0]);name=native_text(struct.unpack_from('<I',row,20)[0])
+    if (sha256(desc).hexdigest()!=HNS_ORAN_DESC or ''.join(chr(65+v-0xbb) if 0xbb<=v<=0xd4 else ' ' if v==0 else '?' for v in name[:-1])!='ORAN BERRY'):
+        raise ValueError("H&S native Oran Berry description/name drift")
+    return dict(origin=HNS_ORIGIN,origin_sha256=HNS_CART,native_item_id=HNS_ORAN_BERRY,
+        identity='held:ORAN_BERRY',native_hold_effect=1,native_hold_parameter=10,
+        record_sha256=HNS_ORAN_ROW,description_sha256=HNS_ORAN_DESC,
+        evidence='R170-native-held-consumption-save-cold',
+        observed_context='native level-5 Cyndaquil against naturally encountered level-2 Route29 Hoothoot; isolated synthetic held item fixture',
+        hp_before=10,hp_after=20,hp_max=20,hp_restored=10,
+        held_item_retained=False,destination_behavior='native-unmapped',transfer_policy='origin-local')

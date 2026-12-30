@@ -9,7 +9,7 @@ from xgba_shared_dex_unbound import SHA as UB_SHA, ORIGIN as UB_ID
 from xgba_shared_dex_odyssey import OD_ROM_SHA, ORIGIN as OD_ID
 from xgba_tardis_odyssey_machine import validate_rom as validate_odyssey
 from xgba_tardis_machine_bag import load_profiles
-from xgba_native_held_effects import review_firered_lucky_egg, FR_LUCKY_DESC, review_hns_lucky_egg, HNS_LUCKY_DESC, review_firered_oran_berry, FR_ORAN_DESC
+from xgba_native_held_effects import review_firered_lucky_egg, FR_LUCKY_DESC, review_hns_lucky_egg, HNS_LUCKY_DESC, review_firered_oran_berry, FR_ORAN_DESC, review_hns_oran_berry, HNS_ORAN_DESC
 
 BASE=0x08000000
 FR_ID='firered-stock.1.0'; GG_ID='ghost-grey.1.0.5'; RR_ID='radical-red.4.1'; HNS_ID='heart-soul.2.0.6'
@@ -28,7 +28,7 @@ HELD_IDENTITIES={
     FR_ID:{139:('ORAN_BERRY',1,10),186:('CHOICE_BAND',29,0),197:('LUCKY_EGG',40,0),200:('LEFTOVERS',43,10),219:('SHELL_BELL',62,8)},
     GG_ID:{186:('CHOICE_BAND',29,0)},
     RR_ID:{186:('CHOICE_BAND',29,0),200:('LEFTOVERS',43,10),219:('SHELL_BELL',62,8)},
-    HNS_ID:{442:('CHOICE_BAND',29,0),470:('LUCKY_EGG',39,0),472:('LEFTOVERS',41,10),473:('SHELL_BELL',44,8)},
+    HNS_ID:{442:('CHOICE_BAND',29,0),470:('LUCKY_EGG',39,0),472:('LEFTOVERS',41,10),473:('SHELL_BELL',44,8),520:('ORAN_BERRY',1,10)},
     EE_ID:{442:('CHOICE_BAND',25,0),472:('LEFTOVERS',37,10),473:('SHELL_BELL',40,8)},
     UB_ID:{200:('LEFTOVERS',43,10),219:('SHELL_BELL',62,8)},
     OD_ID:{186:('CHOICE_BAND',29,0),200:('LEFTOVERS',43,10),219:('SHELL_BELL',62,8)},
@@ -37,7 +37,7 @@ REVIEWED_DESC={
     FR_ID:{139: FR_ORAN_DESC, 186: 'b870145f960a51e2543034217c874c1ee7e7b183f18367984553abeb1bded997', 197: FR_LUCKY_DESC, 200: '144185a0cc2143134bff8514bcff0f0d3a6615f9a224f9f21008da7798015874', 219: '2e82bcc85cd478cbd6f5a25471fdcc65e333585c0a4fa5c5b13d87f11d4598e0'},
     GG_ID:{186: 'e99d5a1dd226cee683e6843972e1bd87cb94a9bcc3535c0a1c4b76a9c082dc17'},
     RR_ID:{186: 'a05de5aa9fb6b8534b57e13f2c74b35500ed4ae0cf4cd8539030e37bb61eca8e', 200: 'ca75d6c9ed0d9eec245bc7f9344d329999b22dc3b25e12707ec2f056ee713d29', 219: '38f0cea9a28fade63054fa0779991f6f2915a71490d67bcd083d2ad726b86f33'},
-    HNS_ID:{442: '636ee72f334beae0ea5d4c6b970f7ebd201915834b18a75479905ba0c8fffca0', 470: HNS_LUCKY_DESC, 472: 'bbf70f79aadd2933fb765e2e709823f2c18139a4b368248ac5c790a6389a7de8', 473: '9a9ae485902c737e07d9f32a24dd7e38dead57a144f60dba2acf29ebb616ac64'},
+    HNS_ID:{442: '636ee72f334beae0ea5d4c6b970f7ebd201915834b18a75479905ba0c8fffca0', 470: HNS_LUCKY_DESC, 472: 'bbf70f79aadd2933fb765e2e709823f2c18139a4b368248ac5c790a6389a7de8', 473: '9a9ae485902c737e07d9f32a24dd7e38dead57a144f60dba2acf29ebb616ac64', 520:HNS_ORAN_DESC},
     EE_ID:{442:'8a5dc965b98887026c090196ace99c91f8edde1bfbd21c87bd88550e04a242fd',472:'f46ae52893e943f3e564b36726bf77f4c23102f2f838f462bc40b1caa1a4825a',473:'1661476df3d9f0816b0ef0240dc41397e19ff41e7b2109a3565f389648f3caa7'},
     UB_ID:{200:'ca75d6c9ed0d9eec245bc7f9344d329999b22dc3b25e12707ec2f056ee713d29',219:'38f0cea9a28fade63054fa0779991f6f2915a71490d67bcd083d2ad726b86f33'},
     OD_ID:{186:'17bf86e6b7281223e944a99c038acc65b18ae09b687984546c2b6704a21efc75',200:'ca75d6c9ed0d9eec245bc7f9344d329999b22dc3b25e12707ec2f056ee713d29',219:'38f0cea9a28fade63054fa0779991f6f2915a71490d67bcd083d2ad726b86f33'},
@@ -196,6 +196,8 @@ def extract(rom,origin,packed):
             d['native_behavior_review']=review_firered_oran_berry(rom)
         elif origin==FR_ID and i==197:
             d['native_behavior_review']=review_firered_lucky_egg(rom)
+        elif origin==HNS_ID and i==520:
+            d['native_behavior_review']=review_hns_oran_berry(rom)
         elif origin==HNS_ID and i==470:
             d['native_behavior_review']=review_hns_lucky_egg(rom)
         pages[cid+'.definition.json']=packed(d)
