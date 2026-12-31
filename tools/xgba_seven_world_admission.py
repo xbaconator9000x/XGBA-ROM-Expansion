@@ -77,8 +77,12 @@ def native_read(c,donor,flash):
         from xgba_general_ee_inventory import read_ee
         n=read_ee(donor,flash).pc;return n.generation,n.sections,n.party,n.boxed,n.storage
     if c.read_kind=='ub':
-        ub_validate(donor);g,sec=ub_banks(flash);r=ub_roster(flash);st=ub_storage(flash,sec)
-        return g,sec,r.party,tuple((i,x) for i,x in enumerate(r.boxes) if any(x)),st
+        # The prior Cyndaquil-only witness is not the native ABI contract.
+        # Read the same independently validated full native packed profile
+        # as the generic guest planner; this does not grant a View/binding.
+        from xgba_general_ub_od_codec import read as read_other
+        n=read_other('unbound',donor,flash);sec=dict(n.banks);st=ub_storage(flash,sec)
+        return n.generation,sec,n.party,tuple((i,x) for i,x in enumerate(n.boxes) if any(x)),st
     p=(hns_fr()['heart-soul'] if c.read_kind=='hns' else hns_fr()['fire-red'] if c.read_kind=='fr' else
        gg_rr()[c.world] if c.read_kind in ('gg','rr') else ee_profile() if c.read_kind=='ee' else od_profile())
     if c.read_kind in ('fr','ee'):p=replace(p,allow_empty_seed=True)
