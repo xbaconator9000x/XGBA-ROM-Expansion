@@ -60,7 +60,67 @@ static bool xgl_rows(const uint8_t*a,const uint8_t*b,unsigned n,unsigned key,con
   if(memcmp(a+4*i,b+4*j,4))return false;i++;j++;
  }
 }
+/* Exact prepared EE has a different native layout, encrypted bag key,
+ * repeated physical shared stacks up to 999 and preserved fusion storage.
+ * Keep policy pins independent of Python candidate construction. */
+static bool xgl_ee_shared(unsigned p,unsigned id){
+ if(p==0)return (id>=28&&id<=34)||(id>=43&&id<=52)||(id>=114&&id<=116)||(id>=211&&id<=214)||id==216||id==217;
+ if(p==2)return id>=1&&id<=4;
+ if(p==3)return id>=582&&id<=631;
+ if(p==4)return id>=514&&id<=523;
+ return false;
+}
+static bool xgl_ee_rows(const uint8_t*a,const uint8_t*b,unsigned n,unsigned key,unsigned pocket){
+ unsigned i=0,j=0;
+ for(unsigned k=0;k<n;k++){
+  unsigned x=rd16(a+4*k),y=rd16(b+4*k),qx=rd16(a+4*k+2)^key,qy=rd16(b+4*k+2)^key;
+  if((!x)!=(!qx)||(!y)!=(!qy)||qx>999||qy>999||(pocket==1&&(qx>1||qy>1)))return false;
+  if(pocket==1)for(unsigned z=0;z<k;z++)if((x&&rd16(a+4*z)==x)||(y&&rd16(b+4*z)==y))return false;
+ }
+ for(;;){
+  while(i<n&&(!rd16(a+4*i)||xgl_ee_shared(pocket,rd16(a+4*i))))i++;
+  while(j<n&&(!rd16(b+4*j)||xgl_ee_shared(pocket,rd16(b+4*j))))j++;
+  if(i==n||j==n)return i==n&&j==n;
+  if(memcmp(a+4*i,b+4*j,4))return false;i++;j++;
+ }
+}
+static bool xgl_ee_guard(const uint8_t*a,const uint8_t*b,size_t n){
+ static const unsigned l[14]={3884,3968,3968,3968,3664,3968,3968,3968,3968,3968,3968,3968,3968,2400};
+ if(n!=XGL_N||memcmp(a+XGL_EW,b+XGL_EW,XGL_IW)||memcmp(a+XGL_FA+XGL_FLASH,b+XGL_FA+XGL_FLASH,240u*160u*3u))return false;
+ if(rd32(a+XGL_EW+0x66d0)!=0x08191119u||rd32(a+XGL_EW+0x66d4)!=0x08193c89u)return false;
+ const uint8_t*f=a+XGL_FA,*g=b+XGL_FA;unsigned as[14],bs[14],ag,bg;
+ if(!xgl_bank(f,l,0x08012025u,as,&ag)||!xgl_bank(g,l,0x08012025u,bs,&bg)||ag!=bg||memcmp(as,bs,sizeof as))return false;
+ const uint8_t*ap=f+as[1]+0x234,*bp=g+bs[1]+0x234;if(rd32(ap)<1||rd32(ap)>6||rd32(bp)<1||rd32(bp)>6)return false;
+ unsigned s1=rd32(a+XGL_EW+0x51d4),s2=rd32(a+XGL_EW+0x51d0),pc=rd32(a+XGL_EW+0x51d8);
+ if(!xgl_span(s1,0x848)||!xgl_span(s2,0xae)||!xgl_span(pc,34144))return false;
+ uint8_t*rm=calloc(XGL_EW,1),*fm=calloc(XGL_FLASH,1),*pa=malloc(34144),*pb=malloc(34144);bool ok=false;
+ if(!rm||!fm||!pa||!pb)goto done;
+ if(!xgl_mirror(a,b,rm,s1+0x234,ap,bp,604)||!xgl_mirror(a,b,rm,0x02031b54,ap,bp,1)||!xgl_mirror(a,b,rm,0x02031b64,ap+4,bp+4,600))goto done;
+ memset(fm+as[1]+0x234,1,604);
+ unsigned cursor=0,end=33604;
+ for(unsigned i=5;i<14;i++){memcpy(pa+cursor,f+as[i],l[i]);memcpy(pb+cursor,g+bs[i],l[i]);unsigned lo=cursor<4?4:cursor,hi=cursor+l[i]<end?cursor+l[i]:end;if(lo<hi)memset(fm+as[i]+lo-cursor,1,hi-lo);cursor+=l[i];}
+ if(cursor!=34144||memcmp(pa,pb,4)||memcmp(pa+end,pb+end,34144-end)||!xgl_mirror(a,b,rm,pc,pa,pb,34144))goto done;
+ const unsigned pockets[5][3]={{0x560,30,0},{0x5d8,30,4},{0x650,16,1},{0x690,64,2},{0x790,46,3}};
+ unsigned key=rd16(f+as[0]+0xac),live=rd16(a+s2-0x02000000u+0xac);
+ if(key!=rd16(g+bs[0]+0xac))goto done;
+ for(unsigned i=0;i<5;i++){
+  unsigned off=pockets[i][0],count=pockets[i][1],pid=pockets[i][2],bytes=count*4,addr=s1+off;
+  if(rd32(a+0x6b84+8*pid)!=addr||a[0x6b88+8*pid]!=count)goto done;
+  const uint8_t*o=f+as[1]+off,*q=g+bs[1]+off;uint8_t lo[256],ln[256];
+  if(bytes>sizeof lo||!xgl_ee_rows(o,q,count,key,i))goto done;
+  memcpy(lo,o,bytes);memcpy(ln,q,bytes);
+  for(unsigned j=0;j<count;j++){unsigned x=rd16(o+4*j+2)^key^live,y=rd16(q+4*j+2)^key^live;lo[4*j+2]=x;lo[4*j+3]=x>>8;ln[4*j+2]=y;ln[4*j+3]=y>>8;}
+  if(!xgl_mirror(a,b,rm,addr,lo,ln,bytes))goto done;
+  memset(fm+as[1]+off,1,bytes);
+ }
+ for(unsigned i=0;i<14;i++)fm[as[i]+0xff6]=fm[as[i]+0xff7]=1;
+ for(unsigned i=0;i<XGL_EW;i++)if(a[i]!=b[i]&&!rm[i])goto done;
+ for(unsigned i=0;i<XGL_FLASH;i++)if(f[i]!=g[i]&&!fm[i])goto done;
+ ok=true;
+done:free(rm);free(fm);free(pa);free(pb);return ok;
+}
 static bool xgl_guard(unsigned world,const uint8_t*a,const uint8_t*b,size_t n){
+ if(world==2)return xgl_ee_guard(a,b,n);
  if(n!=XGL_N||(world!=1&&world!=4&&world!=5)||memcmp(a+XGL_EW,b+XGL_EW,XGL_IW)||memcmp(a+XGL_FA+XGL_FLASH,b+XGL_FA+XGL_FLASH,240u*160u*3u))return false;
  if(rd32(a+XGL_EW+0x30f0)!=0x08056535u||rd32(a+XGL_EW+0x30f4)!=0x080565b5u)return false;
  const unsigned*l=world==4?xgl_ub:world==5?xgl_od:xgl_regular;unsigned sig=world==4?0x01121999:0x08012025;

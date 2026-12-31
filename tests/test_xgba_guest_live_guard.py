@@ -37,6 +37,15 @@ class GuestLiveGuard(unittest.TestCase):
                     # Exact existing native local key row, quantity changed.
                     for j,v in enumerate(struct.pack('<HH',364,2)):flash[ext[off+j]]=v
                     struct.pack_into('<HH',bad,0x0203c228-BASE,364,2)
+                elif world=='emerald':
+                    from xgba_general_ee_inventory import EE_LAYOUT,read_ee
+                    n=read_ee(Path(donor).read_bytes(),f);sec=n.pc.sections
+                    sb2,sb1=struct.unpack_from('<II',b,RAM+0x51d0)
+                    sk=struct.unpack_from('<H',f,sec[0]+0xac)[0];lk=struct.unpack_from('<H',b,sb2-BASE+0xac)[0]
+                    off=sec[1]+0x5d8;oldid,oldq=struct.unpack_from('<HH',flash,off)
+                    self.assertEqual((oldid,oldq^sk),(709,1))
+                    struct.pack_into('<HH',flash,off,oldid,2^sk);struct.pack_into('<HH',bad,sb1-BASE+0x5d8,oldid,2^lk)
+                    struct.pack_into('<H',flash,sec[1]+0xff6,checksum(flash[sec[1]:sec[1]+EE_LAYOUT[1][1]]))
                 else:
                     _,sec=od_banks(f);struct.pack_into('<HH',flash,sec[13]+0x7fc,364,2);ptr=struct.unpack_from('<I',b,0x39894)[0];struct.pack_into('<HH',bad,ptr-BASE,364,2)
                 bad[RAM+IWRAM:RAM+IWRAM+FLASH]=flash
