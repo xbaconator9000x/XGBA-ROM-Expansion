@@ -1,0 +1,7 @@
+# R192: Four diagnostic fixture source preflight
+
+Exact local source/cartridge table verification found 72 unique same-name candidates across seven carts, then 37 with a straightforward damaging move in every verified local level-up table by level 45. Native rows retain exact IDs (including Ghost Grey’s shuffled species), ability slots, base stats, learnset selection, PP, power and record hashes; identical names do not yet authorise general game semantics or record conversions.
+
+Generated four distinct visit-order specifications with 56 distinct Pokémon names and PIDs: six rotating origin-marked transit party specs, a seventh transit origin in the shared box, and seven separate native-local box probes per arrangement. Actual origin-native-only Ghost examples are not substituted into other worlds. The preflight proves deterministic output and rejects a modified cartridge. Each scenario carries scoped HM/key/bag probes and requires native phonebox, battle, item use, deposit/withdraw, interaction, ordinary Save and cold Continue.
+
+This source branch does not generate saves yet. No record has been added to a primary save or registered as a verified portable binding solely on this preflight. Next: author isolated diagnostic native record projections, check returned stats/identity/OT/PP with cold Continue and native use, then integrate actual live owner transaction routes. The R185 frozen save set remains unchanged.
