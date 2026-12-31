@@ -1,0 +1,5 @@
+# R189: Native Oldale PC withdrawal
+
+Cold-continued the exact ordinarily saved R188 Emerald guest. Completed May’s introduction and Birch’s rescue with real controller inputs, fought native wild encounters, and walked to Oldale’s Pokémon Centre. No map warp, flag edits, or runtime game rewrites were used. Withdrew the transferred Cyndaquil from displayed Box 2, slot 20 (linear 49 zero-based) into party slot 3. PID and OT preserved; the only 80-byte native record changes were Scratch PP 32→35 and checksum. All five regional bag pockets are exact. Ordinary Save advanced bank 2→3, and independent native Continue reloaded Oldale at the PC with complete exact saved Flash.
+
+Evidence exposed one wider admission issue: the native cold loader clears only offset 30 (level cache) in each inactive party RAM slot. Ordinary native Flash had 10 in those locations; active cards, full storage, all pockets and exact Flash remain identical. Current joined guard refuses that image; this checkpoint documents it without granting access or changing the guard. This is not four mixed fixtures or general seven-world ownership. Sealed primary owner unchanged.
