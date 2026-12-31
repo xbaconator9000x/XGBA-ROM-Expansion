@@ -1,0 +1,56 @@
+"""Version-specific paused native guest projection candidate.
+Complete snapshots, no native writes here. The independent C host guard
+must validate the same byte domains and perform exact stage/rollback.
+"""
+import struct
+from xgba_seven_world_admission import PROFILES,RAM,IWRAM,FLASH,SNAP,BASE
+from xgba_shared_pc_ledger import digest,require
+from xgba_general_fr_codec import read_fr,POCKETS as FR_POCKETS
+from xgba_tardis_fr_roster import FR_KEY_OFFSET,FR_LAYOUT
+from xgba_general_ub_od_codec import read as read_other
+import xgba_tardis_unbound_bag_witness as ub
+import xgba_tardis_odyssey_machine as od
+
+# Existing version boundary only. Runtime identity is supplied by exact owner
+# registry; actual guest core must be paused and authenticate its own cart.
+def _native(world,donor,raw):
+    if world=='firered':
+        n=read_fr(donor,raw);p=n.snapshot
+        return n.generation,p.sections,p.party,p.storage,n.pockets,FR_LAYOUT,80
+    n=read_other(world,donor,raw);sec=dict(n.banks);layout=ub.LAYOUT if world=='unbound' else od.LAYOUT
+    storage=b''.join(raw[sec[i]:sec[i]+layout[i][1]] for i in range(5,14))
+    return n.generation,tuple(sec[i] for i in range(14)),n.party,storage,n.pockets,layout,58 if world=='unbound' else 80
+
+def guest_plan(world,donor,runtime,before,after_flash,*,expected_before_sha,expected_after_sha):
+    c=PROFILES[world];require(world in ('firered','unbound','odyssey') and digest(donor)==c.donor_sha and digest(runtime)==c.runtime_sha,'unreviewed guest ABI')
+    require(len(before)==SNAP and len(after_flash)==FLASH and digest(before)==expected_before_sha and digest(after_flash)==expected_after_sha,'stale guest complete snapshot')
+    old_flash=before[RAM+IWRAM:RAM+IWRAM+FLASH];a=_native(world,donor,old_flash);b=_native(world,donor,after_flash)
+    ga,sa,pa,sta,ba,layout,width=a;gb,sb,pb,stb,bb,layout2,width2=b
+    require(ga==gb and sa==sb and layout==layout2 and width==width2,'guest native bank changed')
+    require(1<=len(pa)<=6 and 1<=len(pb)<=6,'first arrival requires reviewed separate bridge')
+    require(sta[:4]==stb[:4] and sta[4+420*width:]==stb[4+420*width:],'native guest PC metadata changed')
+    # Validate all domains, no guessed pointers; immutable IWRAM/LCD preserved.
+    out=bytearray(before);spans=[]
+    def mirror(addr,old,new):
+        at=addr-BASE;require(len(old)==len(new) and 0<=at<=RAM-len(old) and before[at:at+len(old)]==old,'guest live alias differs')
+        require(all(at+len(old)<=x or at>=y for x,y in spans),'overlapping live alias')
+        spans.append((at,at+len(old)));out[at:at+len(old)]=new
+    sb1,sb2,pc=struct.unpack_from('<III',before,RAM+0x5008)
+    require(struct.unpack_from('<II',before,RAM+0x30f0)==(0x08056535,0x080565b5),'native guest safe field callbacks required')
+    aa=old_flash[sa[1]+0x34:sa[1]+0x38+600];ab=after_flash[sb[1]+0x34:sb[1]+0x38+600]
+    mirror(sb1+0x34,aa,ab);mirror(BASE+c.party_count_ram,aa[:1],ab[:1]);mirror(BASE+c.party_ram,aa[4:],ab[4:]);mirror(pc,sta,stb)
+    ba,bb=dict(ba),dict(bb)
+    if world=='firered':
+        key=struct.unpack_from('<H',before,sb2-BASE+FR_KEY_OFFSET)[0]
+        for p,(off,count) in FR_POCKETS.items():
+            enc=lambda rows:b''.join(struct.pack('<HH',i,q^key) for i,q in rows)
+            mirror(sb1+off,enc(ba[p]),enc(bb[p]))
+    else:
+        if world=='unbound':pointers=tuple((addr,n) for _,addr,n in ub.POCKETS)
+        else:pointers=tuple(struct.iter_unpack('<II',before[0x3988c:0x3988c+40]))
+        for (p,rows),(addr,n) in zip(ba.items(),pointers):
+            require(len(rows)==len(bb[p])==n,'native guest expanded pocket geometry differs')
+            enc=lambda r:b''.join(struct.pack('<HH',i,q) for i,q in r)
+            mirror(addr,enc(rows),enc(bb[p]))
+    out[RAM+IWRAM:RAM+IWRAM+FLASH]=after_flash
+    return bytes(out)
