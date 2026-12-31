@@ -9,7 +9,7 @@ from xgba_shared_dex_unbound import SHA as UB_SHA, ORIGIN as UB_ID
 from xgba_shared_dex_odyssey import OD_ROM_SHA, ORIGIN as OD_ID
 from xgba_tardis_odyssey_machine import validate_rom as validate_odyssey
 from xgba_tardis_machine_bag import load_profiles
-from xgba_native_held_effects import review_firered_lucky_egg, FR_LUCKY_DESC, review_hns_lucky_egg, HNS_LUCKY_DESC, review_firered_oran_berry, FR_ORAN_DESC, review_hns_oran_berry, HNS_ORAN_DESC
+from xgba_native_held_effects import review_firered_lucky_egg, FR_LUCKY_DESC, review_hns_lucky_egg, HNS_LUCKY_DESC, review_firered_oran_berry, FR_ORAN_DESC, review_hns_oran_berry, HNS_ORAN_DESC, review_hns_leftovers
 
 BASE=0x08000000
 FR_ID='firered-stock.1.0'; GG_ID='ghost-grey.1.0.5'; RR_ID='radical-red.4.1'; HNS_ID='heart-soul.2.0.6'
@@ -196,6 +196,8 @@ def extract(rom,origin,packed):
             d['native_behavior_review']=review_firered_oran_berry(rom)
         elif origin==FR_ID and i==197:
             d['native_behavior_review']=review_firered_lucky_egg(rom)
+        elif origin==HNS_ID and i==472:
+            d['native_behavior_review']=review_hns_leftovers(rom)
         elif origin==HNS_ID and i==520:
             d['native_behavior_review']=review_hns_oran_berry(rom)
         elif origin==HNS_ID and i==470:
