@@ -1,0 +1,5 @@
+# R199: FireRed to Unbound, first mixed native pilot
+
+Built from the R198 authored test fixture (not a naturally acquired team). Use the exact private R198 cart, registry, and paired saves plus the private R199 receipt/archive. Open the native FireRed Phonebox, choose Dimension: Borrius, confirm, and step through the native arrival. The isolated test owner binds six stable party identities, verifies release of the source Blastoise 80-byte storage row and authenticates its pre-existing matching 58-byte destination mirror. It does not generate a new boxed record. No forced resets, boots, or injected host input during transfer.
+
+The two seeded Potions appeared in the destination native bag; two unsupported Poké Balls stayed in shared escrow. The native Unbound ordinary save advanced bank 1 to 2. Fresh independent native Continue exactly reloaded the staged state and verified six party identities, native box, all bag aliases and Flash data. FireRed remained frozen after its staged release. Primary owner was not modified. Native item use, battle, the remaining five worlds, and the full mixed itinerary are not proven by this pilot.
