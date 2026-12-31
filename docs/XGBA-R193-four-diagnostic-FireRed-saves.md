@@ -1,0 +1,5 @@
+# R193: Four independent native FireRed diagnostics
+
+Materialised the FireRed side of the four R192 roster specifications in individually authored test-only native saves. Each has six different encrypted party records, one rotating origin’s transit card in its PC, an additional FireRed-native local PC probe, and its original Cyndaquil keeper preserved exactly in a distinct box slot. A new test ID is authored, not a claim of catching a Pokémon in a native game. Source confirms exact species rows, selected level-up move/PP, complete experience table, proper native stat/nature calculation and original trainer data; no unsupported held item is invented.
+
+Booted each separately through native title and Continue in exact FireRed. Independent verifier reproduced the expected four full Flash images, six exact live party records, three boxed records and all bag aliases. None of the source saves, regional pockets, primary owner or repo main changed. Native field Continue is proven here, not native battles/box transactions, ordinary new Save, six other actual runtime projections or complete visit sequences. Those remain the next work.
