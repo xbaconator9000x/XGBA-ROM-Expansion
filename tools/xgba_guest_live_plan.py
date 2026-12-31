@@ -25,6 +25,27 @@ def _native(world,donor,raw):
     storage=b''.join(raw[sec[i]:sec[i]+layout[i][1]] for i in range(5,14))
     return n.generation,tuple(sec[i] for i in range(14)),n.party,storage,n.pockets,layout,58 if world=='unbound' else 80
 
+def _ee_live_party_alias(before_saved, after_saved, current, active_before, active_after):
+    """Project only the reviewed Emerald cold-load empty hpLost normalization.
+
+    LoadPlayerParty rebuilds boxed hpLost from maxHP - hp. An ordinary
+    save may carry the stale 0x000a cache on a completely empty card with
+    MAIL_NONE (0xff); the live field may legitimately hold 0. Never
+    canonicalize a real Pokémon or write back to the preserved saved bytes.
+    """
+    require(len(before_saved)==len(after_saved)==len(current)==600
+            and 1<=active_before<=6 and 1<=active_after<=6,'invalid EE party alias geometry')
+    live_old=bytearray(before_saved);live_new=bytearray(after_saved)
+    stale=bytes(30)+b"\x0a"+bytes(54)+b"\xff"+bytes(14)
+    for slot in range(active_before,6):
+        at=slot*100
+        if (before_saved[at:at+100]==stale and current[at+30]==0):
+            live_old[at+30]=0
+            if slot>=active_after and after_saved[at:at+100]==stale:
+                live_new[at+30]=0
+    require(live_old==current,'guest live alias differs')
+    return bytes(live_old),bytes(live_new)
+
 def guest_plan(world,donor,runtime,before,after_flash,*,expected_before_sha,expected_after_sha):
     c=PROFILES[world];require(world in ('firered','unbound','odyssey','emerald') and digest(donor)==c.donor_sha and digest(runtime)==c.runtime_sha,'unreviewed guest ABI')
     require(len(before)==SNAP and len(after_flash)==FLASH and digest(before)==expected_before_sha and digest(after_flash)==expected_after_sha,'stale guest complete snapshot')
@@ -44,7 +65,11 @@ def guest_plan(world,donor,runtime,before,after_flash,*,expected_before_sha,expe
         sb2,sb1,pc=struct.unpack_from('<III',before,RAM+0x51d0)
         require(struct.unpack_from('<II',before,RAM+0x66d0)==(0x08191119,0x08193c89),'exact EE native field callbacks required')
         aa=old_flash[sa[1]+COUNT:sa[1]+PARTY+600];ab=after_flash[sb[1]+COUNT:sb[1]+PARTY+600]
-        mirror(sb1+COUNT,aa,ab);mirror(BASE+c.party_count_ram,aa[:1],ab[:1]);mirror(BASE+c.party_ram,aa[4:],ab[4:]);mirror(pc,sta,stb)
+        require(int.from_bytes(aa[:4],"little")==len(pa)
+                and int.from_bytes(ab[:4],"little")==len(pb),'invalid EE saved party count')
+        lo,ln=_ee_live_party_alias(aa[4:],ab[4:],before[c.party_ram:c.party_ram+600],len(pa),len(pb))
+        mirror(sb1+COUNT,aa,ab);mirror(BASE+c.party_count_ram,aa[:1],ab[:1])
+        mirror(BASE+c.party_ram,lo,ln);mirror(pc,sta,stb)
         ba,bb=dict(ba),dict(bb)
         key=struct.unpack_from('<H',before,sb2-BASE+KEY)[0]
         for p,off,count,pid in FIELDS:

@@ -84,6 +84,28 @@ static bool xgl_ee_rows(const uint8_t*a,const uint8_t*b,unsigned n,unsigned key,
   if(memcmp(a+4*i,b+4*j,4))return false;i++;j++;
  }
 }
+/* Exact empty EE record observed after genuine Save: cached BoxPokemon
+ * hpLost=10, MAIL_NONE, all other bytes zero. Native LoadPlayerParty derives
+ * hpLost=maxHP-hp, so this inactive record can have 0 in the live alias only.
+ * Intentional native Flash and saved-block bytes remain untouched. */
+static bool xgl_ee_stale_empty(const uint8_t *p){
+ for(unsigned i=0;i<100;i++)if(p[i]!=(i==30?10:i==85?255:0))return false;
+ return true;
+}
+static bool xgl_ee_party_alias(const uint8_t*a,const uint8_t*b,uint8_t*mask,const uint8_t*ap,const uint8_t*bp){
+ const unsigned po=0x31b64,oldn=rd32(ap),newn=rd32(bp);
+ uint8_t lo[600],ln[600];
+ if(oldn<1||oldn>6||newn<1||newn>6)return false;
+ memcpy(lo,ap+4,sizeof lo);memcpy(ln,bp+4,sizeof ln);
+ for(unsigned i=oldn;i<6;i++){
+  unsigned j=i*100;
+  if(xgl_ee_stale_empty(ap+4+j)&&a[po+j+30]==0){
+   lo[j+30]=0;
+   if(i>=newn&&xgl_ee_stale_empty(bp+4+j))ln[j+30]=0;
+  }
+ }
+ return xgl_mirror(a,b,mask,0x02000000u+po,lo,ln,sizeof lo);
+}
 static bool xgl_ee_guard(const uint8_t*a,const uint8_t*b,size_t n){
  static const unsigned l[14]={3884,3968,3968,3968,3664,3968,3968,3968,3968,3968,3968,3968,3968,2400};
  if(n!=XGL_N||memcmp(a+XGL_EW,b+XGL_EW,XGL_IW)||memcmp(a+XGL_FA+XGL_FLASH,b+XGL_FA+XGL_FLASH,240u*160u*3u))return false;
@@ -95,7 +117,7 @@ static bool xgl_ee_guard(const uint8_t*a,const uint8_t*b,size_t n){
  if(!xgl_span(s1,0x848)||!xgl_span(s2,0xae)||!xgl_span(pc,34144))return false;
  uint8_t*rm=calloc(XGL_EW,1),*fm=calloc(XGL_FLASH,1),*pa=malloc(34144),*pb=malloc(34144);bool ok=false;
  if(!rm||!fm||!pa||!pb)goto done;
- if(!xgl_mirror(a,b,rm,s1+0x234,ap,bp,604)||!xgl_mirror(a,b,rm,0x02031b54,ap,bp,1)||!xgl_mirror(a,b,rm,0x02031b64,ap+4,bp+4,600))goto done;
+ if(!xgl_mirror(a,b,rm,s1+0x234,ap,bp,604)||!xgl_mirror(a,b,rm,0x02031b54,ap,bp,1)||!xgl_ee_party_alias(a,b,rm,ap,bp))goto done;
  memset(fm+as[1]+0x234,1,604);
  unsigned cursor=0,end=33604;
  for(unsigned i=5;i<14;i++){memcpy(pa+cursor,f+as[i],l[i]);memcpy(pb+cursor,g+bs[i],l[i]);unsigned lo=cursor<4?4:cursor,hi=cursor+l[i]<end?cursor+l[i]:end;if(lo<hi)memset(fm+as[i]+lo-cursor,1,hi-lo);cursor+=l[i];}

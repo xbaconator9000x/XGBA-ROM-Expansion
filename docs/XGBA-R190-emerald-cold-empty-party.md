@@ -1,0 +1,7 @@
+# R190: Emerald’s native cold-load empty slots
+
+R189’s note described offset 30 as a level cache. It is the low byte of boxed hpLost, not Pokémon level. Exact pinned Emerald LoadPlayerParty reconstructs it from maxHP minus HP when loading physical party records. The ordinary save retained hpLost=10 in the three inactive empty cards; the living core recomputed 0. Each such saved card had the exact observed fully empty shape except hpLost and MAIL_NONE at +85.
+
+The independent C guard and Python planner now preserve exactly that normalised live value only for the pinned Emerald runtime, beyond the native validated active count, in the exact reviewed empty shape. Flash and the SaveBlock mirror still keep the saved bytes. Active cards and every other byte are still compared, even for cards entering/leaving active party slots. No other worlds or owner authority changed.
+
+Both implementations verified the genuine, independently cold-continued Littleroot (pre-rescue) and Oldale (after native PC withdrawal) checkpoints. Both accepted exact no-ops and the approved two-Potion projection; rejected altered active hpLost, unknown inactive bytes, storage, bag descriptors and newest Flash bank. A fresh paused native Oldale core reproduced the previous exact snapshot, staged the non-noop candidate and rolled back with full exact readback, with IWRAM and LCD frozen. No live ownership was published. This removes a verified post-gameplay admission blocker, not a claim that all seven adapters or four broad fixtures are complete.
