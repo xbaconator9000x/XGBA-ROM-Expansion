@@ -50,7 +50,7 @@ CAPABILITIES=(
  Capability('ghost-grey','2acb9cfc6e31400a6fe254cb2f0f061e9e997849a647c39a77cd0e897b2e965c','0322c48dc6b29981edbe02f631194e4fcc194dc56ae426961888f82377157677','7cb590238181969eeb7034d3a5b120fac62d7ba39e99bd82c6dbaf13b462819d','0cc3300b696d4bee8550cd655a33d37466bab34e54b3f9d5126d36812f342233',0x24029,0x24284,0x5010,80,420,'gg','existing-scoped-owner','exact scoped native bag and PC'),
  Capability('radical-red','679d112cdfe699c2793d82c7e7999ac9dfca9e222ad5a85d4f8f1e457cd0283f','05155a60c4119d8b9705945d7235d47d736825d5426470212e233bd36ad6e232','ddb463e38512527f116013481acd16d4a5808a042e90d77276e0e1772b59ca6c','8a317168aab0cef65bbc6cd62bbcc1994b807231e01cef0930b5e9df68958d3b',0x24029,0x24284,0x5010,58,420,'rr','existing-scoped-owner','exact scoped native compressed box and bag'),
  Capability('firered','3d0c79f1627022e18765766f6cb5ea067f6b5bf7dca115552189ad65a5c3a8ac','707a5e8695e59315f98ffc245e4edb8518e2d8cb96faa47b56db2e2f3dc5429b','4cdb8445ca1fed5639f5d7ad65795c5fff1867b5d69d35747f4e7a5b5e9fe116','308844e90daa1b2093c819996fb2ec4f78c7e5b79efc848c2800af02cd40297c',0x24029,0x24284,0x5010,80,420,'fr','dormant-mount','stock 1.0 only; reviewed native first arrival, not a current shared owner'),
- Capability('emerald',EE_STOCK,'84e1fc89b84c7b079ee7722352e4a517c7e005910c6470b450f71e3389c3f750','c93b15a5c0935fc32edc86c3cd6bb002755dbb4892964849ba78edea9803cb88',None,0x35be0,0x35bf0,0x5238,80,420,'ee','blocked','exact clean Expansion donor/visual runtime not recovered; no stock substitute'),
+ Capability('emerald','ba239f1349cc4ae662aefa5d4340ac2d6b3a32945b9f988a27ece4559486723c','84e1fc89b84c7b079ee7722352e4a517c7e005910c6470b450f71e3389c3f750','c93b15a5c0935fc32edc86c3cd6bb002755dbb4892964849ba78edea9803cb88','c450c11ccdead4e802e2e9b2ddaeeffc3a3b744396b3f1fe79884e95885e54af',0x31b54,0x31b64,0x51d8,80,420,'ee','dormant-mount','exact prepared Expansion and visual runtime recovered; no old clean profile alias'),
  Capability('unbound','7aa25bbf568f7cfcf6ee1cf2e9e6ff637350b3d0705c2375cabb6baa7d9739f7','0c5f0a5d4ba6124dd580fbae0011a944a7d692990c421da5e0679bf1b2f3bea6','6dcb8fd89a20019d8b0acd9663664902e219c4e380840c99a1fee29dc66d91e4','cb9cb5709fdcc591e832e68b00f58cb98c224ec18431683f9832c0e97fe28e0a',0x24029,0x24284,0x5010,58,420,'ub','dormant-mount','distinct native bank signature and extension; exact initial Shadow Base gate'),
  Capability('odyssey',OD_STOCK,'fab09cf4a20670294e9f02ebffc47bc731ce0909b38bd6f0792174d89727368b','6fc6a53a79759904ef66f2262f325f0abe3568fe5bad1c77946ba358a4915efb','8d5a3bfef6c6f1275f88f35ca1cdb30c6c2e46a54eea27d975255401744d30e5',0x24029,0x24284,0x5010,80,420,'od','dormant-mount','two native local starters protected; plaintext PC, local machine witness'),
 )
@@ -73,6 +73,9 @@ class Admission:
 
 def native_read(c,donor,flash):
     from dataclasses import replace
+    if c.read_kind=='ee':
+        from xgba_general_ee_inventory import read_ee
+        n=read_ee(donor,flash).pc;return n.generation,n.sections,n.party,n.boxed,n.storage
     if c.read_kind=='ub':
         ub_validate(donor);g,sec=ub_banks(flash);r=ub_roster(flash);st=ub_storage(flash,sec)
         return g,sec,r.party,tuple((i,x) for i,x in enumerate(r.boxes) if any(x)),st
@@ -84,6 +87,9 @@ def native_read(c,donor,flash):
 def captured_bag(c,donor,flash):
     if c.read_kind in ('hns','gg','rr'):
         return {'reviewed':{'hns':hb,'gg':gb,'rr':rb}[c.read_kind].capture(donor,flash)}
+    if c.read_kind=='ee':
+        from xgba_general_ee_inventory import capture
+        return {'reviewed':capture(donor,flash)}
     g,s,rows=old_bag(flash,c.read_kind)
     # Old FR bridge uses an explicit separate key pocket. Preserve the actual
     # rows; don't promote their names/IDs to shared item semantics.

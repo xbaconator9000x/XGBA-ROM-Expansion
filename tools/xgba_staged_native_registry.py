@@ -49,6 +49,9 @@ class StagedRegistry:
         for w,(donor,runtime,seed,cold) in self.inputs.items():
             if w=='firered':
                 native=read_fr(donor,seed);shared,local=native.shared,native.local
+            elif w=='emerald':
+                from xgba_general_ee_inventory import capture as ee_capture
+                shared,local=ee_capture(donor,seed)
             else:
                 native=read_ubod(w,donor,seed);shared,local=capture(w,donor,seed)
             require(not shared,'new dormant shared ownership must be explicitly reconciled before admission')
