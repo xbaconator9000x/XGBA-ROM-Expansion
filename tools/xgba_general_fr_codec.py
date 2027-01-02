@@ -15,7 +15,7 @@ from xgba_tardis_shared_transition import FIELDS,FR_KEY,field_spans,put_pocket
 from xgba_tardis_fr_roster import FR_KEY_OFFSET,FR_TM_CASE,FR_LAYOUT
 from xgba_tardis_hoenn_roster import check_crc,check_changes
 from xgba_tardis_machine_bag import load_profiles,Profile
-from regional_bag import partition,project,project_pocket
+from regional_bag import partition,project,project_pocket,validate_case_gated_stock
 from xgba_resident_pc_coordinator import binding_pin
 
 WORLD='firered'
@@ -47,9 +47,13 @@ def read_fr(donor,flash):
         for i,q in rows:
             if i in RULE_POCKETS:require(RULE_POCKETS[i]==name,'reviewed FR shared item in wrong pocket')
         arrays.append((name,rows))
-    full=tuple((name,i,q) for name,rows in arrays for i,q in rows if i)
-    shared,local=partition(BAG_PROFILE,full)
+    shared,local=partition_bag(arrays)
     return Native(n.generation,flash,n,tuple(arrays),shared,local)
+
+def partition_bag(pockets):
+    """Admit decoded stock before deriving canonical shared and local rows."""
+    validate_case_gated_stock(pockets,FR_TM_CASE,{305})
+    return partition(BAG_PROFILE,tuple((name,i,q) for name,rows in pockets for i,q in rows if i))
 
 def _fresh(donor,flash,sha,generation):
     n=read_fr(donor,flash);require(digest(flash)==sha and n.generation==generation,'stale FR complete native checkpoint');return n

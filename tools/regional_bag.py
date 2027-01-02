@@ -72,6 +72,24 @@ def depart(ledger, profile, native_slots, generation, next_profile):
     return new
 
 
+def validate_case_gated_stock(pockets, case_id, reviewed_machines, *, reusable_machines=()):
+    """Admission guard for explicitly reviewed, case-gated native machine rows.
+
+    A missing or malformed local case is not evidence of acquisition or
+    ownership. Never turn inconsistent decoded stock into shared escrow.
+    Unreviewed native rows remain local and are not classified here.
+    """
+    rows = dict(pockets)
+    cases = [q for i, q in rows['keys'] if i == case_id]
+    if cases and cases != [1]:
+        raise ValueError('Invalid native TM Case quantity or duplicate local case')
+    stock = [(i, q) for i, q in rows['machines'] if i in reviewed_machines]
+    if stock and cases != [1]:
+        raise ValueError('Reviewed native machine stock requires locally owned TM Case')
+    if any(type(q) is not int or q != 1 for i, q in stock if i in reusable_machines):
+        raise ValueError('Reviewed reusable native machine quantity must remain one')
+
+
 def project_pocket(before, reviewed_ids, wanted_rows, *, compact_shared=False):
     """Compute the same deterministic native projection for the two reviewed codecs.
 

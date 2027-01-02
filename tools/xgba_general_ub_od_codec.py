@@ -10,7 +10,7 @@ import xgba_tardis_unbound_bag_witness as ub
 import xgba_tardis_odyssey_machine as od
 import xgba_tardis_ub_shared as up
 import xgba_tardis_odyssey_shared as op
-from regional_bag import project_pocket
+from regional_bag import project_pocket,validate_case_gated_stock
 
 def require(ok,message):
     if not ok: raise ValueError(message)
@@ -84,6 +84,7 @@ def _finish(world,rom,raw,out,n,allowed,changed):
 def rewrite_bag(world,rom,raw,wanted,*,expected_sha,expected_generation,compact_shared=False):
     """wanted native IDs/quantities for reviewed shared rows only; local escrow immutable."""
     n=_fresh(world,rom,raw,expected_sha,expected_generation)
+    if world=='odyssey':_admit_odyssey_stock(n.pockets)
     g,s,mod,pockets,*_=_profile(world,rom,raw);rows=dict(n.pockets)
     name,reviewed=('items',{13}) if world=='unbound' else ('machines',set(od.REVIEWED))
     wanted=tuple(wanted)
@@ -157,8 +158,13 @@ BAG_PROFILES={
  'unbound':Profile('unbound',ub.ROM_SHA,(Rule(13,'item:POTION','single-use'),)),
  'odyssey':Profile('odyssey',od.OD_ROM_SHA,tuple(Rule(i,semantic,'reusable') for i,semantic in sorted(od.REVIEWED.items()))),
 }
+def _admit_odyssey_stock(pockets):
+    validate_case_gated_stock(pockets,od.OD_TM_CASE,od.ALL_REVIEWED,
+                              reusable_machines=od.ALL_REVIEWED)
+
 def capture(world,rom,raw):
     n=read(world,rom,raw)
+    if world=='odyssey':_admit_odyssey_stock(n.pockets)
     return partition(BAG_PROFILES[world],tuple((p,i,q) for p,rows in n.pockets for i,q in rows if i))
 
 def rewrite_shared(world,rom,raw,ledger,*,expected_sha,expected_save_generation,compact_shared=False):
