@@ -8,6 +8,8 @@ This is not a native UI implementation.
 from dataclasses import dataclass
 from xgba_tardis_machine_bag import _ledger, _ledger_rows, stage
 
+PROJECT_POCKET_MAX_SHARED_STACK = 99
+
 def partition(profile, slots):
     """slots: iterable of (verified pocket name, native item ID, quantity)."""
     shared, local, seen = {}, [], set()
@@ -106,7 +108,7 @@ def project_pocket(before, reviewed_ids, wanted_rows, *, compact_shared=False):
     for item, qty in wanted_rows:
         if item not in reviewed_ids:
             raise ValueError('Unreviewed shared pocket item')
-        if type(item) is not int or type(qty) is not int or not 1 <= qty <= 99 or item in wanted:
+        if type(item) is not int or type(qty) is not int or not 1 <= qty <= PROJECT_POCKET_MAX_SHARED_STACK or item in wanted:
             raise ValueError('Invalid shared pocket row or quantity')
         wanted[item] = qty
     seen = set(); vacant = False
