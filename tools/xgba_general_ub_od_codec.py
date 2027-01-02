@@ -25,6 +25,9 @@ class Native:
     party: tuple
     boxes: tuple
 
+# Same reviewed physical geometry used by native read and pure slot budget.
+OD_POCKET_GEOMETRY=(('items',13,0x95c,400),('keys',13,0x7fc,60),('balls',13,0x8ec,28),('machines',1,0x310,128),('berries',1,0x510,67))
+
 def _profile(world,rom,raw):
     if world=='unbound':
         ub.exact_rom(rom);g,s=ub.banks(raw)
@@ -33,7 +36,7 @@ def _profile(world,rom,raw):
         return g,s,ub,pockets,58,up.UB_STORAGE_EMPTY_SHA,0x876200,728
     require(world=='odyssey','Unreviewed world')
     od.validate_rom(rom);g,s=od.banks(raw)
-    geometry=(('items',13,0x95c,400),('keys',13,0x7fc,60),('balls',13,0x8ec,28),('machines',1,0x310,128),('berries',1,0x510,67))
+    geometry=OD_POCKET_GEOMETRY
     pockets=tuple((p,tuple(range(s[i]+a,s[i]+a+n*4))) for p,i,a,n in geometry)
     return g,s,od,pockets,80,op.STORAGE_SHA,0x3db028,374
 
