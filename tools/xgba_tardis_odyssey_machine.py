@@ -53,15 +53,21 @@ def write_machines(raw,desired):
 
     The caller is responsible for authenticated semantic ownership and policy.
     Every underlying native row and both Flash banks are otherwise immutable.
-    A diagnostic projection is not an acquisition witness.
+    A diagnostic projection is not an acquisition witness. The native TM
+    Case must already be owned in this world. This legacy helper cannot
+    reconcile a gated shared ledger: use the seven-native planner for escrow.
     """
     desired=tuple(desired);require(len({i for i,q in desired})==len(desired) and all(i in ALL_REVIEWED and q==1 for i,q in desired),'Unreviewed reusable Odyssey machine projection')
     g,s=banks(raw);prior=machine_rows(raw);keys=key_rows(raw);want=dict(desired)
     require(dict((i,q) for i,q in prior if i in LOCAL_REVIEWED)=={i:q for i,q in want.items() if i in LOCAL_REVIEWED},'Odyssey regional TM40 must remain exact native custody')
+    # Never repair malformed prior stock or manufacture a local progression
+    # key to make foreign stock visible. The seven-native planner keeps gated
+    # shared machines in escrow; this older direct writer must fail closed.
+    existing=dict((i,q) for i,q in prior if i in ALL_REVIEWED)
+    if existing or want:
+        require((OD_TM_CASE,1) in keys,'Odyssey native TM Case must already be owned locally; use seven-native planner for gated machine escrow')
     shared_want={i:q for i,q in want.items() if i in REVIEWED}
-    if dict((i,q) for i,q in prior if i in ALL_REVIEWED)==want:
-        if want:require((OD_TM_CASE,1) in keys,'Odyssey visible machine requires TM Case')
-        return bytes(raw)
+    if existing==want:return bytes(raw)
     updated=list(prior)
     # Retain each unrelated row at its exact native index. Removed reviewed
     # rows become vacancies; only vacant slots are filled for new machines.
@@ -80,12 +86,9 @@ def write_machines(raw,desired):
     for j,(old,new) in enumerate(zip(prior,updated)):
         if old!=new:
             at=base+j*4;struct.pack_into('<HH',out,at,*new);allowed.update(range(at,at+4))
-    if want and (OD_TM_CASE,1) not in keys:
-        require((0,0) in keys,'Odyssey native key pocket full')
-        j=keys.index((0,0));require(all(i==0 for i,q in keys[j:]),'Odyssey native key pocket has holes')
-        at=s[OD_KEY_SECTION]+OD_KEY_OFFSET+j*4;struct.pack_into('<HH',out,at,OD_TM_CASE,1);allowed.update(range(at,at+4))
     at=s[1]+0xff6;struct.pack_into('<H',out,at,checksum(out[s[1]:s[1]+LAYOUT[1][1]]));allowed.update((at,at+1))
     require(banks(out)==(g,s),'Odyssey machine writer changed native generation')
+    require(key_rows(out)==keys,'Odyssey machine writer changed local keys')
     require(dict((i,q) for _,i,q in native_machines(out))==want,'Odyssey native machine readback differs')
     require(all(x==y or i in allowed for i,(x,y) in enumerate(zip(raw,out))),'Odyssey machine writer escaped reviewed bytes')
     return bytes(out)

@@ -32,15 +32,18 @@ def tm_native(old,move,maximum):
         stats.append(v)
     struct.pack_into('<7H',out,86,stats[0],*stats);return bytes(out)
 class OdysseyTMTests(unittest.TestCase):
-    def test_machine_case_provision_noop_and_erase(self):
+    def test_machine_case_preserved_noop_and_erase(self):
         raw=flash();self.assertEqual(native_machines(raw),())
         # Existing unrelated local key remains at its exact position.
-        raw=update(raw,OD_KEY_SECTION,OD_KEY_OFFSET,(352,1));out=write_machines(raw,((307,1),))
+        raw=update(raw,OD_KEY_SECTION,OD_KEY_OFFSET,(352,1))
+        raw=update(raw,OD_KEY_SECTION,OD_KEY_OFFSET+4,(OD_TM_CASE,1))
+        out=write_machines(raw,((307,1),))
         self.assertEqual(native_machines(out),(('machines',307,1),));self.assertEqual(key_rows(out)[:2],((352,1),(364,1)))
         self.assertEqual(banks(out),banks(raw));self.assertEqual(write_machines(out,((307,1),)),out)
-        erased=write_machines(out,());self.assertEqual(native_machines(erased),());self.assertEqual(key_rows(erased),key_rows(out))
+        erased=write_machines(out,());self.assertEqual(native_machines(erased),());self.assertEqual(key_rows(erased),key_rows(out));self.assertEqual(erased,raw)
     def test_unsupported_machine_preserved_and_hole_refused(self):
-        raw=flash();raw=update(raw,1,OD_MACHINE_OFFSET,(320,1));out=write_machines(raw,((297,1),));self.assertEqual(machine_rows(out)[:2],((320,1),(297,1)))
+        raw=flash();raw=update(raw,1,OD_MACHINE_OFFSET,(320,1))
+        raw=update(raw,OD_KEY_SECTION,OD_KEY_OFFSET,(OD_TM_CASE,1));out=write_machines(raw,((297,1),));self.assertEqual(machine_rows(out)[:2],((320,1),(297,1)))
         self.assertEqual(machine_rows(write_machines(out,()))[0],(320,1))
         raw=update(raw,1,OD_MACHINE_OFFSET+4,(297,1));raw=update(raw,1,OD_MACHINE_OFFSET,(307,1));raw=update(raw,OD_KEY_SECTION,OD_KEY_OFFSET,(364,1));
         with self.assertRaisesRegex(ValueError,'hole'):write_machines(raw,((297,1),))
@@ -53,6 +56,31 @@ class OdysseyTMTests(unittest.TestCase):
         profiles=load_profiles();result=stage(profiles['talrega'],(('tm:BULLET_SEED','single-use',1),))
         self.assertEqual(result.native,());self.assertEqual(result.escrow,(('tm:BULLET_SEED','single-use',1),))
         result=stage(profiles['talrega'],(('tm:BULLET_SEED','reusable',1),));self.assertEqual(result.native,((297,1),))
+    def test_legacy_direct_and_route_writer_refuse_missing_local_case(self):
+        from regional_bag import RegionalLedger
+        from xgba_tardis_shared_transition import rewrite_bag
+        raw=update(flash(),OD_KEY_SECTION,OD_KEY_OFFSET,(352,1))
+        original=bytes(raw)
+        self.assertEqual(write_machines(raw,()),original)
+        with self.assertRaisesRegex(ValueError,'must already be owned locally'):
+            write_machines(raw,((307,1),))
+        profiles=load_profiles()
+        owner=RegionalLedger((('tm:GIGA_DRAIN','reusable',1),),(('talrega',()),),'talrega',1)
+        with self.assertRaisesRegex(ValueError,'must already be owned locally'):
+            rewrite_bag(raw,'od',owner,profiles)
+        self.assertEqual(raw,original)
+        self.assertEqual(key_rows(raw)[0],(352,1))
+        # Explicit synthetic local-key fixture; never call a projection to
+        # provision an entitlement. The seven-native planner gates escrow.
+        owned=update(raw,OD_KEY_SECTION,OD_KEY_OFFSET+4,(OD_TM_CASE,1))
+        direct=write_machines(owned,((307,1),))
+        self.assertEqual(rewrite_bag(owned,'od',owner,profiles),direct)
+        self.assertEqual(key_rows(direct),key_rows(owned))
+        self.assertEqual(banks(direct),banks(owned))
+        self.assertEqual(write_machines(direct,()),owned)
+        malformed=update(raw,1,OD_MACHINE_OFFSET,(307,1))
+        with self.assertRaisesRegex(ValueError,'must already be owned locally'):
+            write_machines(malformed,())
     def test_new_native_TM_requires_entitlement_and_exact_inverse(self):
         old=fixture();who=Identity(b'\xbb'*7+b'\xff',0,(9876).to_bytes(4,'little'))
         for tm,move,pp,capacity in [(307,202,10,GIGA_FULL),(297,331,30,BULLET_FULL)]:
