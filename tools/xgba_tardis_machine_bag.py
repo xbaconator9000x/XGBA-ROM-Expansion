@@ -116,14 +116,18 @@ def load_profiles(path=PROFILE_PATH, *, native_hns_rom=None):
     profiles = {name: Profile(name, d["pin"], tuple(Rule(*r) for r in d["rules"]))
                 for name, d in doc["profiles"].items()}
     hns = profiles.get("johto")
+    # A new source pin is not a native consumption-policy witness. Never
+    # let an unreviewed Johto metadata file bypass the R165 exception.
+    if hns is not None and hns.pin != HNS_SOURCE_PIN:
+        refuse("Unreviewed H&S TM source pin")
     if native_hns_rom is not None:
         if (not isinstance(native_hns_rom, bytes) or len(native_hns_rom) != 0x2000000
                 or sha256(native_hns_rom).hexdigest() != HNS_NATIVE_TM_CART
                 or hns is None or hns.pin != HNS_SOURCE_PIN):
             refuse("Unreviewed H&S native TM runtime")
-    if hns is not None and hns.pin == HNS_SOURCE_PIN:
+    if hns is not None:
         expect = Rule(HNS_PROTECT_ITEM, "tm:PROTECT", "single-use")
-        if hns.native.get(HNS_PROTECT_ITEM) != expect:
+        if tuple(r for r in hns.rules if r.semantic == expect.semantic) != (expect,) or hns.native.get(HNS_PROTECT_ITEM) != expect:
             refuse("H&S TM17 source identity drift")
         policy = Rule(HNS_PROTECT_ITEM, expect.semantic,
                       "reusable" if native_hns_rom is not None else "local",
